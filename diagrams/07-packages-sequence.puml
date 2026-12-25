@@ -1,5 +1,5 @@
 @startuml
-title asink add and asink update (proposed), and the sync that never leaves the project
+title asink add and asink update (proposed), and a sync that never leaves the project
 
 actor "You" as you
 participant "main()" as main
@@ -13,8 +13,9 @@ collections "Tools' folders" as copies
 == asink add ../my-agents ==
 you -> main : asink add ../my-agents
 main -> pk : root, folder
-pk -> folder : read once: up to 1 MiB each, no link out of the folder
-alt no agents.toml, two of them, a link out, hidden characters,\nor [mcp], [hooks] or [permissions] sections
+pk -> pk : is it a network path, your home folder\nor this project? Then nothing is opened.
+pk -> folder : agents.toml, then config.toml, read once:\nup to 1 MiB each, no link out of the folder
+alt a path asink refuses, no agents.toml, two of them, a link out,\nhidden characters, or [mcp], [hooks] or [permissions] sections
   pk --> you : what's wrong. Nothing changed. Exit 1.
 else a package asink can take
   pk -> you : name, version, each agent and its limits,\nand those left out since you have the name
@@ -22,9 +23,11 @@ else a package asink can take
     pk --> you : the list only. Nothing changed. Exit 1.
   else in your terminal
     you --> pk : the agents you check (Ctrl+C: nothing changes)
-    pk -> folder : read again: is it still the same?
     pk -> plan : the project as it would be
-    alt the package changed meanwhile, or plan() finds a problem
+    pk -> you : the chosen agents' text, a summary,\nthen the question
+    you --> pk : yes, or no: nothing changes
+    pk -> asink : is everything still as it was read?
+    alt something changed meanwhile, or plan() found a problem
       pk --> you : the error. Nothing changed. Exit 1.
     else all is well
       pk -> writer : 1. the [packages.my-agents] section
@@ -41,12 +44,13 @@ end
 == asink update ==
 you -> main : asink update
 main -> pk : each [packages.<name>]
+pk -> asink : the lock: is the source still the same,\nand does the text here match?
+pk -> you : NEW SOURCE, if it isn't the same
 pk -> folder : read, as above
 alt the folder isn't on this computer
   pk --> you : says so. That package stays as it is.\nThe others go on. Exit 1 at the end.
 else it's there
-  pk -> asink : the text copied last time
-  pk -> you : every changed line, then a summary with changed limits,\nthen the question
+  pk -> you : every changed line, or all of it as new if the text here\ndoesn't match the lock, then a summary, then the question
   you --> pk : yes, or no: nothing changes
   pk -> writer : as in add, 2 and 3
 end
