@@ -52,6 +52,7 @@ alt the folder isn't on this computer
 else it's there
   pk -> you : every changed line, or all of it as new if the text here\ndoesn't match the lock, then a summary, then the question
   you --> pk : yes, or no: nothing changes
+  pk -> asink : is everything still as it was read?\nIf not, nothing changes. Exit 1.
   pk -> writer : as in add, 2 and 3
 end
 
