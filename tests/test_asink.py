@@ -665,7 +665,7 @@ def test_config_never_points_at_can(tmp_path):
 
 
 @pytest.mark.parametrize("read, text", [
-    *((parse_agents, text) for text in ("[packages]\nx = 1", "[skills]\ncopy = true\nx = 1", *(f"[agents.x]\ndescription = 'd'\ninstructions = 'i'\n{field}" for field in (
+    *((parse_agents, text) for text in ("[plugins]\nx = 1", "[skills]\ncopy = true\nx = 1", *(f"[agents.x]\ndescription = 'd'\ninstructions = 'i'\n{field}" for field in (
         "prompt = 'x'", "can = ['fly']", "tools = ['qwen-code']", "model = { qwen-code = 'x' }")))),
     (hooks.parse_hooks, "[hooks.x]\nx = 1"), (hooks.parse_hooks, "[hooks.x]\nevent = 'turn-end'"),
     (hooks.parse_hooks, "[hooks.x]\nevent = 'before-tool'\nactions = ['edit']"), (mcp.parse_servers, "[mcp.x]\nx = 1"), (permissions.parse_permissions, "[permissions.x]\nx = 1"),
@@ -3635,6 +3635,7 @@ LEADS_AWAY = r"(\S+) is a link, or goes through one, to a network or device path
 LINKED_PLACES = [
     ".agents", ".agents/agents", ".agents/agents/mine.md", ".agents/agents/x.md", ".agents/asink.exe", ".agents/hooks.json",
     ".asink", ".asink/agents.local.toml", ".asink/agents.toml", ".asink/asink.cmd", ".asink/config.toml", ".asink/imported",
+    ".asink/packages", ".asink/packages.lock",
     ".claude", ".claude/agents", ".claude/agents/mine.md", ".claude/agents/one/two", ".claude/agents/one/x.md", ".claude/agents/x.md", ".claude/settings.json",
     ".claude/skills", ".agents/skills",
     ".codex", ".codex/agents", ".codex/agents/mine.toml", ".codex/agents/x.toml", ".codex/hooks.json",
@@ -3744,7 +3745,7 @@ def test_a_folders_link_isnt_opened_either(tmp_path, monkeypatch, capsys, place,
         for run in (find_root, cli.report, init, cli.import_agents):
             with contextlib.suppress(OSError, ValueError):
                 run(root)
-    assert opened
+    assert opened or place == ".asink/packages"  # which asink opens only for a package. test_packages.py tries it with one.
 
 
 @pytest.mark.parametrize("shape", ["itself", "through a link"])

@@ -12,7 +12,7 @@ from pathlib import Path
 from .paths import CODEX_FOLDER, MARKDOWN_FOLDERS, TOOLS, _at, _command, _contents, _inside, _is_link, _message, _named, _read, _short, is_home
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, parse_agents,
+    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
     problems_in,
 )
 
@@ -47,7 +47,6 @@ ENOUGH = {
 }
 MOST_NOTES, MOST_NAME = 1000, 64  # characters in an agent's line before its files, all of which are shown, and in its name, for its files' names
 EVERY = {"read": "file", "edit": "file", "shell": "command", "web": "site", "agents": "agent"}  # what Claude Code allows, whatever is in brackets after a tool's name
-DOES = {"edit": "edit files", "shell": "run commands", "web": "use the web", "agents": "start other agents"}  # what each word lets an agent do, for its line
 OLDER = {"claude": {"Task": "Agent"}, "gemini": {}}  # older names that a tool still takes, and what asink writes
 # What "Bash(git *)" and "Agent(worker)" don't do in Grok Build, which reads Claude Code's folder too, but knows only the plain names.
 IN_GROK = {"shell": "gives no shell", "agents": "starts no agents"}
@@ -147,6 +146,8 @@ def _offer(
     """What to offer for the files with one agent's name, or None if none of them can be taken. own is the agent of that name in agents.toml. Where
     tools differ, it's the first one's, and the others keep theirs."""
     name, base, kept, apart, source = files[0].agent.name, own, [], [], LOCAL_SOURCE if own and own.local else SOURCE
+    if own and own.package:
+        source = package_rel(own.package)
 
     def in_the_way(tool: str) -> bool:
         """Whether a file that would stay is where this agent's copy goes, or has its name."""

@@ -1,16 +1,18 @@
-"""asink's own files, .asink/agents.toml, .asink/agents.local.toml and .asink/config.toml: reading and checking them."""
+"""asink's own files, .asink/agents.toml, .asink/agents.local.toml and .asink/config.toml: reading and checking them. Also the agents from packages,
+whose text is in .asink/packages/, checked against .asink/packages.lock, with your changes to them."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import tomllib
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path
 
-from .paths import TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
+from .paths import PACKAGES, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
 
 SOURCE = ".asink/agents.toml"
 # Agents in .asink/agents.local.toml are synced like the others, with .local in each
@@ -18,6 +20,7 @@ SOURCE = ".asink/agents.toml"
 LOCAL_SOURCE = ".asink/agents.local.toml"
 LOCAL = ".local"
 CONFIG = ".asink/config.toml"
+LOCK = ".asink/packages.lock"  # where each package's text came from, and its hash
 MOST_SOURCE = 1024 * 1024  # bytes in any of them, since asink hook reads agents.toml before every shell command
 MOST_PARTS = 50  # in one TOML key or [header], with dots between them. Python's reader takes time that grows with their number squared.
 MOST_PROBLEMS, MOST_SAID = 20, 2000  # reported at once, and characters in each, which only a name or list made to be long reaches
@@ -32,14 +35,20 @@ FIELDS = {  # in the order an agent lists them
     "description": str, "readonly": bool, "can": list, "mcp": list, "model": dict, "tools": list, "instructions": str,
 }
 REQUIRED = ["description", "instructions"]
+ONE_LIMIT = "has both readonly and can. Delete the readonly line: can already sets the limits."
+NEEDS_CAN = "mcp needs can, such as can = [\"read\"]. Without it, the agent already has every MCP server you've set up."
+CHANGES = ("readonly", "can", "mcp", "model", "tools")  # what a section with from can set for a package's agent, beside from itself
 # What an agent can do beyond reading, as can lists it.
 WORDS = ("edit", "shell", "web", "agents")
+DOES = {"edit": "edit files", "shell": "run commands", "web": "use the web", "agents": "start other agents"}  # what each lets an agent do, in words
 ANTIGRAVITY_MODELS = ("inherit", "flash", "pro")
 NEWER = "If it's from a newer asink, run asink upgrade."  # ends an error for a name asink doesn't know, if it has no better hint
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # the whole name, with fullmatch: $ would let a final newline through
 # Names Windows keeps for devices, with an extension after them too, so con.md is the console there, not a file.
 WINDOWS_DEVICE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
+VERSION = re.compile(r"[A-Za-z0-9.+-]{1,32}")  # a package's
+MOST_ABOUT = 200  # characters in a package's description
 # An MCP server's name. "__" ends the server's name in Claude Code's names for its tools, so a _ is only ever
 # between other characters: github_ would give mcp__github___*, which could match the server github's too.
 SERVER = re.compile(r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*")
@@ -75,6 +84,8 @@ KEY = re.compile(
 # long as a key with no break in it.
 KEY_OR_WORD = re.compile(r"(?<![A-Za-z0-9])(?:sk|npm|hf|gsk|pypi|xai|xapp|tvly|figd|ntn|glsa|dop_v1|lin_api|whsec|[srp]k_(?:live|test))[_-]([\w-]+)")
 _LONG = re.compile(r"(?=[A-Za-z]{0,23}\d)[A-Za-z0-9]{24}")
+KEY_NOTE = "not shown, in case it's a key"
+KEY_REST, MOST_KEY = re.compile(r"[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*"), 200  # what a key can hold, but no space, or letter of another script
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -94,11 +105,27 @@ def has_key(text: str) -> bool:
     return bool(KEY.search(text)) or any(random_looking(rest, 16) or _LONG.search(rest) for rest in KEY_OR_WORD.findall(text))
 
 
+def masked(text: str) -> str | None:
+    """text with each key in it replaced by how long it is. None if asink can't tell where one ends, or it's so long that it could hide words from you."""
+    starts = [found.start() for found in KEY.finditer(text)]
+    starts += [found.start() for found in KEY_OR_WORD.finditer(text) if has_key(found.group())]
+    parts, done = [], 0
+    for start in sorted(starts):
+        if start < done:
+            continue
+        end = KEY_REST.match(text, start).end()
+        if text.startswith("-----BEGIN", start) or end - start > MOST_KEY:
+            return None
+        parts += [text[done:start], f"({end - start} characters {KEY_NOTE})"]
+        done = end
+    return "".join([*parts, text[done:]])
+
+
 def _safe(name: str, quote: str = "") -> str:
     """A name from asink's own files, for a message, as _named gives it, unless it could be a key. Hiding a name costs less than
     refusing one, so any long run of letters and digits counts."""
     hidden = has_key(name) or UUID.search(name) or re.search(r"(?=[A-Za-z]{0,15}\d)[A-Za-z0-9]{16}", name)
-    return "(not shown, in case it's a key)" if hidden else _named(name, quote)
+    return f"({KEY_NOTE})" if hidden else _named(name, quote)
 
 
 def named_character(char: str) -> str:
@@ -223,6 +250,9 @@ class Agent:
     mcp: tuple[str, ...] | None = None  # MCP servers' names, or None without mcp
     model: dict[str, str] = field(default_factory=dict)  # by tool
     written: tuple[str, ...] = field(default=(), compare=False)  # can as you wrote it, for messages
+    package: str = field(default="", compare=False)  # the package it's from, or "" for your own
+    placed: bool = field(default=False, compare=False)  # for a package's, whether your own tools say where it goes
+    servers: tuple[str, ...] = field(default=(), compare=False)  # for a package's, the MCP servers that only you let it use
 
     @property
     def limited(self) -> bool:
@@ -233,11 +263,11 @@ class Agent:
         return f"{self.name}{LOCAL}" if self.local else self.name
 
 
-def parse_sections(text: str, filename: str) -> dict:
-    """An agents file's TOML, or an error that says what's wrong with it."""
+def parse_sections(text: str, filename: str, fix: str = "Resolve the conflict, then run asink sync.") -> dict:
+    """An agents file's TOML, or an error that says what's wrong with it. fix is what to do about a merge conflict."""
     text = text.replace("\r\n", "\n")
     if CONFLICT_MARKER.search(text):
-        raise ValueError(f"{filename}: has merge conflict markers. Resolve the conflict, then run asink sync.")
+        raise ValueError(f"{filename}: has merge conflict markers. {fix}")
     return load_own(text, filename)
 
 
@@ -255,20 +285,32 @@ def parse_agents(text: str, filename: str = SOURCE, local: bool = False, home: b
     refuse(_problems(data, filename, local, home))
     agents = []
     for name, fields in data.get("agents", {}).items():
-        readonly = fields.get("readonly", False)
+        if "from" in fields:  # it only changes a package's agent, which load_agents reads
+            continue
         # \r\n and \r, as escapes can write them, become \n, as a copy is read back: by asink, which
         # would see a hand edit, and by Codex, whose TOML can't hold a lone \r.
         instructions = fields["instructions"].replace("\r\n", "\n").replace("\r", "\n")
         # Spaces at the ends of lines, and blank lines at the end, go: whitespace fixers such as pre-commit's
         # would take them out of the copies, which asink would then see as edited by hand.
         instructions = re.sub(r"(?<![ \t\v\f])[ \t\v\f]+$", "", instructions, flags=re.MULTILINE).rstrip("\n") + "\n"
-        agents.append(Agent(
-            name, fields["description"], readonly, instructions, local, tuple(fields.get("tools", ())),
-            can=tuple(word for word in WORDS if word in fields["can"]) if "can" in fields else None,
-            mcp=tuple(dict.fromkeys(fields["mcp"])) if "mcp" in fields else None,
-            model=fields.get("model", {}), written=tuple(dict.fromkeys(fields.get("can", ()))),
-        ))
+        agents.append(Agent(name, fields["description"], instructions=instructions, local=local, **{"readonly": False, **_given(fields)}))
     return agents
+
+
+def _given(fields: dict) -> dict:
+    """Those of CHANGES that a section sets, as an Agent has them. readonly and can are one limit, so either replaces both."""
+    given = {}
+    if fields.keys() & {"readonly", "can"}:
+        given["readonly"] = fields.get("readonly", False)
+        given["can"] = tuple(word for word in WORDS if word in fields["can"]) if "can" in fields else None
+        given["written"] = tuple(dict.fromkeys(fields.get("can", ())))
+    if "mcp" in fields:
+        given["mcp"] = tuple(dict.fromkeys(fields["mcp"]))
+    if "model" in fields:
+        given["model"] = fields["model"]
+    if "tools" in fields:
+        given["tools"] = tuple(fields["tools"])
+    return given
 
 
 def _problems(data: dict, filename: str, local: bool, home: bool) -> Iterator[str]:
@@ -276,6 +318,8 @@ def _problems(data: dict, filename: str, local: bool, home: bool) -> Iterator[st
     for key in data:
         if key == "skills":
             yield from _check_skills(data[key], filename, local)
+        elif key == "packages":
+            yield from _check_packages(data[key], filename, local)
         elif key in ("mcp", "hooks", "permissions") and home:
             continue
         elif key == "mcp":
@@ -308,12 +352,13 @@ def _problems(data: dict, filename: str, local: bool, home: bool) -> Iterator[st
         return
     for name, fields in sections.items():
         where = f"{filename}: [agents.{_safe(_short(name))}]"
-        if not NAME.fullmatch(name):
-            yield f"{where}: a name is lowercase letters, digits and hyphens"
-        elif WINDOWS_DEVICE.fullmatch(name):
-            yield f"{where}: Windows keeps that name for a device, so its copies can't be files there"
+        if problem := name_problem(name):
+            yield f"{where}: {problem}"
         if not isinstance(fields, dict):
             yield f"{where}: must be a section, with fields on the lines below it"
+            continue
+        if "from" in fields:
+            yield from _check_from(fields, where, data.get("packages"), local)
             continue
         missing, meant = [key for key in FIELDS if key not in fields], set()
         for key, value in fields.items():
@@ -332,9 +377,67 @@ def _problems(data: dict, filename: str, local: bool, home: bool) -> Iterator[st
             if key not in meant and isinstance(value := fields.get(key, ""), str) and not value.strip():
                 yield f"{where}: needs {key}"
         if "readonly" in fields and "can" in fields:
-            yield f"{where}: has both readonly and can. Delete the readonly line: can already sets the limits."
+            yield f"{where}: {ONE_LIMIT}"
         if "mcp" in fields and fields.get("readonly", False) is False and "can" not in fields and not meant & {"readonly", "can"}:
-            yield f"{where}: mcp needs can, such as can = [\"read\"]. Without it, the agent already has every MCP server you've set up."
+            yield f"{where}: {NEEDS_CAN}"
+
+
+def name_problem(name: str) -> str | None:
+    """What's wrong with the name of an agent or a package, both of which become names of files."""
+    if not NAME.fullmatch(name):
+        return "a name is lowercase letters, digits and hyphens"
+    return "Windows keeps that name for a device, so its copies can't be files there" if WINDOWS_DEVICE.fullmatch(name) else None
+
+
+def _check_from(fields: dict, where: str, packages: object, local: bool) -> Iterator[str]:
+    """What's wrong with a section that changes a package's agent, as far as it says itself. changed_agents checks it against the agent."""
+    if local:
+        yield f"{where}: from works only in {SOURCE}, since the copies of a package's agents are committed"
+        return
+    name = fields["from"]
+    if not isinstance(name, str):
+        yield f'{where}: from must be the name of a package, such as from = "my-agents"'
+    elif not isinstance(packages, dict) or name not in packages:
+        yield f"{where}: from names {_safe(name, '"')}, but there's no [packages.{_safe(_short(name))}]. Delete this section, or add the package."
+    for key, value in fields.items():
+        if key in FIELD_CHECKS:
+            yield from FIELD_CHECKS[key](value, where)
+        elif key == "readonly" and not isinstance(value, bool):
+            yield f"{where}: readonly must be true or false"
+        elif key in REQUIRED:
+            yield f"{where}: {key} comes from the package. To write your own, make it your own agent, without from."
+        elif key not in ("from", *CHANGES):
+            yield f"{where}: unknown field {_safe(key, "'")}. With from, the fields are {', '.join(CHANGES)}. {NEWER}"
+    if "readonly" in fields and "can" in fields:
+        yield f"{where}: {ONE_LIMIT}"
+
+
+def _check_packages(packages: object, filename: str, local: bool) -> Iterator[str]:
+    if local:
+        yield f"{filename}: packages can't be local, since their agents are committed. Put them in {SOURCE}."
+        return
+    if not isinstance(packages, dict):
+        yield f"{filename}: packages must be [packages.<name>] sections"
+        return
+    for name, fields in packages.items():
+        where = f"{filename}: [packages.{_safe(_short(name))}]"
+        if problem := name_problem(name):
+            yield f"{where}: {problem}"
+        fields = fields if isinstance(fields, dict) else {}
+        for key in fields.keys() - {"path", "agents"}:
+            yield f"{where}: unknown field {_safe(key, "'")}. The fields are path and agents. {NEWER}"
+        path, agents = fields.get("path"), fields.get("agents", ["all"])
+        if not isinstance(path, str) or not path.strip() or not path.isprintable():  # no line break, or character you can't see, is printable
+            yield f'{where}: needs path, the folder the package is in, such as path = "../my-agents"'
+        elif is_address(path):
+            yield f"{where}: path is a link, and links aren't supported yet. Clone the repository next to this project with git, and write that folder's path."
+        if not isinstance(agents, list) or not agents or not all(isinstance(agent, str) and NAME.fullmatch(agent) for agent in agents):
+            yield f'{where}: agents must be a list of names of agents in the package, such as ["reviewer"]. Without it, you get all of them.'
+
+
+def is_address(text: str) -> bool:
+    """Whether text is a link, such as https://..., git@host:path or github.com/..., and not a folder. It can hold a token, so no message repeats it."""
+    return "://" in text or bool(re.match(r"[^/\\]+@|[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev)[:/]", text))
 
 
 def _like_an_agent(name: str, section: object) -> bool:
@@ -423,30 +526,237 @@ def _check_agents_tools(tools: object, where: str) -> Iterator[str]:
 FIELD_CHECKS = {"can": _check_can, "mcp": _check_mcp, "model": _check_model, "tools": _check_agents_tools}
 
 
-def read_agents(root: Path, local: bool = False, missing_ok: bool = False) -> list[Agent]:
-    """The agents in agents.toml, or with local, in agents.local.toml, which can be left out, as
-    can agents.toml with missing_ok."""
+def read_agents(root: Path, local: bool = False, new: Mapping[str, str | None] = {}) -> list[Agent]:
+    """Your own agents in agents.toml, or with local, in agents.local.toml, which can be left out. new has the text of files that asink is about
+    to write, to read in place of what's there."""
     rel = LOCAL_SOURCE if local else SOURCE
-    text = _read_source(root, rel)
-    if text is None and (local or missing_ok):
+    text = _read_source(root, rel, new)
+    if text is None and local:
         return []
     if text is None:
         raise FileNotFoundError(f"no {SOURCE} in {_from_home(root)}. Run {_command(root, 'init')} first.")
     return parse_agents(text, rel, local, is_home(root))
 
 
-def load_agents(root: Path, missing_ok: bool = False) -> list[Agent]:
-    """The agents in both files, or an error with every problem in either."""
+def own_agents(root: Path, new: Mapping[str, str | None] = {}) -> list[Agent]:
+    """Your own agents in both files, or an error with every problem in either."""
     agents, problems = [], []
     for local in (False,) if is_home(root) else (False, True):
         try:
-            agents += read_agents(root, local, missing_ok)
+            agents += read_agents(root, local, new)
         except ValueError as error:
             problems += problems_in(error)
     refuse(problems)
     shared = {agent.name for agent in agents if not agent.local}
     refuse(f"{LOCAL_SOURCE}: [agents.{agent.name}] is in {SOURCE} too. Rename one of them." for agent in agents if agent.local and agent.name in shared)
     return agents
+
+
+def load_agents(root: Path, new: Mapping[str, str | None] = {}, skip: Collection[str] = ()) -> list[Agent]:
+    """Every agent: your own, then those from packages, but for the packages to skip, or an error with the problems in either."""
+    agents, theirs, problems, size = own_agents(root, new), [], [], 0
+    packages = [package for package in read_packages(root, new) if package.name not in skip]
+    lock = read_lock(root, new) if packages else {}
+    for package in packages:
+        text = package_text(root, package.name, new)
+        size += len(text or "")
+        if size > MOST_SOURCE:  # as every sync reads it
+            raise ValueError(f"the text in {PACKAGES} is over 1 MiB in all, more than asink reads. Choose fewer agents.")
+        try:
+            theirs += _package_agents(root, package, lock.get(package.name), text)
+        except ValueError as error:
+            problems += problems_in(error)
+    refuse(problems)
+    refuse(_name_clashes([*agents, *theirs]))
+    return [*agents, *theirs]
+
+
+# Agents from packages. asink add and asink update, in packages.py, put these files here. Everything else reads only them, never a package's folder.
+
+
+@dataclass(frozen=True)
+class Package:
+    """A [packages.<name>] section, and the sections that change its agents."""
+    name: str
+    path: str
+    agents: tuple[str, ...] | None  # those you chose, or None for all of them
+    changes: dict[str, dict]  # by the agent's name
+
+
+@dataclass(frozen=True)
+class Locked:
+    """What the lock says of a package's text here: where it's from, its version, if it has one, and its hash."""
+    path: str
+    version: str
+    sum: str
+
+
+def read_packages(root: Path, new: Mapping[str, str | None] = {}) -> list[Package]:
+    """The packages in agents.toml, which read_agents has checked."""
+    data = parse_sections(_read_source(root, SOURCE, new) or "", SOURCE)
+    return [
+        Package(
+            name, fields["path"], tuple(fields["agents"]) if "agents" in fields else None,
+            {agent: section for agent, section in data.get("agents", {}).items() if section.get("from") == name},
+        )
+        for name, fields in data.get("packages", {}).items()
+    ]
+
+
+def package_rel(name: str) -> str:
+    return f"{PACKAGES}/{name}/agents.toml"
+
+
+def text_sum(text: str) -> str:
+    """The hash of a package's text, with the line ends git may change on Windows as they were."""
+    return hashlib.sha256(text.replace("\r\n", "\n").encode()).hexdigest()
+
+
+def _unlinked(root: Path, rel: str, new: Mapping[str, str | None] = {}) -> str | None:
+    """The text of the lock, or a package's, or None if it isn't there. An error if a link below .asink/ leads it elsewhere, since asink also writes and removes them."""
+    if _inside(root, rel) != _inside(root, ".asink").joinpath(*rel.split("/")[1:]):
+        raise ValueError(f"{rel} goes through a link, so asink won't touch it. Put the file itself there.")
+    return _read_source(root, rel, new)
+
+
+def package_text(root: Path, name: str, new: Mapping[str, str | None] = {}) -> str | None:
+    return _unlinked(root, package_rel(name), new)
+
+
+def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locked]:
+    """The lock's entries, by package. An error if it says anything but what asink writes, such as a name that would lead to another file."""
+    text = _unlinked(root, LOCK, new)
+    if text is None:
+        return {}
+    data = parse_sections(text, LOCK, "Take one side of it, and the same side of each package's text, then run asink update.")
+    try:
+        lock = {name: Locked(entry["path"], entry.get("version", ""), entry["files"]["agents.toml"]) for name, entry in data["packages"].items()}
+        good = all(not name_problem(name) and isinstance(entry.path, str) and VERSION.fullmatch(entry.version or "0") for name, entry in lock.items())
+        good = good and load_toml(lock_text(lock) or "") == data
+    except (AttributeError, KeyError, TypeError):
+        good = False
+    if not good:
+        raise ValueError(f"{LOCK} isn't as asink writes it. Put it back with git, or delete it and run {_command(root, 'update')}. {NEWER}")
+    return lock
+
+
+def lock_text(lock: dict[str, Locked]) -> str | None:
+    """What the lock says for these, or None for none, since it's then not needed."""
+    lines = ["# Written by asink add and asink update. Don't edit it.", "version = 1"]
+    for name, entry in sorted(lock.items()):
+        lines += ["", f"[packages.{name}]", f"path = {_string(entry.path)}", *([f"version = {_string(entry.version)}"] if entry.version else [])]
+        lines.append(f'files = {{ "agents.toml" = "{entry.sum}" }}')
+    return "\n".join(lines) + "\n" if lock else None
+
+
+def watched_packages(root: Path) -> list | str:
+    """What asink watch compares: the lock and each package's text, or what's wrong with them, which sync reports once."""
+    try:
+        lock = read_lock(root)
+        return [lock, *(package_text(root, name) for name in lock)]
+    except (OSError, ValueError) as error:
+        return _message(error)
+
+
+def _package_agents(root: Path, package: Package, entry: Locked | None, text: str | None) -> list[Agent]:
+    """The agents you chose from a package, with your changes, from its text in the project. An error if that isn't as asink copied it."""
+    where, rel, update = f"{SOURCE}: [packages.{package.name}]", package_rel(package.name), _command(root, "update")
+    if entry is None:
+        raise ValueError(f"{where}: its agents haven't been copied yet. Run {update}.")
+    if entry.path != package.path:
+        raise ValueError(f"{where}: path is {_named(package.path)} here, but its agents were copied from {_named(entry.path)}. Run {update}, or put it back.")
+    if text is None or text_sum(text) != entry.sum:
+        raise ValueError(f"{rel} isn't {'there' if text is None else 'as asink copied it'}. Put it back with git, or run {update}, which shows all of it as new.")
+    return changed_agents(package, parse_agents(text, rel), f"isn't among those asink copied. Run {update}, or")
+
+
+def changed_agents(package: Package, theirs: list[Agent], missing: str) -> list[Agent]:
+    """Of a package's agents, those you chose, with your changes, which can only be stricter. missing starts what to say of one that isn't there."""
+    there = {agent.name for agent in theirs}
+    chosen, problems, agents = there if package.agents is None else dict.fromkeys(package.agents), [], []
+    problems += [f"{SOURCE}: [packages.{package.name}]: {name} {missing} take it out of agents." for name in chosen if name not in there]
+    for name in package.changes:
+        if name not in chosen and name in there:
+            problems.append(f"{SOURCE}: [agents.{name}]: {package.name}'s agents leave out {name}. Add it there, or delete this section.")
+        elif name not in chosen:
+            problems.append(f"{SOURCE}: [agents.{name}]: {package.name}'s {name} {missing} delete this section.")
+    for agent in theirs:
+        if agent.name not in chosen:
+            continue
+        fields, where = package.changes.get(agent.name, {}), f"{SOURCE}: [agents.{agent.name}]"
+        servers = tuple(server for server in fields.get("mcp", ()) if agent.limited and server not in (agent.mcp or ()))
+        mine = replace(agent, **_given(fields), package=package.name, placed="tools" in fields, servers=servers)
+        if more := gains(mine, agent):
+            problems.append(f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent.")
+        elif "mcp" in fields and not mine.limited:
+            problems.append(f"{where}: {NEEDS_CAN}")
+        agents.append(mine)
+    refuse(problems)
+    return agents
+
+
+def gains(new: Agent, old: Agent) -> list[str]:
+    """What an agent could do that it couldn't before, in words, but for the MCP servers it names."""
+    if not old.limited or not new.limited:
+        return ["do anything"] if old.limited else []
+    words = {*(new.can or ())} - {*(old.can or ())}
+    if new.readonly and old.can is not None and "web" not in old.can:  # Grok Build leaves the web on for a read-only agent
+        words.add("web")
+    return [DOES[word] for word in WORDS if word in words]
+
+
+def _and(parts: Collection[str], most: int = 10) -> str:
+    """These in a sentence, or the first of them, and how many more there are."""
+    parts = [*parts]
+    parts[most:] = [f"{len(parts) - most} more"] if len(parts) > most else []
+    return " and ".join(filter(None, [", ".join(parts[:-1]), parts[-1]]))
+
+
+def _name_clashes(agents: list[Agent]) -> Iterator[str]:
+    """A problem for each package that has an agent with the name of another: yours, or one from a package above it."""
+    taken: dict[str, Agent] = {}
+    clashes: dict[tuple[str, str], list[str]] = {}
+    for agent in agents:
+        if (other := taken.setdefault(agent.name, agent)) is not agent:
+            clashes.setdefault((agent.package, other.package or f"your own {'local ' if other.local else ''}agents"), []).append(agent.name)
+    for (package, other), names in clashes.items():
+        one = len(names) == 1
+        yield f"{SOURCE}: [packages.{package}]: {_and(names)} {'is' if one else 'are'} in {other} too. List the agents you want from {package} in its agents, without {names[0] if one else 'them'}."
+
+
+def goes_to(agent: Agent, tool: str) -> bool:
+    """Whether an agent goes to a tool in config.toml. A package's agent doesn't go to one that can't hold it to its limits, unless your own
+    tools name it, which is then an error, as for your own agents."""
+    return (not agent.tools or tool in agent.tools) and not (agent.package and not agent.placed and _unmet(tool, agent))
+
+
+def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
+    """A line for each tool that asink leaves a package's agents out of, since it can't hold them to their limits."""
+    out: dict[tuple[str, str], list[str]] = {}
+    for agent in agents:
+        for tool in tools:
+            if agent.package and (not agent.tools or tool in agent.tools) and not goes_to(agent, tool):
+                out.setdefault((tool, _unmet(tool, agent)[0]), []).append(agent.name)
+    return [f"{_and(names)} {'isn' if len(names) == 1 else 'aren'}'t in {TOOLS[tool][0]}, which can't {ASKS[ask][1].format(one='an agent')}" for (tool, ask), names in out.items()]
+
+
+def read_by_grok(agents: list[Agent], tools: list[str]) -> dict[str, list[str]]:
+    """The agents from packages that Grok Build would read in Claude Code's folder without all their limits, while only the package, or asink, leaves
+    Grok Build out. Only you can say that's fine, with the tools given here in a section of your own."""
+    return {
+        agent.name: [tool for tool in tools if goes_to(agent, tool)]
+        for agent in agents
+        if agent.package and not agent.placed and agent.limited and {"claude-code", "grok-build"} <= {*tools}
+        and goes_to(agent, "claude-code") and not goes_to(agent, "grok-build")
+    }
+
+
+def grok_problem(agent: Agent, tools: list[str]) -> str:
+    """What to do about an agent that read_by_grok gives."""
+    return (
+        f"{SOURCE}: Grok Build would still read Claude Code's copy of {agent.name}, from {agent.package}, without all its limits. If that's fine, set tools = {json.dumps(tools)} "
+        f"in [agents.{agent.name}], with from = \"{agent.package}\". If not, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}."
+    )
 
 
 def load_config(root: Path, missing_ok: bool = False) -> list[str]:
@@ -457,13 +767,48 @@ def load_config(root: Path, missing_ok: bool = False) -> list[str]:
         if missing_ok:
             return list(TOOLS)
         raise ValueError(f"no {CONFIG} in {_from_home(root)}. Run {_command(root, 'init')} to choose your tools.")
-    settings = load_own(text.replace("\r\n", "\n"), CONFIG)
-    for key in settings:
-        if key != "tools":
-            raise ValueError(f"{CONFIG}: unknown setting {_safe(key, "'")}. The only setting is tools. {NEWER}")
+    settings = parse_config(text, CONFIG)
     if "tools" not in settings:
         raise ValueError(f'{CONFIG}: needs tools, such as tools = ["claude-code", "codex"]')
     return list(dict.fromkeys(check_tools(settings["tools"], CONFIG)))  # each once, since every agent goes to each
+
+
+def parse_config(text: str, filename: str) -> dict:
+    """What a config.toml says, a project's or a package's, but for its tools, which aren't checked yet."""
+    settings = load_own(text.replace("\r\n", "\n"), filename)
+    for key in settings:
+        if key not in ("tools", "package"):
+            raise ValueError(f"{filename}: unknown setting {_safe(key, "'")}. The settings are tools and [package]. {NEWER}")
+    refuse(_check_about(settings.get("package", {}), f"{filename}: [package]"))
+    return settings
+
+
+def load_about(root: Path) -> dict[str, str]:
+    """What a project's config.toml says of it as a package, for asink init to keep. Nothing if the file can't be read, since init then writes it anew."""
+    try:
+        return parse_config(_read_source(root, CONFIG) or "", CONFIG).get("package", {})
+    except ValueError:
+        return {}
+
+
+def _check_about(about: object, where: str) -> Iterator[str]:
+    """What's wrong with what a package says of itself."""
+    if not isinstance(about, dict):
+        yield f"{where}: must be a section, with fields on the lines below it"
+        return
+    for key, value in about.items():
+        if key not in ("name", "version", "description"):
+            yield f"{where}: unknown field {_safe(key, "'")}. The fields are name, version and description. {NEWER}"
+        elif not isinstance(value, str):
+            yield f"{where}: {key} must be text"
+        elif key == "name" and (problem := name_problem(value)):
+            yield f"{where}: name: {problem}"
+        elif key == "version" and not VERSION.fullmatch(value):
+            yield f"{where}: version must be up to 32 letters, digits, dots, + and -"
+        elif key == "description" and (len(value) > MOST_ABOUT or re.search(r"[\t\n\f\r]", value)):
+            yield f"{where}: description must be one line of up to {MOST_ABOUT} characters"
+        elif key == "description":
+            yield from (f"{where}: {problem}" for problem in hidden_characters(value, " of description"))
 
 
 def check_tools(tools: object, where: str) -> list[str]:
@@ -471,20 +816,24 @@ def check_tools(tools: object, where: str) -> list[str]:
     return tools
 
 
-def _read_source(root: Path, rel: str) -> str | None:
+def _read_source(root: Path, rel: str, new: Mapping[str, str | None] = {}) -> str | None:
     """One of asink's TOML files, or None if it's missing. In a project, never one a symlink leads
-    to out of it, such as your global agents.toml. Text that isn't UTF-8 is an error, not
-    characters lost, and a BOM at the start, as Notepad and PowerShell can write, is left out."""
+    to out of it, such as your global agents.toml."""
     path = _inside(root, rel)
-    if not path.is_file():
-        return None
-    data = _start(path, MOST_SOURCE + 1)
+    if rel in new:
+        return new[rel] and new[rel].removeprefix("\ufeff")
+    return decoded(_start(path, MOST_SOURCE + 1), rel) if path.is_file() else None
+
+
+def decoded(data: bytes, filename: str) -> str:
+    """A TOML file's text. Text that isn't UTF-8 is an error, not characters lost, and a BOM at the start, as Notepad and
+    PowerShell can write, is left out."""
     if len(data) > MOST_SOURCE:
-        raise ValueError(f"{rel} is over 1 MiB, more than asink reads.")
+        raise ValueError(f"{filename} is over 1 MiB, more than asink reads.")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise ValueError(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
+        raise ValueError(f"{filename} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
 
 
 # What a copy says, for whoever writes one, and importer.py, which reads what's in the tools' folders.

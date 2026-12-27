@@ -22,14 +22,15 @@ from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hook
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
 from .paths import (
-    CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
+    CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
     _from_home, _inside, _message, _named, _read, _real, _to_paste, _where, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _block, _header_in, _read_source, _string, _unmet, check_tools, generated, load_agents,
-    load_config, parse_sections, problems_in, read_agents, refuse,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _and, _block, _header_in, _read_source, _string, _unmet, check_tools, generated,
+    goes_to, grok_problem, left_out, load_about, load_agents, load_config, lock_text, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock,
+    read_packages, refuse, text_sum, watched_packages,
 )
 
 GITIGNORE_HEADER = "# asink: local agents and their copies"
@@ -66,7 +67,7 @@ MOST_TOLD = 3  # problems that a sync hook tells the AI about
 # exits with 0 whatever is wrong in your files, and asink hook with 0 or 2, in the form its tool reads.
 BUG = 70
 # Every file and folder asink may open in a project, but for the files in the copies' folders. _check_ways looks where each leads first.
-PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, ".gitignore", ".agents", *MARKDOWN_FOLDERS.values(), CODEX_FOLDER, SKILLS, SKILL_COPIES, *HOOK_FILES)
+PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitignore", ".agents", *MARKDOWN_FOLDERS.values(), CODEX_FOLDER, SKILLS, SKILL_COPIES, *HOOK_FILES)
 
 
 # Writing each tool's format.
@@ -152,8 +153,8 @@ def _check_set_up(root: Path) -> None:
 def plan(
     root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (),
 ) -> dict[str, str | None]:
-    """Every change to make, as each file's new text, or None to remove it: the files given, by
-    init, then the .gitignore lines that keep local agents out of git, then the copies, with the
+    """Every change to make, as each file's new text, or None to remove it: the files given, by init, then the .gitignore lines that keep local agents out of git, then the text of packages
+    no longer in agents.toml, removed, then the copies, with the
     old ones removed, including those of tools no longer in config.toml, or in tools if given,
     or in an agent's tools. Only files asink generated are ever removed or overwritten, so agents
     you make in a tool's folder are left alone. A copy edited by hand is an error, never
@@ -162,8 +163,9 @@ def plan(
     import gives the agents, before they're in agents.toml, and the originals, which are yours but can go, since it saves them first."""
     _check_ways(root)
     _no_stand_ins(root)
+    files = files or {}
     # next, so a project without asink's files hears about agents.toml, unless init is starting it
-    agents = load_agents(root, missing_ok=SOURCE in (files or {})) if agents is None else agents
+    agents = load_agents(root, files) if agents is None else agents
     tools = load_config(root) if tools is None else tools
     refuse(_check_limits(agents, tools), Unenforced)
     wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
@@ -171,7 +173,7 @@ def plan(
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
             rel = f"{CODEX_FOLDER}/{agent.stem}.toml" if fmt == "codex" else f"{_at(root, MARKDOWN_FOLDERS[fmt])}/{agent.stem}.md"
             # An agent's tools that aren't in config.toml are skipped, so dropping a tool removes all its copies.
-            if not agent.tools or tool in agent.tools:
+            if goes_to(agent, tool):
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
@@ -192,11 +194,11 @@ def plan(
         return copy != root and os.path.lexists(copy) and os.path.samestat(copy.lstat(), (root / rel).lstat())
 
     stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) or rel in originals) and can_go(rel)]
-    changes = dict(files or {})
+    changes = dict(files)
     # The .gitignore lines go before the copies, so git never sees a local agent's. init adds them before there is one.
-    if not is_home(root) and (files is not None or (root / LOCAL_SOURCE).is_file()) and (ignored := ignore_local(root)):
+    if not is_home(root) and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root)):
         changes[".gitignore"] = ignored
-    changes |= writes | dict.fromkeys(stale) | plan_skills(root, tools)
+    changes |= _old_packages(root, files) | writes | dict.fromkeys(stale) | plan_skills(root, tools)
     for rel in changes:
         _inside(root, rel)
     _check_reach(root, tools, limited, stale, [agent.name for agent in agents if agent.limited])
@@ -206,9 +208,11 @@ def plan(
     theirs = [rel for rel, text in current.items() if rel.casefold() in folded and text is not None and not generated(text) and rel not in originals]
     if theirs:  # such as your own agent with the same name, or a copy whose header was lost
         one = len(theirs) == 1
+        packages = sorted({agent.package for agent in agents if agent.package and any(Path(rel).stem.casefold() == agent.name for rel in theirs)})
         raise ValueError(
             f"{', '.join(map(_named, theirs))} {'has' if one else 'have'} no asink header, so asink won't overwrite {'it' if one else 'them'}. "
             + (f"Move or delete {'it' if one else 'them'}, then run {_command(root, 'import')} again." if originals else  # the agent may not be in agents.toml yet
+               f"Leave the agent out of {_and(packages)}, or move {'the file' if one else 'those files'} out." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
@@ -223,12 +227,29 @@ def plan(
     return changes
 
 
+def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | None]:
+    """The changes that take out the text of each package that's in the lock but not in agents.toml, and its entry there. An error if
+    that text isn't as asink copied it, since it may be your work."""
+    lock, packages = read_lock(root, new), {package.name for package in read_packages(root, new)}
+    changes, old = {}, lock.keys() - packages
+    for name in sorted(old):
+        if (text := package_text(root, name)) is not None:
+            if text_sum(text) != lock[name].sum:
+                raise ValueError(f"{package_rel(name)} isn't as asink copied it, so asink won't remove it. Move it out or delete it, then run {_command(root, 'sync')}.")
+            changes[package_rel(name)] = None
+    return changes | {LOCK: lock_text({name: entry for name, entry in lock.items() if name in packages})} if old else {}
+
+
 def _check_limits(agents: list[Agent], tools: list[str]) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
     limited but not be. It names every such tool, and how to fix it."""
+    unsettled = read_by_grok(agents, tools)
     for agent in agents:
+        if agent.name in unsettled:
+            yield grok_problem(agent, unsettled[agent.name])
+            continue
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
-        unmet = {tool: asks for tool in dict.fromkeys(tools) if (not agent.tools or tool in agent.tools) and (asks := _unmet(tool, agent))}
+        unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
         if not unmet:
             continue
         reasons = [f"{TOOLS[tool][0]} can't {ASKS[asks[0]][1].format(one='one' if i else 'an agent')}" for i, (tool, asks) in enumerate(unmet.items())]
@@ -244,10 +265,13 @@ def _check_limits(agents: list[Agent], tools: list[str]) -> Iterator[str]:
             lines = f"{line} line" if agent.mcp is None else f"{line} and mcp lines"  # mcp needs one of them
             drop = f"delete the {lines}, which removes all of {agent.name}'s limits"
         rest = [tool for tool in dict.fromkeys(agent.tools or tools) if not _unmet(tool, agent)]
+        own = not agent.package  # or you can't loosen its limits, only choose where it goes
+        if not own:
+            drop = f"take {agent.name} out of [packages.{agent.package}]'s agents"
         fixes = [f"leave {'it' if len(unmet) == 1 else 'them'} out with tools = {json.dumps(rest)}"] if rest else []
-        if unmet.get("grok-build") == ["no web"]:  # so with the web, it could enforce the rest
+        if own and unmet.get("grok-build") == ["no web"]:  # so with the web, it could enforce the rest
             fixes.append(f"to keep Grok Build, use can = {json.dumps([*agent.written, 'web'])}, which allows the web in every tool")
-        if only := [tool for tool, asks in unmet.items() if asks == ["agents"]]:  # so without it, these could enforce the rest
+        if own and (only := [tool for tool, asks in unmet.items() if asks == ["agents"]]):  # so without it, these could enforce the rest
             keep = f"to keep {' and '.join(TOOLS[tool][0] for tool in only)}, " if len(only) < len(unmet) else ""
             fixes.append(f'{keep}take "agents" out of can')
         fix = ", or ".join([*fixes, drop]) if len(fixes) < 2 else f"{fixes[0]}. Or {fixes[1]}. Or {drop}"  # last, as it keeps no limit
@@ -492,9 +516,13 @@ def report(root: Path) -> tuple[list[str], bool]:
     if any(line.startswith("error") for line in lines):
         return ready([*lines, "       The copies are checked once the errors above are fixed."]), False
     try:
-        problems = check(root)
+        problems, agents = check(root), [agent for agent in load_agents(root) if agent.package]
     except (OSError, ValueError) as error:
         return ready([*lines, *errors(error)]), False
+    for name in dict.fromkeys(agent.package for agent in agents):
+        lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name])}")
+    lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
+    lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)
     gates, gates_ok = report_gates(root) if is_home(root) else ([], True)
@@ -507,7 +535,7 @@ def report(root: Path) -> tuple[list[str], bool]:
 
 
 def watch(root: Path, interval: float = 0.5, should_stop: Callable[[], bool] = lambda: False) -> None:
-    """Sync whenever .asink/agents.toml, .asink/agents.local.toml or, with [skills], a skill changes. Errors are printed, and the next save retries."""
+    """Sync whenever .asink/agents.toml, .asink/agents.local.toml, a package's text or, with [skills], a skill changes. Errors are printed, and the next save retries."""
     last = None
     while not should_stop():
         try:
@@ -515,7 +543,7 @@ def watch(root: Path, interval: float = 0.5, should_stop: Callable[[], bool] = l
             # every ~16 ms, so a second quick save can keep the same one.
             try:
                 _check_ways(root)  # each time, as a git pull can add a link
-                current = [_read(root / name) for name in (SOURCE, LOCAL_SOURCE)] + [watched_skills(root)]
+                current = [_read(root / name) for name in (SOURCE, LOCAL_SOURCE)] + [watched_skills(root), watched_packages(root)]
             except ValueError as error:
                 current = str(error)  # which sync gives below, once, not on every turn
             if current != last:
@@ -586,11 +614,15 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
     _check_ways(root)
     files: dict[str, str | None] = {}  # each file init changes, and its new text, or None to remove it
     config = CONFIG_HEADER.format(init=_command(root, "init")) + f"tools = [{', '.join(json.dumps(tool) for tool in tools)}]\n"
+    if about := load_about(root):
+        config += "\n[package]\n" + "".join(f"{key} = {_string(value)}\n" for key, value in about.items())
     if _read(root / CONFIG) != config:
         files[CONFIG] = config
     files |= {rel: text for rel, (text, _) in _hook_files(root, tools).items()}
     if not (root / SOURCE).exists():
         files[SOURCE] = STARTER.format(sync=_command(root, "sync"))  # which has no agents
+    if not is_home(root) and (ignored := ignore_local(root)):
+        files[".gitignore"] = ignored
     # With the .gitignore lines and the copies, all checked, so a problem stops init before it changes any file.
     return make_changes(root, plan(root, tools, files))
 
