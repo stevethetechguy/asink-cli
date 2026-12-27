@@ -498,8 +498,9 @@ def test_a_packages_limits_arent_yours_to_loosen_for_a_tool(dev, tools, limit):
 
 GROK_TOOLS = ("claude-code", "gemini-cli", "grok-build")
 UNSETTLED = (
-    ".asink/agents.toml: Grok Build would still read Claude Code's copy of tester, from my-agents, without all its limits. If that's fine, set "
-    "tools = [\"claude-code\", \"gemini-cli\"] in [agents.tester], with from = \"my-agents\". If not, list the agents you want in [packages.my-agents]'s agents, without tester."
+    ".asink/agents.toml: Grok Build would read Claude Code's copy of tester, from my-agents, and may ignore its limits. If nobody on this project uses Grok Build, take it out with asink init. "
+    "If somebody does, and that's fine, put tools = [\"claude-code\", \"gemini-cli\"] in [agents.tester], with from = \"my-agents\". "
+    "If it isn't, list the agents you want in [packages.my-agents]'s agents, without tester."
 )
 
 
@@ -514,7 +515,7 @@ def test_an_agent_grok_build_reads_without_its_limits_waits_for_your_own_tools(d
 
 
 @pytest.mark.parametrize("tools, fields", [
-    (GROK_TOOLS, ""), (GROK_TOOLS, "readonly = true"), (GROK_TOOLS, "can = ['read', 'web']"), (("gemini-cli", "grok-build"), "can = ['read']"), (GROK_TOOLS, "can = ['read']\ntools = ['gemini-cli']"),
+    (GROK_TOOLS, ""), (GROK_TOOLS, "tools = ['claude-code']"), (GROK_TOOLS, "readonly = true"), (GROK_TOOLS, "can = ['read', 'web']"), (("gemini-cli", "grok-build"), "can = ['read']"), (GROK_TOOLS, "can = ['read']\ntools = ['gemini-cli']"),
 ])
 def test_other_agents_beside_grok_build_need_nothing(dev, tools, fields):
     # With no limits, with limits it can hold, or with no copy in Claude Code's folder.
@@ -1080,6 +1081,25 @@ def test_choosing_other_agents_isnt_a_change_to_the_package(dev, asked, run):
     assert [row[:12].rstrip() for row in rows(run("update")[1])] == ["SAME VERSION", "CHANGED", "NEW"]
 
 
+def test_agents_you_didnt_choose_are_named_when_nothing_else_is_new(dev, asked, run):
+    make(dev / "shop", "claude-code", "codex")  # the summary has no notes on tools for agents that didn't change
+    asked["choose"] = ["reviewer"]
+    run("add", "../my-agents")
+    assert run("update") == (0, "my-agents 1.0.0: nothing new. Not chosen here: tester\n", "")
+    swap(dev / "my-agents/config.toml", "1.0.0", "1.1.0")
+    code, out, _ = run("update")
+    assert code == 0 and rows(out) == ["Not chosen here: tester"] and asked["question"] == "The agents are the same. Update .asink/agent-packages/lock.toml?"
+
+
+@pytest.mark.parametrize("version, older", [("1.9.9", True), ("1.10", False), ("1.10.0.0", False), ("1.11", False), ("0.20", True), ("1.0.0-rc1", False), ("2", False)])
+def test_an_older_version_is_said(dev, asked, run, version, older):
+    write(dev / "my-agents/config.toml", ABOUT.replace("1.0.0", "1.10.0"))
+    run("add", "../my-agents")
+    write(dev / "my-agents/config.toml", ABOUT.replace("1.0.0", version))
+    out = run("update")[1]
+    assert out.startswith(f"my-agents 1.10.0 -> {version}, from ") and (f"OLDER        my-agents  1.10.0 -> {version}" in out) == older
+
+
 def test_the_summary_keeps_what_matters_most(dev, asked, run):
     few = [agent_with("readonly = true", f"a{number}") for number in range(30)]
     package(dev / "my-agents", *few)
@@ -1191,7 +1211,7 @@ def test_what_you_saw_is_what_is_written(dev, asked, run):
     assert "worst" in (dev / "shop" / TEXT).read_text() and "hunter2" not in (dev / "shop/.claude/agents/reviewer.md").read_text()
 
 
-@pytest.mark.parametrize("rel", [".asink/agents.toml", LOCK, TEXT])
+@pytest.mark.parametrize("rel", [".asink/agents.toml", ".asink/config.toml", LOCK, TEXT])
 @pytest.mark.parametrize("command", ["add", "update"])
 def test_a_file_that_changed_while_you_read_stops_it(dev, asked, run, rel, command):
     root = dev / "shop"
@@ -1268,7 +1288,7 @@ def test_add_leaves_out_a_name_you_have(dev, asked, run):
     assert (dev / "shop/.asink/agents.toml").read_text().endswith(f'{SECTION}agents = ["reviewer"]\n')
     package(dev / "more", REVIEWER, about=None)
     code, out, err = run("add", "../more")
-    assert code == 1 and "left out  reviewer, since you have an agent with that name, from my-agents\n" in out and "there's nothing to add: you have an agent with each of these names." in err
+    assert code == 1 and "left out  reviewer, since you have an agent with that name, from my-agents\n" in out and "there's nothing to add: every agent is left out." in err
 
 
 @pytest.mark.parametrize("known", [True, False])
@@ -1420,47 +1440,151 @@ def test_a_moved_package_that_isnt_here_says_what_to_do(dev, asked, run):
 # Beside Grok Build: S1.
 
 
-def test_add_asks_for_your_own_word_beside_grok_build(dev, asked, run):
-    root = make(dev / "shop", *GROK_TOOLS)
-    code, out, _ = run("add", "../my-agents")
-    assert code == 0 and asked["checked"] == ["reviewer"]
-    assert asked["lines"]["tester"].split() == "tester can read, edit files and run commands; Grok Build would still read Claude Code's copy, without all its limits".split()
-    assert (root / ".asink/agents.toml").read_text().endswith('agents = ["reviewer"]\n')
-    # Checked, asink writes the section for you.
-    root = make(dev / "shop", *GROK_TOOLS)
-    shutil.rmtree(root / ".asink/agent-packages")
-    asked["choose"] = ["tester"]
-    code, out, _ = run("add", "../my-agents")
-    assert code == 0 and rows(out)[0] == ".asink/agents.toml will say that tester may stay in Claude Code, where Grok Build reads its copies without all their limits."
-    assert (root / ".asink/agents.toml").read_text() == f'\n{SECTION}agents = ["tester"]\n\n[agents.tester]\nfrom = "my-agents"\ntools = ["claude-code", "gemini-cli"]\n'
-    assert (root / ".claude/agents/tester.md").exists() and not (root / ".grok/agents/tester.md").exists() and check(root) == []
+LOOSE = "; may have NO LIMITS in Grok Build"
+ABOUT_GROK = "Grok Build also reads Claude Code's copies, and may ignore their limits. If nobody on this project uses it, take it out with asink init."
+WILL_SAY = ".asink/agents.toml will say that tester goes only to Claude Code and Gemini CLI."
+TESTERS = '\n[agents.tester]\nfrom = "my-agents"\ntools = ["claude-code", "gemini-cli"]\n'
 
 
 @pytest.mark.parametrize("theirs", ["", "tools = ['claude-code', 'gemini-cli']\n"])
-def test_an_update_that_brings_an_agent_like_it_stops_and_gives_the_section(dev, asked, run, theirs):
+def test_add_asks_about_an_agent_that_may_have_no_limits_in_grok_build(dev, asked, run, theirs):
+    # Its box is checked, as for one with no limits, and your yes writes your own tools for it.
+    root = make(dev / "shop", *GROK_TOOLS)
+    package(dev / "my-agents", REVIEWER, TESTER.replace("can =", f"{theirs}can ="))
+    asked["answer"] = False
+    before = snapshot(dev)
+    assert run("add", "../my-agents")[0] == 0 and snapshot(dev) == before
+    asked["answer"] = True
+    code, out, _ = run("add", "../my-agents")
+    assert code == 0 and asked["checked"] == ["reviewer", "tester"]
+    assert f'It says: "The agents I use everywhere."\n{ABOUT_GROK}\n== reviewer\n' in out
+    can = f"can read, edit files and run commands{LOOSE}"
+    assert asked["lines"] == {"reviewer": "reviewer  read-only", "tester": f"tester    {can}"}
+    assert rows(out) == [WILL_SAY, "NEW          reviewer  read-only", f"NEW          tester    {can}"]
+    assert asked["question"] == "1 agent may have no limits in Grok Build. Copy 2 new agents into files you commit?"
+    assert (root / ".asink/agents.toml").read_text() == f"\n{SECTION}{TESTERS}"
+    assert (root / ".claude/agents/tester.md").exists() and not (root / ".grok/agents/tester.md").exists() and check(root) == []
+    assert run("update") == (0, "my-agents 1.0.0: nothing new.\n", "")
+
+
+@pytest.mark.parametrize("old, new, row, question", [
+    (None, 'can = ["read", "edit", "shell"]', f"NEW          tester  can read, edit files and run commands{LOOSE}", "Copy 1 new agent into"),
+    ("readonly = true", 'can = ["read"]', f"CAN DO MORE  tester  read-only -> can only read{LOOSE}", "Copy 1 changed agent, which can do more, into"),
+    ("readonly = true", 'can = ["shell"]', f"CAN DO MORE  tester  read-only -> can read and run commands{LOOSE}", "Copy 1 changed agent, which can do more, into"),
+    ("", 'can = ["read"]', f"CHANGED      tester  limits{LOOSE}", "Copy 1 changed agent into"),
+])
+def test_update_asks_about_such_an_agent_too(dev, asked, run, old, new, row, question):
+    root, fields = make(dev / "shop", *GROK_TOOLS), 'can = ["read", "edit", "shell"]'
+    package(dev / "my-agents", *([REVIEWER] if old is None else [TESTER.replace(fields, old)]))
+    run("add", "../my-agents")
+    assert "tester]" not in (root / ".asink/agents.toml").read_text()
+    package(dev / "my-agents", *([REVIEWER] if old is None else []), TESTER.replace(fields, new), about=ABOUT.replace("1.0.0", "1.1.0"))
+    asked["answer"] = False
+    before = snapshot(dev)
+    assert run("update")[0] == 0 and snapshot(dev) == before
+    asked["answer"] = True
+    code, out, err = run("update")
+    assert (code, err) == (0, "") and rows(out) == [ABOUT_GROK, WILL_SAY, row]
+    assert asked["question"] == f"1 agent may have no limits in Grok Build. {question} files you commit?"
+    assert (root / ".asink/agents.toml").read_text().endswith(TESTERS) and check(root) == []
+
+
+def test_one_yes_writes_a_section_for_each_package(dev, asked, run):
+    root = make(dev / "shop", *GROK_TOOLS)
+    package(dev / "my-agents", REVIEWER)
+    package(dev / "more", agent_with("", "free"), about=None)
+    run("add", "../my-agents"), run("add", "../more")
+    package(dev / "my-agents", REVIEWER, TESTER)
+    package(dev / "more", agent_with("", "free"), PLANNER, about=None)
+    out = run("update")[1]
+    assert ".asink/agents.toml will say that planner goes only to Claude Code and Gemini CLI." in rows(out) and WILL_SAY in rows(out)
+    assert (root / ".asink/agents.toml").read_text().endswith(TESTERS + TESTERS.replace("tester", "planner").replace("my-agents", "more")) and check(root) == []
+
+
+def test_one_you_settled_before_is_said_again_when_it_changes(dev, asked, run):
+    root = make(dev / "shop", *GROK_TOOLS)
+    run("add", "../my-agents")
+    swap(dev / "my-agents/agents.toml", "then run them", "then run them twice")
+    swap(dev / "my-agents/config.toml", "1.0.0", "1.1.0")
+    before = (root / ".asink/agents.toml").read_text()
+    assert rows(run("update")[1]) == [ABOUT_GROK, f"CHANGED      tester  instructions{LOOSE}"]
+    assert asked["question"] == "1 agent may have no limits in Grok Build. Copy 1 changed agent into files you commit?" and (root / ".asink/agents.toml").read_text() == before
+
+
+def test_agents_that_may_have_no_limits_are_last_of_their_kind(dev, asked, run):
+    make(dev / "shop", *GROK_TOOLS)
+    package(dev / "my-agents", agent_with("can = ['read']", "a"), agent_with("readonly = true", "b"), agent_with("can = ['shell']\ntools = ['claude-code']", "c"))
+    lines = rows(run("add", "../my-agents")[1])
+    assert lines == [
+        ".asink/agents.toml will say that a goes only to Claude Code and Gemini CLI.", ".asink/agents.toml will say that c goes only to Claude Code.",
+        "NEW          b  read-only", f"NEW          a  can only read{LOOSE}", f"NEW          c  can read and run commands{LOOSE}"]
+    assert asked["question"] == "2 agents may have no limits in Grok Build. Copy 3 new agents into files you commit?"
+
+
+def test_check_notes_an_agent_that_may_have_no_limits_in_grok_build(dev, asked, run, home, monkeypatch):
+    # Since teammates are never asked. It isn't an error.
+    note = "note   tester may have no limits in Grok Build, which also reads Claude Code's copy. If {} it, take it out with asink init{}."
+    make(dev / "shop", *GROK_TOOLS)
+    run("add", "../my-agents")
+    code, out, _ = run("check")
+    assert code == 0 and [line for line in out.splitlines() if "Grok" in line] == [note.format("nobody on this project uses", "")]
+    make(home, *GROK_TOOLS)
+    out = run("add", "../my-agents", "--global")[1]
+    assert ABOUT_GROK.replace("nobody on this project uses", "you don't use").replace("init.", "init --global.") in out
+    assert note.format("you don't use", " --global") in cli.report(home)[0]
+
+
+@pytest.mark.parametrize("why", ["a section of yours", "Grok Build is new"])
+def test_asink_never_changes_your_section_or_asks_about_an_agent_that_didnt_change(dev, asked, run, why):
+    root = make(dev / "shop", *(GROK_TOOLS if why == "a section of yours" else GROK_TOOLS[:2]))
+    package(dev / "my-agents", TESTER.replace('can = ["read", "edit", "shell"]\n', "") if why == "a section of yours" else TESTER)
+    run("add", "../my-agents")
+    if why == "a section of yours":
+        add_to(root / ".asink/agents.toml", '\n[agents.tester]\nfrom = "my-agents"\nmodel = { claude-code = "opus" }\n')
+        package(dev / "my-agents", TESTER)
+    else:
+        set_tools(root, *GROK_TOOLS)
+        assert error_of(sync, root) == UNSETTLED
+    before, asked["question"] = snapshot(root), None
+    code, out, err = run("update")
+    assert code == 1 and UNSETTLED in err and snapshot(root) == before and asked["question"] is None
+    add_to(root / ".asink/agents.toml", 'tools = ["claude-code", "gemini-cli"]\n' if why == "a section of yours" else TESTERS)  # as the error says
+    assert run("update")[0] == 0 and check(root) == []
+
+
+def test_a_section_can_only_be_added_where_toml_allows_it(dev, asked, run):
     root = make(dev / "shop", *GROK_TOOLS)
     package(dev / "my-agents", REVIEWER)
     run("add", "../my-agents")
-    write(dev / "my-agents/agents.toml", f"{REVIEWER}\n{TESTER.replace('can =', f'{theirs}can =')}")
+    write(root / ".asink/agents.toml", f'agents = {{ mine = {{ description = "d", instructions = "i" }} }}\n{SECTION}')
+    package(dev / "my-agents", REVIEWER, TESTER)
     before = snapshot(root)
-    code, out, err = run("update")
-    assert (code, err) == (1, f"asink: {UNSETTLED}\n") and snapshot(root) == before and asked["question"] == "Copy 1 new agent into files you commit?"
-    section = '\n[agents.tester]\nfrom = "my-agents"\ntools = ["claude-code", "gemini-cli"]\n'
-    assert out == section
-    add_to(root / ".asink/agents.toml", section)
-    assert run("update")[0] == 0 and check(root) == []
+    said = "asink can't add a section to .asink/agents.toml as it's written. Write each agent and package in it as a section of its own, then run it again."
+    assert said in run("update")[2] and snapshot(root) == before
 
 
-def test_only_the_tools_line_is_given_if_you_have_a_section(dev, asked, run):
-    root = make(dev / "shop", *GROK_TOOLS)
-    package(dev / "my-agents", TESTER.replace('can = ["read", "edit", "shell"]\n', ""))
+# Tools that can't take an agent.
+
+
+def test_add_leaves_out_an_agent_for_none_of_your_tools(dev, asked, run):
+    root = make(dev / "shop", "codex")
+    package(dev / "my-agents", REVIEWER, agent_with("tools = ['gemini-cli', 'claude-code']", "helper"), agent_with("", "free"))
+    code, out, _ = run("add", "../my-agents")
+    assert code == 0 and "left out  reviewer, since none of your tools can keep its limits\nleft out  helper, which is only for Gemini CLI and Claude Code\n" in out
+    assert asked["checked"] == ["free"] and (root / ".asink/agents.toml").read_text() == f'\n{SECTION}agents = ["free"]\n'
+    # And if that's all of them, there's nothing to say yes to.
+    package(dev / "more", TESTER, about=None)
+    before, asked["question"] = snapshot(dev), None
+    assert run("add", "../more")[::2] == (1, "asink: there's nothing to add: every agent is left out.\n") and snapshot(dev) == before and asked["question"] is None
+
+
+def test_update_says_that_an_agent_is_in_none_of_your_tools(dev, asked, run):
+    root = make(dev / "shop", "codex")
+    package(dev / "my-agents", agent_with("", "free"))
     run("add", "../my-agents")
-    add_to(root / ".asink/agents.toml", '\n[agents.tester]\nfrom = "my-agents"\nmodel = { claude-code = "opus" }\n')
-    package(dev / "my-agents", TESTER)
-    code, out, err = run("update")
-    assert code == 1 and "Grok Build would still read" in err and out == '\ntools = ["claude-code", "gemini-cli"]\n'
-    add_to(root / ".asink/agents.toml", out.lstrip())
-    assert run("update")[0] == 0 and check(root) == []
+    package(dev / "my-agents", agent_with("", "free"), TESTER)
+    assert rows(run("update")[1])[-1] == "NEW          tester  can read, edit files and run commands; in none of your tools"
+    assert "[agents.tester]" in (root / TEXT).read_text() and not (root / ".codex/agents/tester.toml").exists() and check(root) == []
 
 
 # The other commands.

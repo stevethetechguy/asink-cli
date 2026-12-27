@@ -30,8 +30,8 @@ from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
     ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated,
-    goes_to, grok_problem, left_out, load_about, load_agents, load_config, lock_text, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock,
-    read_packages, refuse, text_sum, watched_packages,
+    goes_to, grok_problem, left_out, load_about, load_agents, load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock,
+    read_packages, refuse, text_sum, unless_used, watched_packages,
 )
 
 GITIGNORE_HEADER = "# asink: local agents and their copies"
@@ -169,7 +169,7 @@ def plan(
     # next, so a project without asink's files hears about agents.toml, unless init is starting it
     agents = load_agents(root, files) if agents is None else agents
     tools = load_config(root) if tools is None else tools
-    refuse(_check_limits(agents, tools), Unenforced)
+    refuse(_check_limits(root, agents, tools), Unenforced)
     wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
@@ -242,13 +242,13 @@ def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | Non
     return changes | {LOCK: lock_text({name: entry for name, entry in lock.items() if name in packages})} if old else {}
 
 
-def _check_limits(agents: list[Agent], tools: list[str]) -> Iterator[str]:
+def _check_limits(root: Path, agents: list[Agent], tools: list[str]) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
     limited but not be. It names every such tool, and how to fix it."""
     unsettled = read_by_grok(agents, tools)
     for agent in agents:
         if agent.name in unsettled:
-            yield grok_problem(agent, unsettled[agent.name])
+            yield grok_problem(root, agent, unsettled[agent.name])
             continue
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
         unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
@@ -520,6 +520,7 @@ def report(root: Path) -> tuple[list[str], bool]:
     for name in dict.fromkeys(agent.package for agent in agents):
         lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name], 'agent')}")
     lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
+    lines += [f"note   {agent.name} may have no limits in Grok Build, which also reads Claude Code's copy. {unless_used(root)}" for agent in agents if loose_in_grok(agent, load_config(root))]
     lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)

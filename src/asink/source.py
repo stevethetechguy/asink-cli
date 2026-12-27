@@ -738,22 +738,27 @@ def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
     return [f"{_and(names)} {'isn' if len(names) == 1 else 'aren'}'t in {TOOLS[tool][0]}, which can't {ASKS[ask][1].format(one='an agent')}" for (tool, ask), names in out.items()]
 
 
+def loose_in_grok(agent: Agent, tools: list[str]) -> bool:
+    """Whether an agent from a package has limits that Grok Build may ignore: it has no copy of its own there, but reads Claude Code's."""
+    return bool(agent.package) and agent.limited and {"claude-code", "grok-build"} <= {*tools} and goes_to(agent, "claude-code") and not goes_to(agent, "grok-build")
+
+
 def read_by_grok(agents: list[Agent], tools: list[str]) -> dict[str, list[str]]:
-    """The agents from packages that Grok Build would read in Claude Code's folder without all their limits, while only the package, or asink, leaves
-    Grok Build out. Only you can say that's fine, with the tools given here in a section of your own."""
-    return {
-        agent.name: [tool for tool in tools if goes_to(agent, tool)]
-        for agent in agents
-        if agent.package and not agent.placed and agent.limited and {"claude-code", "grok-build"} <= {*tools}
-        and goes_to(agent, "claude-code") and not goes_to(agent, "grok-build")
-    }
+    """The agents of which loose_in_grok is true only because of the package, or asink. Only you can say that's fine, with the tools given here in a section of your own."""
+    return {agent.name: [tool for tool in tools if goes_to(agent, tool)] for agent in agents if not agent.placed and loose_in_grok(agent, tools)}
 
 
-def grok_problem(agent: Agent, tools: list[str]) -> str:
+def unless_used(root: Path, tool: str = "it") -> str:
+    """What to do about Grok Build, if it's only there because asink init starts with every tool."""
+    return f"If {"you don't use" if is_home(root) else 'nobody on this project uses'} {tool}, take it out with {_command(root, 'init')}."
+
+
+def grok_problem(root: Path, agent: Agent, tools: list[str]) -> str:
     """What to do about an agent that read_by_grok gives."""
     return (
-        f"{SOURCE}: Grok Build would still read Claude Code's copy of {agent.name}, from {agent.package}, without all its limits. If that's fine, set tools = {json.dumps(tools)} "
-        f"in [agents.{agent.name}], with from = \"{agent.package}\". If not, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}."
+        f"{SOURCE}: Grok Build would read Claude Code's copy of {agent.name}, from {agent.package}, and may ignore its limits. {unless_used(root, 'Grok Build')} "
+        f"If somebody does, and that's fine, put tools = {json.dumps(tools)} in [agents.{agent.name}], with from = \"{agent.package}\". "
+        f"If it isn't, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}."
     )
 
 
