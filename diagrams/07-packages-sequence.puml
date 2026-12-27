@@ -7,15 +7,15 @@ participant "Packages\nadd, update" as pk
 participant "plan()" as plan
 participant "Writer" as writer
 collections "The package's folder\nagents.toml, config.toml" as folder
-collections "The project's .asink/\nagents.toml, agent-packages/" as asink
+collections "The project's .asink/\nagents.toml, config.toml, agent-packages/" as asink
 collections "Tools' folders" as copies
 
 == asink add ../my-agents ==
 you -> main : asink add ../my-agents
 main -> pk : root, folder
 pk -> pk : does it start as a folder must? Is it a network path,\nyour home folder or this project? Then nothing is opened.
-pk -> folder : agents.toml and config.toml, read once:\nup to 1 MiB each, no link out of the folder
-alt a path asink refuses, no agents.toml, two of them, a link out,\nhidden characters, or [mcp], [hooks] or [permissions] sections
+pk -> folder : agents.toml and config.toml, read once:\nup to 1 MiB each, no link out of the folder,\nand none of your own private agent files
+alt a path or file asink refuses, no agents.toml, two of them, hidden characters,\nwhat may be a key, or [mcp], [hooks] or [permissions] sections
   pk --> you : what's wrong. Nothing changed. Exit 1.
 else a package asink can take
   pk -> you : name, version, each agent and its limits, and those left out,\nsince you have the name or no tool of yours can take them
@@ -26,7 +26,7 @@ else a package asink can take
     pk -> plan : the project as it would be
     pk -> you : the chosen agents' text, a summary,\nthen the question
     you --> pk : yes, or no: nothing changes
-    pk -> asink : is everything still as it was read?
+    pk -> asink : is everything still as it was read,\nconfig.toml too?
     alt something changed meanwhile, or plan() found a problem
       pk --> you : the error. Nothing changed. Exit 1.
     else all is well
@@ -60,7 +60,7 @@ alt something sync would stop at too, such as another package's text\nthat doesn
 else
   pk -> you : a summary, then the question
   you --> pk : yes, or no: nothing changes
-  pk -> asink : is everything still as it was read?\nIf not, nothing changes. Exit 1.
+  pk -> asink : is everything still as it was read, config.toml too?\nIf not, nothing changes. Exit 1.
   pk -> writer : as in add, 2 and 3
 end
 
