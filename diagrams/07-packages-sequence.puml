@@ -44,25 +44,24 @@ end
 == asink update ==
 you -> main : asink update
 main -> pk : root, and one name or none
-pk -> plan : is all well with your own agents, agents.toml and the lock?\nIf not, nothing is opened. Exit 1.
 loop each package it was asked for
   pk -> asink : the lock: is the source still the same,\nand does the text here match?
   pk -> you : NEW SOURCE, if it isn't the same
   pk -> folder : read and check, as above
-  alt the folder isn't on this computer, or something is wrong
-    pk --> you : says so. That package stays as it is.
+  alt the folder isn't on this computer, or the package has a problem
+    pk --> you : says so. That package stays as it is.\nThe others go on. Exit 1 at the end.
+  else
+    pk -> you : every changed line, or all of it as new\nif the text here doesn't match the lock
   end
 end
-pk -> plan : the project as it would be, but for those that stay as they are.\nOne that brings a name already taken stays as it is too.
-alt none is left to update
-  pk --> you : exit 0 if there's nothing new, and 1 if one stays as it is
+pk -> plan : the whole project as it would be
+alt something sync would stop at too, such as another package's text\nthat doesn't match the lock, or a copy edited by hand
+  pk --> you : the error. Nothing changed, in any package. Exit 1.
 else
-  pk -> you : every changed line, or all of it as new if the text here\ndoesn't match the lock, then a summary, then the question
+  pk -> you : a summary, then the question
   you --> pk : yes, or no: nothing changes
   pk -> asink : is everything still as it was read?\nIf not, nothing changes. Exit 1.
   pk -> writer : as in add, 2 and 3
-  note over pk, copies : Of a package that stays as it is, nothing is written or removed.\nIf sync would stop at it, that goes for its copies too, known by their header.
-  pk --> you : which weren't updated, and if sync stops until that's fixed.\nExit 1 if one of those was asked for.
 end
 
 == asink sync, by hand or from a hook ==
