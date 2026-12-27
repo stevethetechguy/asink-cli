@@ -2,7 +2,7 @@
 
 What can go wrong when something hostile touches asink, what stops it, and what doesn't. [ARCHITECTURE.md](ARCHITECTURE.md) says how each part works.
 
-It covers agents, importing them, MCP servers, skills, hooks and permissions, as they are on `main`. Update this file in the same pull request as any change to a boundary, a control or an accepted risk.
+It covers agents, importing them, MCP servers, skills, hooks and permissions, and the skill for AI tools in `plugin/`, as they are on `main`. Update this file in the same pull request as any change to a boundary, a control or an accepted risk.
 
 ## Scope and assets
 
@@ -16,6 +16,7 @@ asink is a command-line program that one person runs on their own computer, with
 | An agent's limits (`readonly`, `can`, `mcp`) | A copy that drops one gives the agent more power than you wrote |
 | Secrets, such as MCP tokens | asink should never hold, print or write one |
 | asink's releases on PyPI | A bad one runs on every user's computer |
+| The skill in `plugin/`, and the docs it links to | AI tools load it by themselves and do what it says, on other people's computers |
 
 ## Actors and trust boundaries
 
@@ -26,7 +27,7 @@ asink is a command-line program that one person runs on their own computer, with
 | The AI in a session | **No.** It can be wrong, or steered by text it reads. It often can edit files and run commands as you. |
 | The AI tools | Yes, to do what they document. Their own trust step decides when a project's hooks run. |
 | Another account on the same computer | **No** |
-| PyPI, GitHub, uv and pipx | Yes |
+| PyPI, GitHub, uv, pipx, npm, the `skills` tool that `npx` runs, and Anthropic's plugin directory | Yes |
 | Someone who opens a pull request here | **No** |
 
 | Boundary | What crosses it |
@@ -40,6 +41,7 @@ asink is a command-line program that one person runs on their own computer, with
 | B7: a project's settings to your own hooks | Settings that switch hooks off |
 | B8: `~/.asink/agents.toml` to each tool's own rules | Commands to allow, ask about or deny |
 | B9: this repository to PyPI | Pull requests, Actions, the build |
+| B10: this repository to people's AI tools | The skill in `plugin/`, and the docs it links to |
 
 ## Attack surface
 
@@ -53,6 +55,7 @@ asink is a command-line program that one person runs on their own computer, with
 | `asink hook --global` | The tool's session | Your own hook scripts |
 | `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI. On Windows, it only prints that command. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
+| `plugin/skills/asink/SKILL.md`, and the docs it links to | Anyone who can merge to `main` | An AI that can run commands as you |
 
 ## Threats
 
@@ -152,6 +155,18 @@ Your own hooks are in your home folder only. They run before a shell command, an
 | An action or build tool turns hostile | Actions are pinned to commits and `setuptools` to a version, and the jobs that run the tests and the build can't publish. A hostile build tool could still change the package, and approving a release wouldn't show that. | Partly |
 | The maintainer's GitHub or PyPI account is taken over | Release tags can't be moved or deleted, and each release waits for the maintainer's approval. Someone in the maintainer's account could give it. | Open |
 
+### The skill for AI tools (B10)
+
+`plugin/` holds a skill that tells an AI tool when to use asink, and how. People get it with `npx skills add`, or as a plugin for Claude Code.
+
+| Threat | Mitigation | Status |
+|---|---|---|
+| Someone who can merge to `main` changes what AI tools are told to do | `main` needs a pull request and passing tests, but no approval. [CONTRIBUTING.md](CONTRIBUTING.md) says to read the whole skill before a merge, and to keep automatic publishing off in Anthropic's plugin directory. | Partly |
+| The plugin gains a hook, an MCP server or code | A test allows only its own files, and fields in its manifest that run nothing. Whoever adds one can change the test too. | Partly |
+| An AI installs asink, or changes settings, without a yes from you | The skill says to ask first, and what counts as a yes. It's text, so an AI can ignore it. | Partly |
+| An AI moves a cloned project's MCP server, hook or permission to your home folder, as asink's own error suggests | The skill forbids it. Where an AI tool's variables are set, asink refuses to approve a hook or add an `allow`, but it does add an MCP server. | Partly |
+| On Windows, a project's `asink.cmd` or `uv.exe` runs in place of the real one | The skill says to look for one before any command | Partly |
+
 ## Accepted risks
 
 **Hooks and permissions are a guard against mistakes, not a security boundary.** They catch an AI that's about to run `git push --force`. A command written another way, such as `git -C . push`, gets past a rule for `git push`. They don't hold against a hostile project, or an AI set on getting around them. Use the tool's sandbox for that.
@@ -184,6 +199,8 @@ Your own hooks are in your home folder only. They run before a shell command, an
 | A project's folder whose full path is on your `PATH` can hold a program that asink runs, or on Windows tells you to run, as uv or pipx, or runs as `claude` or `codex` | You, or a tool you use, put it there, and your own shell would run that program too | Maintainer, 2026-12-23 | asink runs one of these from a hook |
 | A forged mark can delete a file in a skill's copy | Only one whose exact contents the attacker knows | Maintainer, 2026-12-23 | The mark's format changes |
 | A secret asink doesn't recognise in `url` or `args` is written, printed and passed to `claude` | No list of patterns is complete. [docs/mcp-servers.md](docs/mcp-servers.md) says what it misses. | Maintainer, 2026-12-23 | A new kind of key is common |
+| `npx skills add` without a version takes the skill from `main`, so a change reaches people with no release in between | The skill isn't in the tag for 1.0.0. From the next release, the README's command names a tag, but anyone can leave it out. | Not yet. Proposed on 2026-12-26, and waiting for the maintainer. | The `skills` tool can take the newest release by itself |
+| An AI can ignore the skill's rules | A skill is only text. The tool's own permissions can stop a command. | Not yet. Proposed on 2026-12-26, and waiting for the maintainer. | A tool can hold an AI to a skill's rules |
 
 ## Controls and enforcement
 
