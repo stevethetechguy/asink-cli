@@ -1,6 +1,6 @@
 # Installation
 
-[README](../README.md) · **Install** · [Agents](agents.md) · [Import](import.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
+[README](../README.md) · **Install** · [Agents](agents.md) · [Import](import.md) · [Packages](packages.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
 With [uv](https://docs.astral.sh/uv/):
 
@@ -20,7 +20,7 @@ Then run `asink --version`. If it says 0.14.1, asink is on [a Python that's too 
 
 The package is `asink-cli`, since PyPI doesn't allow the name `asink`. The command it installs is `asink`.
 
-asink's one dependency, [questionary](https://github.com/tmbo/questionary), draws the checkboxes in `asink init` and `asink import`.
+asink's one dependency, [questionary](https://github.com/tmbo/questionary), asks the questions in `asink init`, `asink import`, `asink add` and `asink update`.
 
 ### Which Python
 

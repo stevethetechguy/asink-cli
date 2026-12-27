@@ -2,7 +2,7 @@
 
 What can go wrong when something hostile touches asink, what stops it, and what doesn't. [ARCHITECTURE.md](ARCHITECTURE.md) says how each part works.
 
-It covers agents, importing them, MCP servers, skills, hooks and permissions, as they are on `main`. Update this file in the same pull request as any change to a boundary, a control or an accepted risk.
+It covers agents, importing them, packages, MCP servers, skills, hooks and permissions, as they are on `main`. Update this file in the same pull request as any change to a boundary, a control or an accepted risk.
 
 ## Scope and assets
 
@@ -23,6 +23,7 @@ asink is a command-line program that one person runs on their own computer, with
 |---|---|
 | You, at a terminal | Yes |
 | A cloned repository, or a later commit to one you already use | **No.** It controls every file in the project, symlinks included. |
+| Whoever can change a package's folder | **No.** You read what they wrote before asink copies it. |
 | The AI in a session | **No.** It can be wrong, or steered by text it reads. It often can edit files and run commands as you. |
 | The AI tools | Yes, to do what they document. Their own trust step decides when a project's hooks run. |
 | Another account on the same computer | **No** |
@@ -40,6 +41,8 @@ asink is a command-line program that one person runs on their own computer, with
 | B7: a project's settings to your own hooks | Settings that switch hooks off |
 | B8: `~/.asink/agents.toml` to each tool's own rules | Commands to allow, ask about or deny |
 | B9: this repository to PyPI | Pull requests, Actions, the build |
+| B10: a package's files to your project | Agents' text and limits, a name, a version |
+| B11: a project's `path` to your disk | Which folder `asink update` reads |
 
 ## Attack surface
 
@@ -51,6 +54,8 @@ asink is a command-line program that one person runs on their own computer, with
 | `~/.asink/` | You, and any program running as you | Everything in your home folder that asink writes |
 | `asink sync --hook`, run by a tool | The tool's session | A sync, at session start and after an edit |
 | `asink hook --global` | The tool's session | Your own hook scripts |
+| A package's `agents.toml` and `config.toml` | Whoever can change its folder | What `asink add` and `asink update` print, and once you say yes, `.asink/` and the copies |
+| `path` in `[packages.<name>]`, and `.asink/packages.lock` | The project | Which folder `asink update` reads, and which files in `.asink/packages/` a sync removes |
 | `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI. On Windows, it only prints that command. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
 
@@ -144,6 +149,29 @@ Your own hooks are in your home folder only. They run before a shell command, an
 | A tool ignores a rule that asink reports as set | `check` compares files, not what a tool does with them. It names the parts of Grok Build and Antigravity that take no limits. A Gemini CLI project you trust can replace all your rules, and rules don't follow `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, though `check` says if one is set. Antigravity may drop asink's rules when it saves a setting, which `check` then reports. | Partly |
 | `check` repeats a secret from a rule of yours | It lists your rules that look like asink's, but hides those that seem to hold a key. One it can't recognise is shown. | Partly |
 
+### Packages (B10, B11)
+
+Agents from a folder on your computer, which `asink add` and `asink update` copy into the project. Everything else in asink reads only that copy.
+
+| Threat | Mitigation | Status |
+|---|---|---|
+| A link in a package leads out of it, so your private file is copied and committed | `_inside`, with the package's folder as the root, and only files named `agents.toml` and `config.toml` are opened | Mitigated |
+| A cloned repository's `path` leads to your private agents | Only `update` opens it, and it copies nothing until you say yes in a terminal. Your home folder and `~/.asink/` are refused, wherever a link leads. The whole folder is shown, and the question says the text goes into files you commit. Another project's shared agents can still be named. | Partly |
+| On Windows, `path`, or a link on its way, leads to a network path, and opening it signs you in there | The path's text, then each link, is checked before anything is opened, with `--global` too. A link swapped in between is followed. | Partly |
+| A name in `[packages]` or the lock makes asink write or delete another file | Names follow the rule for agents, and the lock can name only `agents.toml`. Text is removed only if it matches the lock. Links below `.asink/` are refused. | Mitigated |
+| A package's text, name or version passes for asink's own words, or hides a change | One function prints it, every row is marked, and the summary comes last. A version and name can hold only plain characters. Letters that look alike aren't found. | Partly |
+| An update gives an agent more, or adds one | `NEW` and `CAN DO MORE` come last, by the limits the agent has here, and the question counts them. You can still say yes without reading. | Partly |
+| A tool reads a package's agent without its limits | That tool is left out, and asink says so. For Grok Build beside Claude Code, it's an error until your own `tools` settles it. Then Grok Build still reads that copy. | Partly |
+| `update` approves text that something else put in the project | Text that doesn't match the lock is shown as new. What's written is what was shown. | Mitigated |
+| Someone changes the project's text and the lock together | None in asink: `sync` and `check` take it. The pull request shows it, and so does the next `update` if the package's text differs. | Open |
+| A changed `path` makes the next `update` read from somewhere else | The lock records the source. If the two differ, `sync` and `check` stop, and `update` says `NEW SOURCE` before it opens it. Not if the lock was changed too, but the folder is always shown. | Partly |
+| Whoever takes over a package changes its agents | Nothing changes until you run `update`, see it and say yes. asink doesn't judge the text. | Partly |
+| A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
+| Huge or slow files, a pipe, a swapped file | As for import. All packages' text together stays under 1 MiB, since every sync reads it, and comparing two versions has a limit. A full-size file can still take seconds. | Partly |
+| A package holds a secret | What looks like a key is masked on the screen, and its line is counted. It's still copied. One asink can't recognise is shown. | Partly |
+| An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
+| Injected text in a package steers the AI | None, as for any agent. You see it before you say yes. | Open |
+
 ### Releases (B9)
 
 | Threat | Mitigation | Status |
@@ -184,6 +212,10 @@ Your own hooks are in your home folder only. They run before a shell command, an
 | A project's folder whose full path is on your `PATH` can hold a program that asink runs, or on Windows tells you to run, as uv or pipx, or runs as `claude` or `codex` | You, or a tool you use, put it there, and your own shell would run that program too | Maintainer, 2026-12-23 | asink runs one of these from a hook |
 | A forged mark can delete a file in a skill's copy | Only one whose exact contents the attacker knows | Maintainer, 2026-12-23 | The mark's format changes |
 | A secret asink doesn't recognise in `url` or `args` is written, printed and passed to `claude` | No list of patterns is complete. [docs/mcp-servers.md](docs/mcp-servers.md) says what it misses. | Maintainer, 2026-12-23 | A new kind of key is common |
+| You say yes to a package's text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows what changed and puts new power last. What looks like a key is masked, and of a long changed line you see only the part around the change. It can't make you read. | Not yet. Proposed on 2026-12-26. | Links are added, or people report it |
+| A change to both a package's text in the project and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. | Not yet. Proposed on 2026-12-26. | `check` can compare with a commit |
+| `update` opens the folder a cloned project names before you say yes | Only files with two names, on this computer or a drive you mapped, and you see what it found | Not yet. Proposed on 2026-12-26. | Links are added |
+| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Not yet. Proposed on 2026-12-26. | A tool offers a way to tell them apart |
 
 ## Controls and enforcement
 
@@ -191,6 +223,9 @@ Your own hooks are in your home folder only. They run before a shell command, an
 |---|---|---|
 | Writing outside the project | `_inside` in `paths.py` | Tests with planted links |
 | Opening a link that leads to another computer | `_check_way` in `paths.py`, called before a project's file is opened | Tests that plant a link in each place asink opens. On Windows, a named pipe would show a file's link being opened, and a record of Python's own calls a folder's. With the check switched off, both do. |
+| Opening a network path that a package's `path` names, or a link on its way leads to | `folder_outside` and `check_links_outside` in `paths.py`, called before a package's folder is opened | Tests with every form of such a path, and with links that a named pipe on Windows would show being opened |
+| A package's words taken for asink's | `show_text` in `packages.py`, the only function that prints its text | A test that a package's rows are never asink's, also where a line wraps |
+| Text nobody approved | The hash in `.asink/packages.lock`, checked at each sync | Tests that edit the text, the lock and `path` |
 | Running a project's program by name | `_find_program` in `paths.py`, and `_to_paste` for the command `asink upgrade` gives on Windows | Tests with a program of the same name in the current folder, one of them pasting that command into cmd and PowerShell on Windows |
 | Losing your files | Headers, fingerprints, the records of MCP servers and permissions, and the order in which `import_agents` in `cli.py` saves and replaces | Tests that edit, add and interrupt, and one that stops an import at each step |
 | Injected fields and text | A closed list of fields, one escaping function per format, `_named` and `escaped` | Tests with hostile values |
@@ -218,7 +253,7 @@ Not automated: no linter runs in CI. On pull requests, `uv audit` checks the pac
 
 ## Supply chain
 
-- **One runtime dependency,** `questionary`, and what it needs. It loads only for the checkboxes in `init` and `import`, never in a hook. Users get the newest version that fits, not the one in `uv.lock`.
+- **One runtime dependency,** `questionary`, and what it needs. It loads only for the questions in `init`, `import`, `add` and `update`, never in a hook. Users get the newest version that fits, not the one in `uv.lock`.
 - **Actions** are pinned to commits. Dependabot proposes updates weekly, a week after each comes out.
 - **CI permissions** start from none. Each job lists what it needs. Only the PyPI job can ask for a publishing identity, and only the GitHub Release job can write to the repository.
 - **Releases** run every test first, on macOS, Linux and Windows, then build without a cache, and wait for the maintainer's approval before publishing.

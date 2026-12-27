@@ -1,6 +1,6 @@
 # Using open models
 
-[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · **Open models** · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
+[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Packages](packages.md) · **Open models** · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
 You can run asink's agents on a model on your own computer, with a server such as [Ollama](https://ollama.com). You set this up in each AI tool, not in asink.
 

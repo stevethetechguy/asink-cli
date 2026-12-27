@@ -79,6 +79,8 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 
 **Already have agents?** Run `asink import`. It shows the agents in your tools' folders and what would change for each, and you choose which ones asink takes over. It saves your originals in `.asink/imported/` before it replaces them. [More on importing](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md).
 
+**Want the same agents in several projects?** Keep them in a folder of their own, and run `asink add ../my-agents` in each project. When you change one, `asink update` shows you what changed before it copies it. [More on packages](https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md).
+
 ## What works where
 
 | | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity |
@@ -109,7 +111,7 @@ asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/
 
 ## Docs
 
-[Install](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md) · [Agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md) · [Import](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md) · [Open models](https://github.com/stevethetechguy/asink-cli/blob/main/docs/open-models.md) · [Every project](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md) · [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md) · [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md) · [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) · [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) · [Files](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md) · [Commands](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md) · [Stability](https://github.com/stevethetechguy/asink-cli/blob/main/docs/stability.md)
+[Install](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md) · [Agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md) · [Import](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md) · [Packages](https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md) · [Open models](https://github.com/stevethetechguy/asink-cli/blob/main/docs/open-models.md) · [Every project](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md) · [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md) · [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md) · [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) · [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) · [Files](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md) · [Commands](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md) · [Stability](https://github.com/stevethetechguy/asink-cli/blob/main/docs/stability.md)
 
 ## Contributing
 

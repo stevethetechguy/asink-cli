@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from test_asink import (  # noqa: F401, away and home are fixtures
-    agent_with, away, calls_into, home, link_to, opens_of, plain_link, run_watch, set_tools, snapshot, symlink, write,
+    REPO_ROOT, agent_with, away, calls_into, home, link_to, opens_of, plain_link, run_watch, set_tools, snapshot, symlink, write,
 )
 
 from asink import cli, hooks, packages, paths, source
@@ -624,6 +624,26 @@ wrote .gemini/agents/planner.md
     assert rows(out) == ["Not chosen here: planner, reviewer", "CAN DO MORE  tester  can read, edit files and run commands -> can also use the web"]
     assert asked["question"] == "Copy 1 changed agent, which can do more, into files you commit?"
     assert run("check")[0] == 0
+
+
+def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
+    page = (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8")
+    assert REVIEWER in page and TESTER in page and ABOUT.partition("\n\n")[2] in page
+    added = run("add", "../my-agents")[1]
+    swap(dev / "my-agents/agents.toml", "List the worst first.", "List the worst first, each with its file and line.")
+    swap(dev / "my-agents/agents.toml", '"shell"]', '"shell", "web"]')
+    add_to(dev / "my-agents/agents.toml", f"\n{PLANNER}")
+    swap(dev / "my-agents/config.toml", "1.0.0", "1.1.0")
+    first = asked["question"]
+    updated = run("update")[1].partition("\ncopied ")[0]
+    screens = [part.partition("\n```")[0] for part in page.split("```console\n")[1:]]
+    asks = "? Which agents do you want? (space to check, enter to confirm)\n » [x] {reviewer}\n   [x] {tester}".format(**asked["lines"])
+    about, text = added[:-1].split("\n== reviewer\n")
+    text, wrote = text.split("\nupdated ")
+    assert screens == [
+        f"$ asink add ../my-agents\n{about}\n{asks}", f"== reviewer\n{text}\n? {first} (y/N) y\nupdated {wrote}",
+        f"$ asink update\n{updated}\n? {asked['question']} (y/N) y",
+    ]
 
 
 def test_a_package_for_every_project(dev, asked, run, monkeypatch, home):
