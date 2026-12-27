@@ -250,6 +250,12 @@ def _contents(path: Path, most: int) -> tuple[bytes, int]:
     raise OSError(errno.EBUSY, "This changed while asink read it", str(path))
 
 
+def _whole(root: Path, rel: str) -> bytes | None:
+    """One of asink's files as it is, or None if it isn't there, to add to it, or to tell whether it changed while you were reading."""
+    path = _inside(root, rel)
+    return path.read_bytes() if path.is_file() else None
+
+
 def _start(path: Path | str, most: int) -> bytes:
     """The start of a file, up to most bytes, wherever a link leads."""
     with open(path, "rb") as file:

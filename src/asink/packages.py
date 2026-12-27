@@ -16,10 +16,10 @@ from pathlib import Path
 
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
-from .paths import _command, _contents, _from_home, _inside, _named, _real, _short, _write, check_links_outside, escaped, folder_outside, is_home, shown
+from .paths import _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown
 from .skills import make_changes
 from .source import (
-    LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, _and, _safe, _string, changed_agents, check_tools, decoded, gains, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text,
+    LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, _and, _count, _safe, _string, changed_agents, check_tools, decoded, gains, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text,
     own_agents, package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages, refuse, text_sum,
 )
 
@@ -73,6 +73,8 @@ def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
     if _same(real, home) or _same(real, root) or any(_same(above, place) for above in (real, *real.parents) for place in private):
         why = "it's your home folder, or this project, or among asink's own files in either"
         raise ValueError(f"{_named(_from_home(real))} can't be a package: {why}. Put the agents to share in a folder of their own.")
+    if folder.is_file():
+        raise ValueError(f"{_named(path)} is a file. Give its folder: {_named(Path(path).parent.as_posix())}")
     if not folder.is_dir():
         raise NotHere(f"{_named(path)} isn't on this computer")
     files = {}
@@ -253,17 +255,13 @@ def _question(root: Path, rows: list[Row]) -> str:
     free, more, changed = sum(row.kind == "NEW" and row.free for row in rows), count["CAN DO MORE"], count["CHANGED"] + count["CAN DO MORE"]
     copied = []
     if count["NEW"]:
-        copied.append(f"{_some(count['NEW'], 'new agent')}{_of_which(free, count['NEW'], 'has no limits', 'have no limits')}")
+        copied.append(f"{_count(count['NEW'], 'new agent')}{_of_which(free, count['NEW'], 'has no limits', 'have no limits')}")
     if changed:
-        copied.append(f"{f'{changed} changed' if copied else _some(changed, 'changed agent')}{_of_which(more, changed, 'can do more', 'can do more')}")
-    where, gone = "every project" if is_home(root) else "files you commit", _some(count["GONE"], "agent")
+        copied.append(f"{f'{changed} changed' if copied else _count(changed, 'changed agent')}{_of_which(more, changed, 'can do more', 'can do more')}")
+    where, gone = "every project" if is_home(root) else "files you commit", _count(count["GONE"], "agent")
     if copied:
         return f"Copy {' and '.join(copied)} into {where}{f', and take out {gone}' if count['GONE'] else ''}?"
-    return f"Take {gone} out of {where}?" if count["GONE"] else f"The agents are the same. Note the change in {LOCK}?"
-
-
-def _some(count: int, what: str) -> str:
-    return f"{count} {what}{'' if count == 1 else 's'}"
+    return f"Take {gone} out of {where}?" if count["GONE"] else f"The agents are the same. Update {LOCK}?"
 
 
 def _of_which(part: int, count: int, one: str, several: str) -> str:
@@ -290,26 +288,22 @@ def _agreed(question: str) -> bool:
 # asink add and asink update.
 
 
-def _there(root: Path, rel: str) -> bytes | None:
-    """One of asink's files as it is, to tell whether it changed while you were reading."""
-    path = _inside(root, rel)
-    return path.read_bytes() if path.is_file() else None
-
-
 def _write_all(root: Path, before: dict[str, bytes | None], files: dict[str, str], plan: Callable) -> None:
     """Write what you said yes to: agents.toml, then the packages' text, then the lock, then the copies. Stopped before the end, asink update finishes."""
-    if changed := [rel for rel, data in before.items() if _there(root, rel) != data]:
+    if changed := [rel for rel, data in before.items() if _whole(root, rel) != data]:
         raise ValueError(f"{_and(changed)} changed while asink asked you, so asink changed nothing. Run it again.")
-    changes = plan(root, files=files)
+    changes, written = plan(root, files=files), False
     try:
         for rel in sorted(files, key=lambda rel: (rel != SOURCE, rel == LOCK)):
             _write(root, rel, changes.pop(rel), lasting=True)
+            written = True
             did = "copied " if rel not in (SOURCE, LOCK) else "wrote" if before[rel] is None else "updated"
             print(shown(f"{did} {rel}", root))
         for change in make_changes(root, changes):
             print(shown(change, root))
     except BaseException:
-        print(f"Stopped before the end. Run {_command(root, 'update')} to finish, then {_command(root, 'sync')}.")
+        if written:
+            print(f"Stopped before the end. Run {_command(root, 'update')} to finish, then {_command(root, 'sync')}.")
         raise
 
 
@@ -324,15 +318,21 @@ def typed_path(root: Path, folder: str) -> str:
         raise ValueError(f"for a folder, write {_named(f'./{folder}')}")
     here = Path.cwd().resolve()  # as root is
     path = folder_outside(here, folder)
-    return _from_home(path) if os.path.isabs(folder) or folder.startswith("~") or is_home(root) else Path(os.path.relpath(path, root.resolve())).as_posix()
+    if os.path.isabs(folder) or folder.startswith("~") or is_home(root):
+        return _from_home(path)
+    path = Path(os.path.relpath(path, root.resolve())).as_posix()
+    return path if path in (".", "..") or path.startswith("../") else f"./{path}"  # so it can't be taken for a link
 
 
 def add_package(root: Path, folder: str, given: str | None, plan: Callable, choose: Callable) -> None:
     """asink add: show the agents in a folder, ask which you want, show their text, ask once more, then copy them. given is the name to use here, in place of the package's own."""
     path = typed_path(root, folder)
-    before = {rel: _there(root, rel) for rel in (SOURCE, LOCK)}
+    before = {rel: _whole(root, rel) for rel in (SOURCE, LOCK)}
     taken, packages, lock, tools = {agent.name: agent for agent in load_agents(root)}, read_packages(root), read_lock(root), load_config(root)
-    offer = read_package(*read_files(root, path))
+    try:
+        offer = read_package(*read_files(root, path))
+    except NotHere as error:
+        raise ValueError(f"{error}. Check the path.") from None
     name = given or offer.name
     if problem := package_name_problem(name):
         raise ValueError(f"the package's name can't be {_named(name, chr(34))}: {problem}. Give it one with --name.")
@@ -369,7 +369,9 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
     package = Package(name, path, None if len(theirs) == len(offer.agents) else tuple(agent.name for agent in theirs), changes)
     files = {SOURCE: _with_package(before[SOURCE], package), package_rel(name): _text(theirs)}
     files[LOCK] = lock_text(lock | {name: Locked(path, offer.version, text_sum(files[package_rel(name)]))})
-    before[package_rel(name)] = _there(root, package_rel(name))
+    before[package_rel(name)] = _whole(root, package_rel(name))
+    if (there := package_text(root, name)) is not None and (name not in lock or text_sum(there) != lock[name].sum):
+        raise ValueError(f"{package_rel(name)} is there already, and isn't as asink copied it, so asink won't replace it. Move it out or delete it, then run {_command(root, 'add')} again.")
     plan(root, files=files)  # so what's wrong is said before you read it all
     agents = changed_agents(package, theirs, "")
     for agent in theirs:
@@ -406,7 +408,7 @@ def _tools_section(package: str, name: str, tools: list[str]) -> str:
 
 def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     """asink update: show what changed in the packages' folders, ask once, then copy it. Gives the exit code. A package with a problem is left as it is, and the others go on."""
-    before = {rel: _there(root, rel) for rel in (SOURCE, LOCK)}
+    before = {rel: _whole(root, rel) for rel in (SOURCE, LOCK)}
     own_agents(root)  # so agents.toml is known to be right
     packages, lock, tools = read_packages(root), read_lock(root), load_config(root)
     if name and name not in [package.name for package in packages]:
@@ -421,7 +423,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         rel, entry = package_rel(package.name), lock.get(package.name)
         moved = entry is not None and entry.path != package.path
         try:
-            before[rel] = _there(root, rel)
+            before[rel] = _whole(root, rel)
             text = package_text(root, package.name)
             old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
             if moved:  # said before anything there is opened
@@ -431,12 +433,11 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
             entries = lock | {package.name: Locked(package.path, offer.version, text_sum(_text(new)))}
             planned = files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
-            agents = load_agents(root, planned, waiting - {package.name})
             if grok := read_by_grok(here, tools):
                 _say_grok(root, package, here, grok)
                 code = 1
                 continue
-            plan(root, files=planned, agents=agents)
+            plan(root, files=planned, agents=load_agents(root, planned, waiting - {package.name}))
         except NotHere as error:
             so = "it stays as it is." + (" The agents copied from it still work." if old is not None else "")
             if moved:

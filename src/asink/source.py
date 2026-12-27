@@ -328,7 +328,7 @@ def _problems(data: dict, filename: str, local: bool, home: bool) -> Iterator[st
         elif key != "agents":
             yield (
                 f"{filename}: unknown section {_safe(key, "'")}. Agents go in [agents.<name>] sections, [skills] turns on copying skills, "
-                f"and MCP servers, hooks and permissions go in [mcp.<name>], [hooks.<name>] and [permissions.<name>] sections in ~/.asink/agents.toml. {NEWER}"
+                f"packages go in [packages.<name>] sections, and MCP servers, hooks and permissions go in [mcp.<name>], [hooks.<name>] and [permissions.<name>] sections in ~/.asink/agents.toml. {NEWER}"
             )
     sections = data.get("agents", {})
     if not isinstance(sections, dict):
@@ -551,7 +551,7 @@ def load_agents(root: Path, new: Mapping[str, str | None] = {}, skip: Collection
     lock = read_lock(root, new) if packages else {}
     for package in packages:
         text = package_text(root, package.name, new)
-        size += len(text or "")
+        size += len((text or "").encode())
         if size > MOST_SOURCE:  # as every sync reads it
             raise ValueError(f"the text in {PACKAGES} is over 1 MiB in all, more than asink reads. Choose fewer agents.")
         try:
@@ -697,6 +697,12 @@ def gains(new: Agent, old: Agent) -> list[str]:
     return [DOES[word] for word in WORDS if word in words]
 
 
+def _count(things: int | Collection, what: str) -> str:
+    """How many there are, such as 1 agent, or 2 agents."""
+    count = things if isinstance(things, int) else len(things)
+    return f"{count} {what}{'' if count == 1 else 's'}"
+
+
 def _and(parts: Collection[str], most: int = 10) -> str:
     """These in a sentence, or the first of them, and how many more there are."""
     parts = [*parts]
@@ -776,11 +782,14 @@ def parse_config(text: str, filename: str) -> dict:
 
 
 def load_about(root: Path) -> dict[str, str]:
-    """What a project's config.toml says of it as a package, for asink init to keep. Nothing if the file can't be read, since init then writes it anew."""
+    """What a project's config.toml says of it as a package, for asink init to keep, or an error if that has a mistake. Nothing if the file can't be
+    read, since init then writes it anew."""
     try:
-        return parse_config(_read_source(root, CONFIG) or "", CONFIG).get("package", {})
+        about = load_own((_read_source(root, CONFIG) or "").replace("\r\n", "\n"), CONFIG).get("package", {})
     except ValueError:
         return {}
+    refuse(_check_about(about, f"{CONFIG}: [package]"))
+    return about
 
 
 def _check_about(about: object, where: str) -> Iterator[str]:

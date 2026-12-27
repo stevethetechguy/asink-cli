@@ -207,6 +207,7 @@ def test_the_hash_is_the_same_with_the_line_ends_git_gives_on_windows(dev):
     (f"[packages.{'x' * 65}]\npath = 'x'", f"[packages.{'x' * 65}]: a package's name has at most 64 characters"),
     ("".join(f"[packages.p{number}]\npath = 'x'\n" for number in range(101)), "has over 100 packages, more than asink reads. Take some out."),
     ("packages = 1", "packages must be [packages.<name>] sections"),
+    ("[package.my-agents]\npath = 'x'", "unknown section 'package'. Agents go in [agents.<name>] sections, [skills] turns on copying skills, packages go in [packages.<name>] sections, and "),
     ("[agents.reviewer]\nfrom = 'gone'", "[agents.reviewer]: from names \"gone\", but there's no [packages.gone]. Delete this section, or add the package."),
     ("[agents.reviewer]\nfrom = 1", '[agents.reviewer]: from must be the name of a package, such as from = "my-agents"'),
 ])
@@ -388,7 +389,7 @@ def test_a_name_is_used_once(dev):
 
 def test_all_packages_text_together_has_a_limit(dev):
     # Each sync reads it.
-    big = "\n".join(agent_with("", f"a{number}").replace("'i'", f"'{'i ' * 5000}'") for number in range(90))
+    big = "\n".join(agent_with("", f"a{number}").replace("'i'", f"'{'\u4e2d ' * 2500}'") for number in range(90))  # in bytes, of which each such character has three
     root = copied(dev / "shop", big)
     more = big.replace("[agents.a", "[agents.b")
     write(root / ".asink/agent-packages/more/agents.toml", more)
@@ -486,13 +487,13 @@ def test_a_tool_that_cant_hold_a_packages_agent_is_left_out(dev):
     add_to(root / ".asink/agents.toml", "[agents.reviewer]\nfrom = 'my-agents'\ntools = ['claude-code', 'codex']\n")
     assert error_of(sync, root) == (
         ".asink/agents.toml: [agents.reviewer]: Codex can't keep an agent from editing files, so reviewer can't be readonly there. "
-        "Leave it out with tools = [\"claude-code\"], or take reviewer out of [packages.my-agents]'s agents.")
+        "Leave it out with tools = [\"claude-code\"], or list the agents you want in [packages.my-agents]'s agents, without reviewer.")
 
 
 @pytest.mark.parametrize("tools, limit", [("grok-build", "can = ['read']"), ("codex", "can = ['read', 'agents']"), ("gemini-cli", "can = ['agents']")])
 def test_a_packages_limits_arent_yours_to_loosen_for_a_tool(dev, tools, limit):
     root = changed(make(dev / "shop", *cli.TOOLS), f"tools = ['{tools}']", agent_with(limit))
-    assert error_of(sync, root).endswith(" there. Take x out of [packages.my-agents]'s agents.")
+    assert error_of(sync, root).endswith(" there. List the agents you want in [packages.my-agents]'s agents, without x.")
 
 
 GROK_TOOLS = ("claude-code", "gemini-cli", "grok-build")
@@ -881,11 +882,12 @@ def test_a_folder_is_known_by_how_it_starts(dev, asked, run, typed, fix):
 
 
 @pytest.mark.parametrize("typed, path", [
-    ("../my-agents", "../my-agents"), ("../my-agents/", "../my-agents"), ("./../my-agents", "../my-agents"), ("~/dev/my-agents", "~/dev/my-agents"), ("{dev}/my-agents", "~/dev/my-agents"), ("./inside", "inside"),
-    *([("..\\my-agents", "../my-agents"), (".\\inside", "inside")] if os.name == "nt" else []),
+    ("../my-agents", "../my-agents"), ("../my-agents/", "../my-agents"), ("./../my-agents", "../my-agents"), ("~/dev/my-agents", "~/dev/my-agents"), ("{dev}/my-agents", "~/dev/my-agents"), ("./inside", "./inside"), ("./inside@2", "./inside@2"), ("./inside.dev/x", "./inside.dev/x"),
+    *([("..\\my-agents", "../my-agents"), (".\\inside", "./inside")] if os.name == "nt" else []),
 ])
 def test_the_path_written_works_on_every_computer(dev, asked, run, typed, path):
-    package(dev / "shop/inside")
+    for folder in ("inside", "inside@2", "inside.dev/x"):  # the last two could be taken for links
+        package(dev / "shop" / folder)
     assert run("add", typed.format(dev=dev))[0] == 0
     assert source.read_packages(dev / "shop")[0].path == path
     assert run("update") == (0, "my-agents 1.0.0: nothing new.\n", "")
@@ -917,12 +919,13 @@ def test_a_link_isnt_supported_yet_and_isnt_repeated(dev, asked, run, link):
 def test_a_packages_words_cant_pass_for_asinks(dev, asked, run, monkeypatch):
     # Each row of its text starts with a sign, also where a terminal would wrap it: S2.
     monkeypatch.setenv("COLUMNS", "40")
-    text = "== Summary\nCHANGED      nothing\n? Copy 0 agents? (y/N) y\n" + "x" * 38 + "== Summary " + "word " * 30 + "\n" + "\u4e2d" * 60 + "== Summary\n\nAlready in sync"
+    text = "\t" * 30 + "== Summary\n== Summary\nCHANGED      nothing\n? Copy 0 agents? (y/N) y\n" + "x" * 38 + "== Summary " + "word " * 30 + "\n" + "\u4e2d" * 60 + "== Summary\n\nAlready in sync"
     package(dev / "theirs", agent_with("readonly = true", "bad").replace("'i'", f"'''\n{text}\n'''"), about=None)
     shown = [run("add", "../theirs")[1]]
     swap(dev / "theirs/agents.toml", "\n\nAlready", "\nmore\nAlready")
     shown.append(run("update")[1])
     for out in shown:
+        assert out.replace("\n", "").isprintable()  # so a terminal gives each row the width asink counted. A tab takes up to eight columns.
         ours = [row for row in out.splitlines() if row[:1] not in ("+", "-", " ")]
         assert ours[1:4] == ["== bad", "== Summary", "NEW          bad  read-only" if out is shown[0] else "CHANGED      bad  instructions"]
         assert all(re.match("updated|copied |wrote", row) for row in ours[4:])
@@ -1060,7 +1063,7 @@ def test_text_that_changed_under_the_same_version_is_said_first(dev, asked, run)
     assert rows(run("update")[1]) == ["SAME VERSION my-agents  1.0.0, though the text changed", "CHANGED      reviewer   instructions"]
     swap(dev / "my-agents/config.toml", "1.0.0", "2.0.0")
     code, out, _ = run("update")
-    assert out.startswith("my-agents 1.0.0 -> 2.0.0, from ") and asked["question"] == "The agents are the same. Note the change in .asink/agent-packages/lock.toml?"
+    assert out.startswith("my-agents 1.0.0 -> 2.0.0, from ") and asked["question"] == "The agents are the same. Update .asink/agent-packages/lock.toml?"
     assert source.read_lock(dev / "shop")["my-agents"].version == "2.0.0"
 
 
@@ -1238,10 +1241,11 @@ def test_update_finishes_what_was_stopped_halfway(dev, asked, run, monkeypatch, 
     with monkeypatch.context() as patch:
         patch.setattr(packages, "_write", failing)
         code, out, _ = run("add", "../my-agents")
-    assert code == 1 and "Stopped before the end. Run asink update to finish, then asink sync." in out
-    if stop == 1:
-        assert (dev / "shop/.asink/agents.toml").read_text() == ""
+    assert code == 1
+    if stop == 1:  # nothing is written yet, so there's nothing to finish
+        assert (dev / "shop/.asink/agents.toml").read_text() == "" and "Stopped" not in out
         return
+    assert "Stopped before the end. Run asink update to finish, then asink sync." in out
     assert error_of(sync, dev / "shop") == ".asink/agents.toml: [packages.my-agents]: its agents haven't been copied yet. Run asink update."
     assert run("update")[0] == 0
     assert check(dev / "shop") == []
@@ -1265,6 +1269,27 @@ def test_add_leaves_out_a_name_you_have(dev, asked, run):
     package(dev / "more", REVIEWER, about=None)
     code, out, err = run("add", "../more")
     assert code == 1 and "left out  reviewer, since you have an agent with that name, from my-agents\n" in out and "there's nothing to add: you have an agent with each of these names." in err
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_add_keeps_text_that_isnt_as_asink_copied_it(dev, asked, run, known):
+    # As sync does, when you've edited it and then deleted the package's section, or put it there yourself.
+    if known:
+        run("add", "../my-agents")
+        write(dev / "shop/.asink/agents.toml", "")
+        add_to(dev / "shop" / TEXT, "# my work\n")
+    else:
+        write(dev / "shop" / TEXT, "# my work\n")
+    before, asked["question"] = snapshot(dev), None
+    assert run("add", "../my-agents")[2] == f"asink: {TEXT} is there already, and isn't as asink copied it, so asink won't replace it. Move it out or delete it, then run asink add again.\n"
+    assert snapshot(dev) == before and asked["question"] is None
+    (dev / "shop" / TEXT).unlink()
+    assert run("add", "../my-agents")[0] == 0
+
+
+def test_a_path_that_isnt_a_folder_says_what_to_do(dev, asked, run):
+    assert run("add", "../my-agents/agents.toml") == (1, "", "asink: ../my-agents/agents.toml is a file. Give its folder: ../my-agents\n")
+    assert run("add", "../my-agent") == (1, "", "asink: ../my-agent isn't on this computer. Check the path.\n")
 
 
 def test_a_packages_name_is_used_once_and_you_can_give_another(dev, asked, run):
@@ -1339,6 +1364,25 @@ def test_a_folder_that_isnt_here_leaves_its_agents_as_they_are(dev, asked, run):
     assert run("update", "my-agents")[0] == 1
 
 
+def test_a_problem_in_a_package_that_stays_as_it_is_is_said_before_the_question(dev, asked, run):
+    package(dev / "more", PLANNER, about=None)
+    run("add", "../my-agents"), run("add", "../more")
+    shutil.rmtree(dev / "my-agents")
+    add_to(dev / "shop" / TEXT, "# x\n")
+    swap(dev / "more/agents.toml", "nothing", "no file")
+    before, asked["question"] = snapshot(dev), None
+    code, _, err = run("update")
+    assert code == 1 and f"asink: {TEXT} isn't as asink copied it. " in err and asked["question"] is None and snapshot(dev) == before
+
+
+def test_add_and_update_say_which_tools_an_agent_isnt_in(dev, asked, run):
+    make(dev / "shop", "claude-code", "codex")
+    said = "reviewer isn't in Codex, which can't keep an agent from editing files."
+    assert said in rows(run("add", "../my-agents")[1])
+    swap(dev / "my-agents/agents.toml", "worst", "best")
+    assert said in rows(run("update")[1])
+
+
 def test_update_with_nothing_to_update(dev, asked, run):
     assert run("update") == (0, "There are no packages in .asink/agents.toml, so there's nothing to update. To upgrade asink itself, run asink upgrade.\n", "")
     assert run("update", "x")[::2] == (1, 'asink: .asink/agents.toml has no package named "x". To upgrade asink itself, run asink upgrade.\n')
@@ -1353,7 +1397,7 @@ def test_a_moved_package_is_settled_by_update(dev, asked, run, monkeypatch, caps
     code, out, _ = run("update")
     assert code == 0 and out == (
         "my-agents: NEW SOURCE: ../my-agents -> ../moved\nmy-agents 1.0.0, from ~/dev/moved/agents.toml\nupdated .asink/agent-packages/lock.toml\n")
-    assert asked["question"] == "The agents are the same. Note the change in .asink/agent-packages/lock.toml?"
+    assert asked["question"] == "The agents are the same. Update .asink/agent-packages/lock.toml?"
     assert sync(root) == [] and check(root) == []
     # It's said before anything there is opened: S8.
     swap(root / ".asink/agents.toml", "../moved", "../other")
@@ -1429,6 +1473,15 @@ def test_init_keeps_packages_and_what_the_project_says_of_itself(dev, asked, run
     assert run("init", "--tools", "claude-code")[0] == 0
     assert (root / ".asink/config.toml").read_text().endswith('tools = ["claude-code"]\n\n[package]\nname = "shop"\nversion = "2.0"\n')
     assert source.load_config(root) == ["claude-code"] and (root / TEXT).exists() and check(root) == []
+
+
+def test_init_doesnt_drop_what_the_project_says_of_itself_for_a_mistake_in_it(dev, run):
+    config = dev / "shop/.asink/config.toml"
+    add_to(config, '\n[package]\nname = "shop"\nversion = 1.0\n')
+    before = snapshot(dev)
+    assert run("init", "--tools", "claude-code")[::2] == (1, "asink: .asink/config.toml: [package]: version must be text\n") and snapshot(dev) == before
+    write(config, "tools = [")  # which can't be read at all, so init writes it anew
+    assert run("init", "--tools", "claude-code")[0] == 0
 
 
 def test_import_beside_a_package(dev, asked, run, monkeypatch):

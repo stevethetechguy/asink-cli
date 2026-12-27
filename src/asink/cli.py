@@ -24,12 +24,12 @@ from .mcp import report_servers, server_notice, sync_servers
 from .packages import add_package, update_packages
 from .paths import (
     CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
-    _from_home, _inside, _message, _named, _read, _real, _to_paste, _where, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
+    _from_home, _inside, _message, _named, _read, _real, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _and, _block, _header_in, _read_source, _string, _unmet, check_tools, generated,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated,
     goes_to, grok_problem, left_out, load_about, load_agents, load_config, lock_text, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock,
     read_packages, refuse, text_sum, watched_packages,
 )
@@ -269,7 +269,7 @@ def _check_limits(agents: list[Agent], tools: list[str]) -> Iterator[str]:
         rest = [tool for tool in dict.fromkeys(agent.tools or tools) if not _unmet(tool, agent)]
         own = not agent.package  # or you can't loosen its limits, only choose where it goes
         if not own:
-            drop = f"take {agent.name} out of [packages.{agent.package}]'s agents"
+            drop = f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
         fixes = [f"leave {'it' if len(unmet) == 1 else 'them'} out with tools = {json.dumps(rest)}"] if rest else []
         if own and unmet.get("grok-build") == ["no web"]:  # so with the web, it could enforce the rest
             fixes.append(f"to keep Grok Build, use can = {json.dumps([*agent.written, 'web'])}, which allows the web in every tool")
@@ -468,10 +468,6 @@ def check(root: Path) -> list[str]:
     return [f"{'should be removed' if text is None else 'out of date'}: {_named(rel)}" for rel, text in plan(root).items()]
 
 
-def _count(agents: Collection, kind: str = "") -> str:
-    return f"{len(agents)} {kind}agent{'' if len(agents) == 1 else 's'}"
-
-
 def _unused(root: Path) -> bool:
     """Whether there's nothing for asink to share yet: no agents, and no section for skills, MCP servers, hooks or permissions."""
     return not load_agents(root) and parse_sections(_read_source(root, SOURCE) or "", SOURCE).keys() <= {"agents"}
@@ -482,7 +478,7 @@ def in_sync(root: Path) -> str:
     if _unused(root):
         return f"No agents yet. Add one to {SOURCE}, then run {_command(root, 'sync')}."
     agents = load_agents(root)
-    return f"Already in sync{f': {_count(agents)}' if agents else ''}."
+    return f"Already in sync{f': {_count(agents, 'agent')}' if agents else ''}."
 
 
 def report(root: Path) -> tuple[list[str], bool]:
@@ -509,9 +505,9 @@ def report(root: Path) -> tuple[list[str], bool]:
         _no_stand_ins(root)  # whether or not asink's files are fine, since it's about what a hook runs
     except ValueError as error:
         lines.append(f"error  {_message(error)}")
-    lines += status(lambda: f"{SOURCE}: {_count(read_agents(root))}")
+    lines += status(lambda: f"{SOURCE}: {_count(read_agents(root), 'agent')}")
     if (root / LOCAL_SOURCE).is_file() and not is_home(root):
-        lines += status(lambda: f"{LOCAL_SOURCE}: {_count(read_agents(root, local=True), 'local ')}")
+        lines += status(lambda: f"{LOCAL_SOURCE}: {_count(read_agents(root, local=True), 'local agent')}")
     lines += status(lambda: f"{CONFIG}: {', '.join(load_config(root))}")
     if not any(line.startswith("error") for line in lines):
         lines += report_skills(root, load_config(root))
@@ -522,7 +518,7 @@ def report(root: Path) -> tuple[list[str], bool]:
     except (OSError, ValueError) as error:
         return ready([*lines, *errors(error)]), False
     for name in dict.fromkeys(agent.package for agent in agents):
-        lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name])}")
+        lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name], 'agent')}")
     lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
     lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
@@ -644,7 +640,7 @@ def import_agents(root: Path) -> None:
     the original replaced, if it's still as it was. Stopped before all of them are, it finishes when it's run again. After that, only
     copies are missing, which sync writes."""
     _check_ways(root)
-    tools, before = load_config(root), _source_bytes(root)
+    tools, before = load_config(root), _whole(root, SOURCE) or b""
     found, left = find_agents(root, tools)
     more = [f"There are {len(left) - MOST_PROBLEMS} more that asink left out. Fix these to see the rest."] if len(left) > MOST_PROBLEMS else []
     for line in [*(_cut(f"left out  {line}") for line in left[:MOST_PROBLEMS]), *more]:
@@ -666,7 +662,7 @@ def import_agents(root: Path) -> None:
     look = "1 isn't checked, because importing it would change what it can do, or drop what may be a limit. Read its line first."
     if unchecked > 1:
         look = f"{unchecked} aren't checked, because importing them would change what they can do, or drop what may be a limit. Read their lines first."
-    print(f"{_count(found)}.{f' {look}' if unchecked else ''}")
+    print(f"{_count(found, 'agent')}.{f' {look}' if unchecked else ''}")
     chosen: list[Found] = _choose("Which agents should asink take over?", choices)
     if not chosen:
         print("Nothing changed.")
@@ -685,7 +681,7 @@ def import_agents(root: Path) -> None:
                 print(shown(f"saved   {_named(places[original.rel])}", root))
             if saved(root, original.rel) != original.data:
                 raise ValueError(f"{_named(places[original.rel])} isn't the same as the original, so asink left that as it is. Move it out, then run asink import again.")
-        if _source_bytes(root) != before:
+        if (_whole(root, SOURCE) or b"") != before:
             raise ValueError(f"{SOURCE} changed while asink import ran, so asink left it as it is.")
         if new:
             _write(root, SOURCE, text, lasting=True)
@@ -735,12 +731,6 @@ def _on_rows(line: str, columns: int) -> str:
     return "\n".join(rows)
 
 
-def _source_bytes(root: Path) -> bytes:
-    """agents.toml as it is, to add to and to tell whether it changed."""
-    path = _inside(root, SOURCE)
-    return path.read_bytes() if path.is_file() else b""
-
-
 def next_step(root: Path) -> str:
     """What asink init says to do next: import the agents there are, or add the first. What import can't read is for asink import to say."""
     try:
@@ -748,7 +738,7 @@ def next_step(root: Path) -> str:
     except (OSError, ValueError):
         found = []
     if found:
-        return f"Found {_count(found)} that asink didn't make. To bring {'it' if len(found) == 1 else 'them'} in, run {_command(root, 'import')}."
+        return f"Found {_count(found, 'agent')} that asink didn't make. To bring {'it' if len(found) == 1 else 'them'} in, run {_command(root, 'import')}."
     return f"Next, add an agent to {SOURCE}, then run {_command(root, 'sync')}." if _unused(root) else ""
 
 
