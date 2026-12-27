@@ -2101,7 +2101,7 @@ An ordinary `[agents.<name>]` section with `from`, as in the walk-through (PK4).
 Anything looser is an error, also when it only becomes looser because an update made the package stricter:
 
 ```text
-asink: .asink/agents.toml: [agents.reviewer]: would let reviewer run commands, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent.
+asink: .asink/agents.toml: [agents.reviewer]: would let reviewer run commands, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent: https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own
 ```
 
 **The exception is `mcp`,** which can name servers the package doesn't. A package can't know what your servers are called, and a server's name can't be mistaken for a limit. `asink check` prints a `note` for each one it adds.

@@ -21,7 +21,7 @@ from .entries import _check_hook_commands, _check_python, _hook_files, _hook_not
 from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hooks
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
-from .packages import Unchanged, _say, add_package, update_packages
+from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
     CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
     _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
@@ -902,15 +902,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0 if args.command else 2
 
-    def failed(error: Exception) -> int:
+    def failed(error: Exception, command: str = "") -> int:
         """Say what's wrong: to a hook's tool as its reply, so the hook never fails, or else on stderr."""
         if getattr(args, "hook", None):
             print(hook_reply(args.hook, error))
             return 0
         if args.command in ("add", "update"):  # it can have a package's words in it
-            _say(f"asink: {error}", sys.stderr)
+            _say(f"asink: {error}", sys.stderr, command)
         else:
-            print(f"asink: {error}", file=sys.stderr)
+            print(*_own_rows(f"asink: {error}"), sep="\n ", file=sys.stderr)
         return 1
 
     try:
@@ -956,7 +956,7 @@ def main(argv: list[str] | None = None) -> int:
             _check_set_up(root)
         if args.command == "check":
             lines, ok = report(root)
-            print("\n".join([*lines, *(f"note   {note}" for note in switched_off())]))  # which leaves ok as it is
+            print("\n".join("\n ".join(_own_rows(line)) for line in [*lines, *(f"note   {note}" for note in switched_off())]))  # which leaves ok as it is
             if not ok:
                 return 1
         elif args.command == "approve":
@@ -1024,7 +1024,7 @@ def main(argv: list[str] | None = None) -> int:
                 problems[MOST_TOLD:] = [f"There are more problems. Run {_command(root, 'check')} to see them."]
             return failed(ValueError("\n".join(problems)))
         for problem in problems:
-            failed(ValueError(problem))
+            failed(ValueError(problem), getattr(error, "command", ""))
         if args.command == "init" and isinstance(error, Unenforced):  # which init finds before it changes any file
             command = _command(root, "init")
             print(f"{command} changed nothing. Fix the agents above, then run {command} again.", file=sys.stderr)

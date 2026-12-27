@@ -551,7 +551,7 @@ def test_a_change_can_be_stricter(dev, theirs, mine):
 ])
 def test_a_change_cant_be_looser(dev, theirs, mine, gain):
     assert error_of(sync, changed(dev / "shop", mine, agent_with(theirs))) == (
-        f".asink/agents.toml: [agents.x]: would let x {gain}, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent.")
+        f".asink/agents.toml: [agents.x]: would let x {gain}, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent: {source.OWN_AGENT}")
 
 
 @pytest.mark.parametrize("fields, said", [
@@ -791,7 +791,7 @@ def test_the_pages_steps_to_make_an_agent_your_own_work_for_any_edit(dev, asked,
     asked["choose"] = [name] if alone else None
     run("add", "../my-agents")
     add_to(copy, "More.\n")
-    assert f"make {name} your own agent: {source.OWN_AGENT}" in run("sync")[2]
+    assert f"make {name} your own agent:\n {source.OWN_AGENT}\n" in run("sync")[2]
     # 1. The section goes in place of the one with from, which keeps its tools.
     theirs = re.search(rf"(?s)\[agents\.{name}\]\n(.*?\n''')\n", (root / TEXT).read_text())[1]
     text, kept = own.read_text(), 'tools = ["claude-code", "gemini-cli"]\n' if name == "tester" else ""
@@ -1113,6 +1113,7 @@ def test_asinks_own_link_is_in_one_piece_and_no_other_text_is(dev, asked, run, m
     run("add", "../my-agents")
     add_to(dev / "shop/.claude/agents/tester.md", "More.\n")
     assert f"\n {link}\n{NOTHING}" in run("update")[2]
+    assert run("sync")[2].endswith(f", make tester your own agent:\n {link}\n") and run("check")[1].endswith(f", make tester your own agent:\n {link}\n")
     (dev / "shop/.claude/agents/tester.md").unlink()
     # In what a package says of itself, or a path, it's as any other text.
     package(dev / "theirs", agent_with("", "theirs"), about=f'[package]\ndescription = "See {link}"\n')
@@ -1399,18 +1400,36 @@ def test_the_command_to_repeat_is_one_you_can_paste(dev, asked, run, monkeypatch
     monkeypatch.setenv("CLAUDECODE", "1")
     package(dev / folder[3:])
     err = run("add", folder)[2]
-    assert err.endswith(f" Run {again or 'it again'} yourself, in a terminal of your own.\n") and (again or folder[3:] not in err)
-    assert f"Run {again.replace('asink add', 'asink add --name mine') if again else 'it again'} yourself" in run("add", folder, "--name", "mine")[2]
+    assert err.endswith(f" Run this yourself, in a terminal of your own:\n {again}\n" if again else " Run it again yourself, in a terminal of your own.\n") and (again or folder[3:] not in err)
+    err = run("add", folder, "--name", "mine")[2]
+    assert err.endswith(f":\n {again.replace('asink add', 'asink add --name mine')}\n" if again else " Run it again yourself, in a terminal of your own.\n")
     monkeypatch.delenv("CLAUDECODE")
     monkeypatch.setattr(packages, "by_hand", lambda: False)
-    assert run("add", folder)[2].endswith(f"in a terminal. {f'Run {again} in one.' if again else 'Run it again in a terminal.'}\n")
+    assert run("add", folder)[2].endswith(f"in a terminal. {f'Run this in one:{chr(10)} {again}' if again else 'Run it again in a terminal.'}\n")
+
+
+@pytest.mark.parametrize("command", ["add", "update"])
+def test_the_command_to_repeat_is_in_one_piece_however_long_it_is(dev, asked, run, monkeypatch, command):
+    # So that it pastes as one command.
+    name = f"{'long-' * 11}name"
+    package(dev / name, about=ABOUT.replace("my-agents", name))
+    if command == "update":
+        run("add", f"../{name}")
+        swap(dev / name / "agents.toml", "worst", "best")
+    given = f"../{name}" if command == "add" else name
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("COLUMNS", "40")
+    err = run(command, given)[2].splitlines()
+    assert err[-1] == f" asink {command} {given}" and len(err[-1]) > 70 and all(len(row) < 40 for row in err[:-1])
+    assert [row for row in err if row[:1] != " "] == err[:1]
 
 
 def test_the_update_to_repeat_is_of_the_same_package(dev, asked, run, monkeypatch):
     run("add", "../my-agents")
     swap(dev / "my-agents/agents.toml", "worst", "best")
     monkeypatch.setenv("CLAUDECODE", "1")
-    assert "Run asink update my-agents yourself" in run("update", "my-agents")[2] and "Run asink update yourself" in run("update")[2]
+    assert run("update", "my-agents")[2].endswith(" Run this yourself, in a terminal of your own:\n asink update my-agents\n")
+    assert run("update")[2].endswith(" Run this yourself, in a terminal of your own:\n asink update\n")
 
 
 def test_what_you_saw_is_what_is_written(dev, asked, run):

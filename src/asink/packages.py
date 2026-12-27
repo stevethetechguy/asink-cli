@@ -48,6 +48,16 @@ class NotHere(ValueError):
     """A package's folder that isn't on this computer."""
 
 
+class InTerminal(ValueError):
+    """What asink add and asink update say where they can't ask you. command is what to run there, or "" if its folder isn't one to paste. It's kept
+    apart from the text, since it gets a row of its own."""
+
+    def __init__(self, name: str, mark: str | None, command: str) -> None:
+        do = own_terminal(mark, "this" if command else "it again") if mark or command else "Run it again in a terminal."
+        super().__init__(f"nothing changed, since asink {name} asks you first, in a terminal. {f'{do[:-1]}:' if command else do}")
+        self.command = command
+
+
 class Unchanged(Problems):
     """What stopped asink before it wrote anything. asink update then says so, since you may have read other packages' changes first."""
 
@@ -164,12 +174,17 @@ def show_text(name: str, old: Agent | None, new: Agent | None, compare: bool = T
         print(*_rows(sign, line) if sign else [line], sep="\n")
 
 
-def _say(line: str, file: TextIO | None = None) -> None:
+def _say(line: str, file: TextIO | None = None, command: str = "") -> None:
     """Print a line of asink's own that has some of a package's words in it, or a path. Each row after its first starts with a space, so it
-    can't pass for one of asink's. asink's own link, at the end, gets a row of its own, so that it's in one piece to click or copy. A name or a
-    path is in quotes if it has a space in it, so none can end a line with that."""
-    text, link = (line.removesuffix(OWN_AGENT).rstrip(), f"\n {OWN_AGENT}") if line.endswith(f" {OWN_AGENT}") else (line, "")
-    print("\n".join(_rows(" ", text))[1:] + link, file=file)
+    can't pass for one of asink's. asink's own link gets a row of its own, and so does the command of InTerminal, so that each is in one piece to
+    click or copy."""
+    text, *link = _own_rows(line)
+    print("\n".join(_rows(" ", text))[1:], *link, *([command] if command else []), sep="\n ", file=file)
+
+
+def _own_rows(line: str) -> list[str]:
+    """A line, and asink's own link apart from it, if it ends with that. A name or a path is in quotes if it has a space in it, so none can end a line with it."""
+    return [line.removesuffix(f" {OWN_AGENT}"), OWN_AGENT] if line.endswith(f" {OWN_AGENT}") else [line]
 
 
 def _changes(old: list[str], new: list[str], compare: bool) -> Iterator[tuple[str, str]]:
@@ -392,9 +407,7 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
     if mark or not by_hand():
         for line, _, _ in choices:
             _say(f"[x] {line}")
-        again = f"{_command(root, 'add')}{f' --name {given}' if given else ''} {folder}" if TO_PASTE.fullmatch(folder) else "it again"
-        do = own_terminal(mark, again) if mark or again != "it again" else "Run it again in a terminal."
-        raise ValueError(f"nothing changed, since asink add asks you first, in a terminal. {do}")
+        raise InTerminal("add", mark, f"{_command(root, 'add')}{f' --name {given}' if given else ''} {folder}" if TO_PASTE.fullmatch(folder) else "")
     names = {agent.name for agent in choose("Which agents do you want?", choices)}
     if not names:
         print("Nothing changed.")
@@ -555,7 +568,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         _summary(rows, [shown(note, root) for note in notes])
     mark = ai_mark()
     if mark or not by_hand():
-        raise ValueError(f"nothing changed, since asink update asks you first, in a terminal. {own_terminal(mark, f'{_command(root, "update")}{f" {name}" if name else ""}')}")
+        raise InTerminal("update", mark, f"{_command(root, 'update')}{f' {name}' if name else ''}")
     if _agreed(shown(_question(root, rows), root)):
         _write_all(root, before, files, plan)
     return code

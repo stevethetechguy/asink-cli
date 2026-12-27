@@ -683,7 +683,7 @@ def changed_agents(package: Package, theirs: list[Agent], missing: str) -> list[
         servers = tuple(server for server in fields.get("mcp", ()) if agent.limited and server not in (agent.mcp or ()))
         mine = replace(agent, **_given(fields), package=package.name, placed="tools" in fields, servers=servers)
         if more := gains(mine, agent):
-            problems.append(f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent.")
+            problems.append(f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent: {OWN_AGENT}")
         elif "mcp" in fields and not mine.limited:
             problems.append(f"{where}: {NEEDS_CAN}")
         agents.append(mine)
