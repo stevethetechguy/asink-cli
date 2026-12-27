@@ -21,7 +21,7 @@ from .entries import _check_hook_commands, _check_python, _hook_files, _hook_not
 from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hooks
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
-from .packages import Unchanged, add_package, update_packages
+from .packages import Unchanged, _say, add_package, update_packages
 from .paths import (
     CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
     _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
@@ -29,7 +29,7 @@ from .paths import (
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Problems, Unenforced,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Problems, Unenforced,
     _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
     load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used, watched_packages,
@@ -171,8 +171,8 @@ def plan(
     files = files or {}
     # next, so a project without asink's files hears about agents.toml, unless init is starting it
     agents = load_agents(root, files, skip) if agents is None else agents
-    tools = load_config(root) if tools is None else tools
-    refuse(_check_limits(root, agents, tools), Unenforced)
+    chosen, tools = tools is not None, load_config(root) if tools is None else tools
+    refuse(_check_limits(root, agents, tools, chosen), Unenforced)
     wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
@@ -252,7 +252,7 @@ def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[st
             continue
         yield (
             f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {_named(_short(paths[package]))}, delete {copies} and run {_command(root, 'update')}. "
-            f"If that package isn't yours, make {them} in [agents.{names[0] if len(names) == 1 else '<name>'}] in {SOURCE}, with from = \"{package}\", delete {copies} and run {_command(root, 'sync')}."
+            f"If that package isn't yours, make {f'{names[0]} your own agent' if len(names) == 1 else 'them your own agents'}: {OWN_AGENT}"
         )
 
 
@@ -269,13 +269,13 @@ def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | Non
     return changes | {LOCK: lock_text({name: entry for name, entry in lock.items() if name in packages})} if old else {}
 
 
-def _check_limits(root: Path, agents: list[Agent], tools: list[str]) -> Iterator[str]:
+def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: bool) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
-    limited but not be. It names every such tool, and how to fix it."""
+    limited but not be. It names every such tool, and how to fix it. chosen is whether asink init gave the tools."""
     unsettled = read_by_grok(agents, tools)
     for agent in agents:
         if agent.name in unsettled:
-            yield grok_problem(root, agent, unsettled[agent.name])
+            yield grok_problem(root, agent, unsettled[agent.name], chosen)
             continue
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
         unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
@@ -547,8 +547,9 @@ def report(root: Path) -> tuple[list[str], bool]:
     for name in dict.fromkeys(agent.package for agent in agents):
         lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name], 'agent')}")
     lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
-    loose = [agent.name for agent in agents if loose_in_grok(agent, load_config(root))]
-    lines += [f"note   {name} may have no limits in Grok Build, which also reads Claude Code's copy. {unless_used(root)}" for name in loose]
+    if loose := sorted(agent.name for agent in agents if loose_in_grok(agent, load_config(root))):
+        copies = "copy" if len(loose) == 1 else "copies"
+        lines.append(f"note   {_and(loose)} may have no limits in Grok Build, which also reads Claude Code's {copies}. {unless_used(root)}")
     lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)
@@ -906,7 +907,10 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, "hook", None):
             print(hook_reply(args.hook, error))
             return 0
-        print(f"asink: {error}", file=sys.stderr)
+        if args.command in ("add", "update"):  # it can have a package's words in it
+            _say(f"asink: {error}", sys.stderr)
+        else:
+            print(f"asink: {error}", file=sys.stderr)
         return 1
 
     try:

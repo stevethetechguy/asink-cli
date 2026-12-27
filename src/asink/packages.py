@@ -13,7 +13,9 @@ import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from itertools import zip_longest
+from operator import attrgetter
 from pathlib import Path
+from typing import TextIO
 
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
@@ -22,8 +24,8 @@ from .paths import (
 )
 from .skills import make_changes
 from .source import (
-    CONFIG, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, Problems, _and, _count, _safe, _string, changed_agents,
-    check_tools, decoded, gains, goes_to, grok_problem, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
+    CONFIG, DOES, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Locked, Package, Problems, _and, _count, _safe, _string, changed_agents,
+    check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
     package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used,
 )
@@ -34,9 +36,9 @@ MOST_COMPARED = 500_000  # each agent's old lines times its new, added up over a
 MOST_ROWS = 20  # in the summary
 # Each field of an agent, as the summary calls it.
 FIELD_NAMES = {"instructions": "instructions", "description": "description", "model": "model", "tools": "tools", "mcp": "MCP servers", "readonly": "limits", "can": "limits"}
+LIMITS = attrgetter("readonly", "can", "mcp", "tools")  # what decides which tools an agent goes to
 NO_LIMITS = "NO LIMITS"
 LOOSE, NOWHERE = f"; may have {NO_LIMITS} in Grok Build", "; in none of your tools"  # how a row can end
-ABOUT_GROK = "Grok Build also reads Claude Code's copies, and may ignore their limits."
 HAS_KEY = "has what may be a key, which asink won't show or copy. Take it out."  # so all that's copied is on the screen
 KINDS = ("CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows for agents, in this order, so what matters most is last
 TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes as it is
@@ -139,8 +141,7 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     if "tools" in settings:  # asink uses only the project's, but a mistake here is still an error
         check_tools(settings["tools"], config)
     about = settings.get("package", {})
-    if has_key(about.get("description", "")):
-        raise ValueError(f"{config}: [package]: description {HAS_KEY}")
+    refuse(f"{config}: [package]: {key} {HAS_KEY}" for key, value in about.items() if has_key(value))
     return Offer(where, about.get("name", name), about.get("version", ""), about.get("description", ""), agents, left)
 
 
@@ -163,9 +164,12 @@ def show_text(name: str, old: Agent | None, new: Agent | None, compare: bool = T
         print(*_rows(sign, line) if sign else [line], sep="\n")
 
 
-def _say(line: str) -> None:
-    """Print a line of asink's own that has some of a package's words in it, or a path. Each row after its first starts with a space, so it can't pass for one of asink's."""
-    print("\n".join(_rows(" ", line))[1:])
+def _say(line: str, file: TextIO | None = None) -> None:
+    """Print a line of asink's own that has some of a package's words in it, or a path. Each row after its first starts with a space, so it
+    can't pass for one of asink's. asink's own link, at the end, gets a row of its own, so that it's in one piece to click or copy. A name or a
+    path is in quotes if it has a space in it, so none can end a line with that."""
+    text, link = (line.removesuffix(OWN_AGENT).rstrip(), f"\n {OWN_AGENT}") if line.endswith(f" {OWN_AGENT}") else (line, "")
+    print("\n".join(_rows(" ", text))[1:] + link, file=file)
 
 
 def _changes(old: list[str], new: list[str], compare: bool) -> Iterator[tuple[str, str]]:
@@ -239,6 +243,8 @@ def _row(old: Agent | None, new: Agent | None, was: Agent | None, now: Agent | N
         return Row("NEW", new.name, f"{_limits(now)}{end}", not now.limited, loose)
     changed = [*dict.fromkeys(label for key, label in FIELD_NAMES.items() if getattr(old, key) != getattr(new, key))]
     more, less = gains(now, was), gains(was, now)
+    if now.readonly and not ("grok-build" in tools and goes_to(now, "grok-build")):  # the only tool that leaves a read-only agent the web
+        more = [gain for gain in more if gain != DOES["web"]]
     if was.limited and now.limited:  # or it had every server, or has every one now
         before, after = was.mcp or (), now.mcp or ()
         more += [f"use MCP: {_and(added)}"] if (added := [server for server in after if server not in before]) else []
@@ -377,7 +383,7 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
             _say(f"left out  {agent.name}, since none of your tools can keep its limits")
     if not offered:
         raise ValueError("there's nothing to add: every agent is left out.")
-    grok, about_grok = read_by_grok(offered, tools), shown(f"{ABOUT_GROK} {unless_used(root)}", root)
+    grok, about_grok = read_by_grok(offered, tools), shown(f"Grok Build also reads Claude Code's copies, and may ignore their limits. {unless_used(root)}", root)
     if grok:
         print(about_grok)
     width = min(max(len(agent.name) for agent in offered), 30)
@@ -386,8 +392,9 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
     if mark or not by_hand():
         for line, _, _ in choices:
             _say(f"[x] {line}")
-        again = f"{_command(root, 'add')}{f' --name {given}' if given else ''} {folder if TO_PASTE.fullmatch(folder) else 'with that folder'}"
-        raise ValueError(f"nothing changed, since asink add asks you first, in a terminal. {own_terminal(mark, again)}")
+        again = f"{_command(root, 'add')}{f' --name {given}' if given else ''} {folder}" if TO_PASTE.fullmatch(folder) else "it again"
+        do = own_terminal(mark, again) if mark or again != "it again" else "Run it again in a terminal."
+        raise ValueError(f"nothing changed, since asink add asks you first, in a terminal. {do}")
     names = {agent.name for agent in choose("Which agents do you want?", choices)}
     if not names:
         print("Nothing changed.")
@@ -469,7 +476,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     stuck = []  # what to say of each package whose folder isn't here, and that can't stay as it is
     for package in packages:
         rel, entry = package_rel(package.name), lock.get(package.name)
-        moved = entry is not None and entry.path != package.path
+        moved, offer = entry is not None and entry.path != package.path, None
         try:
             before[rel] = _whole(root, rel)
             text = package_text(root, package.name)
@@ -483,26 +490,31 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             planned = files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
             grok, then = read_by_grok(here, tools), _by_name(old or [])
             changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
-            # Not for one with a section of yours, or that you aren't asked about.
-            refuse(grok_problem(root, agent, grok[agent.name]) for agent in here if agent.name in grok and agent.name not in changes)
             if changes:
                 planned[SOURCE] = _with_changes(files.get(SOURCE) or before[SOURCE].decode("utf-8", "surrogateescape"), changes)
                 here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")
             plan(root, files=planned, skip=waiting - {package.name})
         except NotHere as error:
             code, start = 1, f"{package.name}: {error}, so"
+            gone = LOCK if not entry else rel  # with only one of the two, it was copied before
             if moved:
                 stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}.")
-            elif not entry:
+            elif not entry and text is None:
                 stuck.append(f"{start} nothing was copied from it. Put the folder there, or delete [packages.{package.name}] and each section with from for it.")
             elif old is None:
-                stuck.append(f"{start} asink can't copy it again. Put the folder there, or put {rel} back with git.")
+                stuck.append(f"{start} asink can't copy it again. Put {gone} back with git, or put the folder there.")
             else:
                 _say(shown(f"{start} it stays as it is. The agents copied from it still work.", root))
             continue
         except (OSError, ValueError) as error:
-            _say_problems(root, [problem for problem in problems_in(error) if problem not in said])
-            said.update(problems_in(error))
+            problems = [problem for problem in problems_in(error) if problem not in said]
+            said.update(problems)
+            if problems and offer and entry and _older(offer.version, entry.version):  # the usual cause is a folder nobody brought up to date
+                problems.insert(0, (
+                    f"{_named(package.path)} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. Bring that folder up to date, "
+                    "such as with git pull. If you do want the older one, here's what to fix first:"
+                ))
+            _say_problems(root, problems)
             code = 1
             continue
         waiting.discard(package.name)
@@ -520,15 +532,16 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         if old is None:
             print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{rel} isn't as asink copied it, so all of it is shown as new.", root))
         changed = _show_changes(package, old or [], new, here, tools)
+        fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
         rows += changed
         if offer.version and same_version and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
             rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
         if entry and _older(offer.version, entry.version):
             rows.append(Row("OLDER", package.name, f"{entry.version} -> {offer.version}"))
-        notes += [*([others] if others else []), *(f"{line}." for line in [*(left_out(here, tools) if changed else []), *_will_say(changes)])]
+        notes += [*([others] if others else []), *(f"{line}." for line in [*left_out(fresh, tools), *_will_say(changes)])]
     for line in stuck:
         _say(shown(line, root))
-    if said and not files or stuck and files:
+    if stuck or said and not files:
         raise Unchanged([])
     if not files:
         return code
@@ -537,7 +550,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     except (OSError, ValueError) as error:
         raise Unchanged([problem for problem in problems_in(error) if problem not in said]) from None
     if any(row.loose for row in rows):
-        notes.insert(0, f"{ABOUT_GROK} {unless_used(root)}")
+        notes.insert(0, f"Grok Build may ignore some agents' limits. {unless_used(root)}")  # short, since there's more on the screen than in add
     if rows or notes:
         _summary(rows, [shown(note, root) for note in notes])
     mark = ai_mark()
@@ -585,4 +598,4 @@ def _as_here(package: Package, agent: Agent) -> Agent:
 
 def _say_problems(root: Path, problems: list[str]) -> None:
     for problem in problems:
-        print(f"asink: {shown(problem, root)}", file=sys.stderr)
+        _say(f"asink: {shown(problem, root)}", sys.stderr)

@@ -50,6 +50,7 @@ WINDOWS_DEVICE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 VERSION = re.compile(r"[A-Za-z0-9.+-]{1,32}")  # a package's
 MOST_ABOUT = 200  # characters in a package's description
 MOST_NAME = 64  # in its name, and in those of its agents and the MCP servers they use
+OWN_AGENT = "https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own"  # the steps, for any change to a package's agent
 MOST_PACKAGES = 100  # in a project, since every sync reads each one's text
 # An MCP server's name. "__" ends the server's name in Claude Code's names for its tools, so a _ is only ever
 # between other characters: github_ would give mcp__github___*, which could match the server github's too.
@@ -395,11 +396,7 @@ def _check_from(agent: str, fields: dict, where: str, packages: object, local: b
         elif key == "readonly" and not isinstance(value, bool):
             yield f"{where}: readonly must be true or false"
         elif key in REQUIRED and known:  # or there's no package to copy it from, which the error above says
-            package = _safe(_short(name))
-            yield (
-                f"{where}: {key} comes from the package. To write your own, copy the whole section from {PACKAGES}/{package}/agents.toml in place of this one, "
-                f"and list the agents you want from {package} in its agents, without {agent}."
-            )
+            yield f"{where}: {key} comes from the package {_safe(_short(name))}. To write your own, make {agent} your own agent: {OWN_AGENT}"
         elif key not in ("from", *CHANGES, *REQUIRED):
             yield f"{where}: unknown field {_safe(key, "'")}. With from, the fields are {', '.join(CHANGES)}. {NEWER}"
     if "readonly" in fields and "can" in fields:
@@ -630,6 +627,7 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
         lock = {name: Locked(entry["path"], entry.get("version", ""), entry["files"]["agents.toml"]) for name, entry in data["packages"].items()}
         good = all(not name_problem(name) and isinstance(entry.path, str) and VERSION.fullmatch(entry.version or "0") for name, entry in lock.items())
         good = good and all(re.fullmatch("[0-9a-f]{64}", entry.sum) for entry in lock.values()) and load_toml(lock_text(lock) or "") == data
+        good = good and (len(lock) <= MOST_PACKAGES or LOCK in new)  # as asink is about to write, one can also have those it then takes out
     except (AttributeError, KeyError, TypeError):
         good = False
     if not good:
@@ -674,7 +672,7 @@ def changed_agents(package: Package, theirs: list[Agent], missing: str) -> list[
     problems += [f"{SOURCE}: [packages.{package.name}]: {name} {missing} take it out of agents." for name in chosen if name not in there]
     for name in package.changes:
         if name not in chosen and name in there:
-            problems.append(f"{SOURCE}: [agents.{name}]: {package.name}'s agents leave out {name}. Add it there, or delete this section.")
+            problems.append(f"{SOURCE}: [agents.{name}]: the agents line of [packages.{package.name}] doesn't have {name}. Add it to that line, or delete this section.")
         elif name not in chosen:
             problems.append(f"{SOURCE}: [agents.{name}]: {package.name}'s {name} {missing} delete this section.")
     for agent in theirs:
@@ -762,11 +760,11 @@ def unless_used(root: Path, tool: str = "it") -> str:
     return f"If {"you don't use" if is_home(root) else 'nobody on this project uses'} {tool}, take it out with {_command(root, 'init')}."
 
 
-def grok_problem(root: Path, agent: Agent, tools: list[str]) -> str:
-    """What to do about an agent that read_by_grok gives."""
+def grok_problem(root: Path, agent: Agent, tools: list[str], chosen: bool) -> str:
+    """What to do about an agent that read_by_grok gives. chosen is for asink init, where you've just chosen Grok Build."""
+    fine = "If that's fine" if chosen else f"{unless_used(root, 'Grok Build')} If somebody does, and that's fine"
     return (
-        f"{SOURCE}: Grok Build would read Claude Code's copy of {agent.name}, from {agent.package}, and may ignore its limits. {unless_used(root, 'Grok Build')} "
-        f"If somebody does, and that's fine, put tools = {json.dumps(tools)} in [agents.{agent.name}], with from = \"{agent.package}\". "
+        f"{SOURCE}: Grok Build would read Claude Code's copy of {agent.name}, from {agent.package}, and may ignore its limits. {fine}, put tools = {json.dumps(tools)} in [agents.{agent.name}], with from = \"{agent.package}\". "
         f"If it isn't, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}."
     )
 

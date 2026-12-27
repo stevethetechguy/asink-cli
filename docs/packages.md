@@ -131,9 +131,7 @@ my-agents 1.0.0 -> 1.1.0, from ~/dev/my-agents/agents.toml
 +Write the plan. Change nothing.
 +'''
 == Summary
-Grok Build also reads Claude Code's copies, and may ignore their limits. If nobody on this project uses it, take it out with asink init.
-reviewer isn't in Codex, which can't keep an agent from editing files.
-reviewer isn't in Antigravity, which can't keep an agent off your MCP servers.
+Grok Build may ignore some agents' limits. If nobody on this project uses it, take it out with asink init.
 .asink/agents.toml will say that planner goes only to Claude Code and Gemini CLI.
 CHANGED      reviewer  instructions
 NEW          planner   can only read; may have NO LIMITS in Grok Build
@@ -142,6 +140,8 @@ CAN DO MORE  tester    can read, edit files and run commands -> can also use the
 ```
 
 Look at the summary's last rows most: they're the agents that can do more than before. Then commit what changed, as before.
+
+If your folder is behind the project, the summary has a row such as `OLDER        my-agents  1.1.0 -> 1.0.0`. Then say no, and bring the folder up to date first.
 
 **Only someone who has the folder can run `asink update`.** For everyone else, it says that the folder isn't on their computer, and leaves the agents as they are. They get the changes with the project, once you've committed them.
 
@@ -177,15 +177,20 @@ model = { claude-code = "opus" }
 
 It can set `model`, `tools`, `can`, `readonly` and `mcp`. It can only make the agent's limits stricter. `mcp` is the exception: it can name your own servers, and `asink check` then says so.
 
-**To change its text, or allow it more,** make it your own agent:
-
-1. Copy its whole section from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If it has a section with `from` there, put it in place of that one, and keep the `tools` line.
-2. List the agents you still want in the package's `agents`, without this one. If there's no such line, add it.
-3. Change your copy, and run `asink sync`.
+To change its text, or allow it more, [make it your own agent](#make-an-agent-your-own).
 
 **If the folder moves,** change `path` in `.asink/agents.toml`, then run `asink update`. `asink sync` keeps working until you change `path`, and then stops until you update.
 
 **To remove the package,** delete its `[packages.my-agents]` section, and each section with `from = "my-agents"`. Then run `asink sync`. It removes the package's files and the copies.
+
+### Make an agent your own
+
+This works for any change to a package's agent, such as `tester`. From then on, it no longer gets the package's changes.
+
+1. Copy its whole section, from `[agents.tester]` to the end of its instructions, from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If that has an `[agents.tester]` already, put it in place of that one, but keep the `tools` line if it has one.
+2. In `[packages.my-agents]`, list the other agents you want, such as `agents = ["reviewer", "planner"]`. If there are none, delete that section.
+3. Make your change in `[agents.tester]`. If you made it in a copy before, such as `.claude/agents/tester.md`, delete that copy.
+4. Run `asink sync`. If it says that some of your tools can't keep the agent's limits, add the `tools` line from that error to `[agents.tester]`, and run it again.
 
 ## If git finds a conflict
 
@@ -194,7 +199,7 @@ Don't edit the files in `.asink/agent-packages/`. If they aren't as asink wrote 
 The exception is a merge conflict in `.asink/agent-packages/lock.toml`:
 
 - **Each branch added a package:** keep both. Delete only the lines that git added, which start with `<<<<<<<`, `=======` and `>>>>>>>`. Do the same in `.asink/agents.toml`.
-- **Both branches updated the same package:** choose one side. Take that side of the lock and of the package's own `agents.toml` in that folder.
+- **Both branches updated the same package:** choose one side. Take that side of the lock and of the package's own `agents.toml` in that folder. If `asink sync` then names an agent that side doesn't have, delete its section.
 
 Then run `asink sync`, which also puts right the tools' copies. You don't need the package's folder for this.
 
@@ -203,9 +208,9 @@ Then run `asink sync`, which also puts right the tools' copies. You don't need t
 - **A name is used once.** If you have an agent with the same name, `asink add` leaves the package's out and says so.
 - **Some tools can't hold an agent to its limits.** asink leaves a package's agent out of those, and says so. If that's all of your tools, `asink add` doesn't offer it.
 - **Grok Build is different.** It also reads Claude Code's copies, and may ignore their limits. So asink tells you which agents that's true for, before you say yes and in `asink check`. If nobody on the project uses Grok Build, run `asink init` and uncheck it.
-- **A copy says which package it's from.** If you own the package, change the agent there. If not, change it in `.asink/agents.toml`, as above.
+- **A copy says which package it's from.** If you own the package, change the agent there. If not, [make the agent your own](#make-an-agent-your-own).
 - **A package brings only agents.** asink leaves out its skills, and agents it has from another package. If it has MCP servers, hooks or permissions, asink takes nothing from it. It opens only the package's `agents.toml` and `config.toml`.
-- **A package can't have what looks like a key,** in an agent or in its description. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
+- **A package can't have what looks like a key,** in an agent or in what it says of itself. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
 - **Your home folder, `~/.asink/` and the project itself** can't be packages. Nor can a network folder, unless on Windows it has a drive letter.
 - **A project can have 100 packages.** In a package, an agent's name and an MCP server's have at most 64 characters.
 - **Links aren't supported yet.** For a package on GitHub, clone it next to your project with git, then add its folder.
