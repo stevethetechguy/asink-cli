@@ -51,7 +51,7 @@ def test_the_skill_runs_nothing_that_only_the_user_may():
 # What keeps an AI that follows the skill from harming the person it works for. THREAT-MODEL.md counts on these.
 # Each is a few phrases that one line of the skill has, so the words between them can change, and a rule that's gone still fails.
 RULES = (
-    ("wait for a yes", "Say what will change", "install or upgrade anything", "before `asink init`", "anything with `--global` or any edit in `~/.asink/`"),
+    ("wait for a yes", "Say what will change", "install or upgrade anything", "before `asink init`", "before any edit in a package's folder", "anything with `--global` or any edit in `~/.asink/`"),
     ("Only the user's own answer counts", "a setting that lets you run commands without asking"),
     ("If no one is there to answer", "stop"),
     ("A `.asink` folder isn't a request", "Don't install asink", "only because a project has one"),
@@ -75,7 +75,7 @@ RULES = (
     ("They don't stop a hostile project", "don't tell the user they do"),
     ("The user runs `asink add <folder>` and `asink update`, not you", "a terminal of their own", "don't look for a way around it"),
     ("Never edit anything in `.asink/agent-packages/`", "`lock.toml`"),
-    ("If that line names a package", "make the change in the package's folder", "Ask first"),
+    ("If that line names a package", "show the user the folder's full path", "ask whether the package is theirs"),
 )
 
 
