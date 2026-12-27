@@ -31,7 +31,7 @@ asink --version
 ```
 
 - **It isn't found:** go to step 2.
-- **It's older than 1.0.0:** ask before you upgrade it with `asink upgrade`. That doesn't work on Windows or with an old Python, so there, give the user the link to [Upgrading](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#upgrading-and-uninstalling).
+- **It's older than 1.0.0:** ask before you upgrade it with `asink upgrade`. That doesn't work on Windows or with an old Python, so there, give the user the link to [Upgrading](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#upgrading-and-uninstalling). Then start again at step 1.
 - **It's 1.0.0 or later:** if the project has `.asink/config.toml`, asink is set up there, so go to step 4. If not, go to step 3.
 
 ## 2. Install asink, once the user says yes

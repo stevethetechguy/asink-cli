@@ -128,7 +128,8 @@ def test_a_project_that_has_asink_is_never_sent_to_asink_init(home, monkeypatch)
     steps = {number: step for number, step in re.findall(r"^## (\d)\. (.*?)(?=^## )", TEXT, re.M | re.S)}
     assert [number for number, step in steps.items() if re.search(r"^asink init", step, re.M)] == ["3"]
     assert "if the project has `.asink/config.toml`, asink is set up there, so go to step 4. If not, go to step 3." in steps["1"]
-    assert TEXT.count("go to step 3") == 1 and steps["2"].strip().endswith("Then start again at step 1.")  # the only ways to step 3
+    [older] = re.findall(r"^- \*\*It's older than 1\.0\.0:\*\* .+", steps["1"], re.M)
+    assert TEXT.count("go to step 3") == 1 and all(way.strip().endswith("Then start again at step 1.") for way in (older, steps["2"]))  # the only ways to step 3
     # What such a project gets, with every tool set up.
     root = home / "project"
     (root / ".git").mkdir(parents=True)
