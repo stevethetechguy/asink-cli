@@ -1,6 +1,6 @@
 # Commands
 
-[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · **Commands**
+[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · **Commands** · [Stability](stability.md)
 
 Start here:
 
@@ -65,7 +65,7 @@ With [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`
 ```yaml
 repos:
   - repo: https://github.com/stevethetechguy/asink-cli
-    rev: v0.19.1
+    rev: v1.0.0
     hooks:
       - id: asink-check
 ```
