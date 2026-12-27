@@ -2342,7 +2342,7 @@ def pythons(folder):
 
 
 @pytest.mark.parametrize("folder", ["asink-cli/bin", "asink cli/bin"])
-@pytest.mark.parametrize("before, now", [("python", "python3"), ("python3", "python"), ("python3.14", "python3")])
+@pytest.mark.parametrize("before, now", [("python", "python3"), ("python3", "python")])
 def test_a_global_hook_that_has_another_name_of_asinks_python_stays_as_it_is(home, tmp_path, monkeypatch, capsys, folder, before, now):
     # uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in place. Codex skips a hook that changed.
     folder = pythons(tmp_path / folder)
@@ -2360,12 +2360,15 @@ def test_a_global_hook_that_has_another_name_of_asinks_python_stays_as_it_is(hom
     assert init(home, list(cli.TOOLS)) == [] and snapshot(home) == written
 
 
-@pytest.mark.parametrize("case", ["the name is gone", "the name leads nowhere", "the name is another Python's", "another virtualenv's", "other options"])
+@pytest.mark.parametrize(
+    "case", ["the name is gone", "the name leads nowhere", "the name is another Python's", "a name with a version", "another virtualenv's", "other options"]
+)
 def test_a_global_hook_on_any_other_python_is_still_out_of_date(home, tmp_path, monkeypatch, capsys, case):
     folder, other = pythons(tmp_path / "asink-cli/bin"), pythons(tmp_path / "other/bin")  # whose pythons all link to the same file
     write(home / ".asink/agents.toml", BUILDER)
     skip_python_check(monkeypatch)  # which would run that Python
-    monkeypatch.setattr(cli.sys, "executable", str((other if case == "another virtualenv's" else folder) / "python3"))
+    name = "python3.14" if case == "a name with a version" else "python3"  # one with a version goes when the virtualenv moves to a newer Python
+    monkeypatch.setattr(cli.sys, "executable", str((other if case == "another virtualenv's" else folder) / name))
     init(home, list(cli.TOOLS))
     monkeypatch.setattr(cli.sys, "executable", str(folder / "python"))
     files = [home / cli._at(home, setting) for setting in cli.HOOK_FILES]
@@ -2386,6 +2389,24 @@ def test_a_global_hook_on_any_other_python_is_still_out_of_date(home, tmp_path, 
     python = entries._shell_word(str(folder / "python"), ".claude/settings.json")
     assert hook_commands(home)[".claude/settings.json SessionStart"] == [f"{python} -I -m asink sync --global --hook SessionStart"]
     assert cli.main(["check", "--global"]) == 0
+
+
+def test_check_global_blames_no_other_python_for_a_hook_you_took_out(home, tmp_path, monkeypatch, capsys):
+    folder = pythons(tmp_path / "asink-cli/bin")
+    write(home / ".asink/agents.toml", BUILDER)
+    skip_python_check(monkeypatch)  # which would run that Python
+    monkeypatch.setattr(cli.sys, "executable", str(folder / "python"))
+    init(home, ["claude-code"])
+    settings = json.loads((home / ".claude/settings.json").read_text(encoding="utf-8"))
+    del settings["hooks"]["PostToolUse"]
+    write(home / ".claude/settings.json", json.dumps(settings))
+    monkeypatch.setattr(cli.sys, "executable", str(folder / "python3"))  # another name of the same Python, so the hooks left are up to date
+    capsys.readouterr()
+    assert cli.main(["check", "--global"]) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "error  asink's hooks in ~/.claude/settings.json aren't the ones asink init --global adds for the tools in ~/.asink/config.toml. "
+        "Run asink init --global to update them."
+    )
 
 
 INSTALL = "Install asink with uv tool install asink-cli or pipx install asink-cli, then run asink init --global"

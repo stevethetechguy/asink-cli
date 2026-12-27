@@ -320,13 +320,14 @@ def _python() -> str:
 
 def _kept(there: str, now: str, setting: str) -> str:
     """now, the command asink writes in a tool's settings file, or the one that's there, if all that differs is which name of asink's
-    Python it has. uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in place, so your files
-    can have either, and Codex skips a hook whose command changed until you review it. The other name must be in the same folder, since
-    that's what makes a Python a virtualenv's: another virtualenv's can be a link to the same file, and runs another asink."""
+    Python it has, python or python3. uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in
+    place, so your files can have either, and Codex skips a hook whose command changed until you review it. A name with a version, such
+    as python3.14, doesn't count, since it's gone once the virtualenv moves to a newer Python. The other name must be in the same folder,
+    since that's what makes a Python a virtualenv's: another virtualenv's can be a link to the same file, and runs another asink."""
     if there == now or now.startswith(HOOK_COMMAND):  # by name, as in a project
         return now
     python, rest = _python(), now.removeprefix(_hook_python(setting))
-    name = re.search(r"""(python[\w.]*)['"]?$""", there.removesuffix(rest))
+    name = re.search(r"""(python3?(?:\.exe)?)['"]?$""", there.removesuffix(rest))
     if not name:
         return now
     other = os.path.join(os.path.dirname(python), name[1])
