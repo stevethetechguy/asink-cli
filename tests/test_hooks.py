@@ -17,7 +17,7 @@ import pytest
 from asink import cli, entries, hooks, paths
 from asink.hooks import parse_hooks
 from asink.source import MOST_SOURCE
-from test_asink import away, opens_of, plain_link, symlink  # noqa: F401, away is a fixture
+from test_asink import away, opens_of, plain_link, pythons, skip_python_check, symlink  # noqa: F401, away is a fixture
 
 on_windows = pytest.mark.skipif(os.name != "nt", reason="hooks are an error only on Windows")
 not_on_windows = pytest.mark.skipif(os.name == "nt", reason="hooks don't run on Windows yet")
@@ -340,6 +340,28 @@ def test_check_and_sync_say_when_codexs_entry_has_moved_until_you_say_you_review
     monkeypatch.setitem(hooks.GATES, ".codex/hooks.json", ("codex", "PreToolUse", {"onFailure": "block"}))  # as after an upgrade that changes it
     run(capsys, "sync")
     assert says() == [True, True]
+
+
+@not_on_windows
+def test_an_entry_with_another_name_of_asinks_python_stays_as_you_reviewed_it(approved, tmp_path, capsys, monkeypatch):
+    # uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in place.
+    folder, other = pythons(tmp_path / "asink-cli/bin"), pythons(tmp_path / "other/bin")
+    skip_python_check(monkeypatch)  # which would run that Python
+    monkeypatch.setattr(sys, "executable", str(folder / "python"))
+    run(capsys, "init", "--tools", ",".join(FOUR))
+    approve(capsys)  # and that Codex's is reviewed
+    before = gates(approved)
+    monkeypatch.setattr(sys, "executable", str(folder / "python3"))
+    for command in ("sync", "check"):
+        code, out, err = run(capsys, command)
+        assert (code, err) == (0, "") and "Codex may be skipping" not in out and gates(approved) == before
+    assert entries.gate_notice(approved) is None
+    outdated = lambda: "out of date: asink's hook in ~/.codex/hooks.json" in run(capsys, "check")[1]
+    monkeypatch.setattr(sys, "executable", str(other / "python3.14"))  # a link to the same file, but another virtualenv's
+    assert outdated() and "Codex may be skipping" in run(capsys, "sync")[1] and not outdated()
+    (other / "python3.14").unlink()
+    monkeypatch.setattr(sys, "executable", str(other / "python"))  # and now the name in the entries is gone
+    assert outdated()
 
 
 @not_on_windows
