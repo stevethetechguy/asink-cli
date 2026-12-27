@@ -2061,7 +2061,7 @@ Shop keeps `opus` for its reviewer. Then you commit in each project, and the dif
 - **The limits are those the agent has here,** with your changes to it, not those in the package.
 - **A read-only agent with MCP servers** says so: `read-only, but can use MCP: github, stripe`.
 - **Within a kind,** agents with `NO LIMITS` come last, and so do those that `may have NO LIMITS in Grok Build`. It's what the agent has now that counts, after any `->`.
-- **At most 20 rows.** Past that, the first ones are left out, and counted: `1 more isn't listed. Its text is above.`
+- **At most 20 rows for agents.** Past that, the first ones are left out, and counted: `1 more isn't listed. Its text is above.` `SAME VERSION` and `OLDER` rows are about the package, so they're always shown, above those 20.
 - **A row can end with** `; may have NO LIMITS in Grok Build` or `; in none of your tools`.
 - **The question** has the counts, and says where the text goes: "into files you commit", or with `--global`, "into every project". The question counts new agents with no limits. `Not chosen here` names at most 10, and it's there too if nothing else is new: `my-agents 1.0.0: nothing new. Not chosen here: planner`.
 - **The folder read** is shown in full, from `~/`, even where `agents.toml` has `../my-agents`.
@@ -2109,13 +2109,13 @@ asink: .asink/agents.toml: [agents.reviewer]: would let reviewer run commands, w
 
 ```toml
 [agents.tester]
-from = "my-agents"
 tools = ["claude-code", "gemini-cli"]   # Grok Build can still read Claude Code's copy
+from = "my-agents"
 ```
 
 Only your own `tools` settles it. If the package's `tools` leaves Grok Build out, that's the same error, since its author can't choose this for you.
 
-**`add` and `update` ask you, and write that section** once you say yes. asink treats such an agent as one with no limits: its box starts checked, its row says so, and the question counts it. One yes covers it all, as for an agent that can do more.
+**`add` and `update` ask you, and write that section** once you say yes. asink treats such an agent as one with no limits: its box starts checked, its row says so, and the question counts it. One yes covers it all, as for an agent that can do more. asink writes `tools` before `from`, so that the section [survives a merge](#when-somethings-wrong). In one you write yourself, any order works.
 
 ```console
 $ asink add ../my-agents
@@ -2214,7 +2214,7 @@ asink: .asink/agents.toml: [agents.tester]: instructions comes from the package.
 asink: .asink/agent-packages/lock.toml: has merge conflict markers. Keep every package once. If both sides changed the same one, keep the side you keep of its text. Then run asink sync.
 ```
 
-Tried with real merges: with two new packages, deleting only the marker lines is right, even without either folder. With one package that both changed, one side of both files is right. `sync` then also puts right the tools' copies that git marked, which `update` doesn't. If the two sides are mixed up, `sync` says that the text isn't as asink copied it.
+Tried with real merges: with two new packages, deleting only the marker lines is right, even without either folder. In `agents.toml`, that needs `from` as the last line of [a section asink adds](#changing-a-packages-agent), since it names the package. Git keeps a last line that both sides share only once, so with `tools` there, one section lost it. With one package that both changed, one side of both files is right. `sync` then also puts right the tools' copies that git marked, which `update` doesn't. If the two sides are mixed up, `sync` says that the text isn't as asink copied it.
 
 `add` and `update` run `plan()` on the result before they write anything, as import does. The prototype didn't, and a clash was then found only after the text was copied.
 
@@ -2242,12 +2242,12 @@ The same problem is also said only once. Today, a copy edited by hand is an erro
 
 ### Threats to packages
 
-Two boundaries are new. **On the branch `packages`, these rows are in [THREAT-MODEL.md](THREAT-MODEL.md),** which counts from the merge on. The owner accepted the first of the four risks on 2026-12-26, which that file doesn't say yet. The other three are still proposed.
+Two boundaries are new. **On the branch `packages`, these rows are in [THREAT-MODEL.md](THREAT-MODEL.md),** which counts from the merge on. The owner accepted the first of the four risks on 2026-12-26. The other three are still proposed.
 
 | Boundary | What crosses it |
 |---|---|
-| B10: a package's files to your project | Agents' text and limits, a name, a version |
-| B11: a project's `path` to your disk | Which folder `asink update` reads |
+| B11: a package's files to your project | Agents' text and limits, a name, a version |
+| B12: a project's `path` to your disk | Which folder `asink update` reads |
 
 | Threat | Mitigation | Status |
 |---|---|---|
@@ -2624,8 +2624,8 @@ asink: links don't work on Windows yet. Clone the repository with git, then add 
 
 | Boundary | What crosses it |
 |---|---|
-| B12: a server to git on your computer | What git downloads, and what the server says |
-| B13: a project's `git` and `rev` to your network | Which server `asink update` visits, and what it learns |
+| B13: a server to git on your computer | What git downloads, and what the server says |
+| B14: a project's `git` and `rev` to your network | Which server `asink update` visits, and what it learns |
 
 **What a visit tells the server:**
 
@@ -2731,7 +2731,7 @@ A later source, such as a website where people share agents, isn't designed here
 - **About 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
 - **Windows adds about 100 lines and 150 of tests,** later: the Job Object, the folder's size, git's version and the settings for Credential Manager.
 - **No new Python dependency,** but links need git.
-- **What changes elsewhere:** "No network access except `asink upgrade`" in [Requirements](#requirements-and-assumptions) gets `add` and `update` too, and so does the docs' text. `THREAT-MODEL.md` gets B12 and B13. `02-components.puml` gets Links.
+- **What changes elsewhere:** "No network access except `asink upgrade`" in [Requirements](#requirements-and-assumptions) gets `add` and `update` too, and so does the docs' text. `THREAT-MODEL.md` gets B13 and B14. `02-components.puml` gets Links.
 - **Later, if people ask:** a folder inside a repository, packages in CI that open a pull request, a hint that a newer tag exists, a warning that a GitHub repository was renamed, and checking signatures.
 
 **First thing to break:** the server's limit on visits, if many people in one office run `asink update` at once. The copies in the project still work.
