@@ -105,7 +105,7 @@ It also adds one rule: if a tool can't enforce a limit an agent sets, the sync s
 
 The hooks already fire at the right moments, and `asink watch` stays for editing outside any tool.
 
-Also considered: a plugin or extension per tool. That's five codebases in five plugin systems, for what is one file transformation.
+Also considered: a plugin or extension per tool. That's five codebases in five plugin systems, for what is one file transformation. The plugin in `plugin/` only holds a skill, which tells an AI tool how to use asink.
 
 **Hooks keep the same shape.** Each tool starts `asink hook` for an event. It runs your scripts, answers, and exits.
 - **Runner-up: an asink process that stays running,** which the tools' entries would reach in a few milliseconds instead of about 60. It lost for two reasons. It's a background process to install and supervise, and asink has none. And an entry that can't reach it fails open in two tools, and a third on Windows, which makes one more way for a gate to fail.

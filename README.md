@@ -79,6 +79,8 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 
 **Already have agents?** Run `asink import`. It shows the agents in your tools' folders and what would change for each, and you choose which ones asink takes over. It saves your originals in `.asink/imported/` before it replaces them. [More on importing](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md).
 
+**Want your AI tool to set asink up?** In a project of your own, run `npx skills add stevethetechguy/asink-cli`. It adds [a skill](https://github.com/stevethetechguy/asink-cli/blob/main/plugin/skills/asink/SKILL.md) that says when to use asink, and how.
+
 ## What works where
 
 | | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity |

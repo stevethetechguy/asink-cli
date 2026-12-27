@@ -4884,7 +4884,7 @@ def test_the_readmes_row_of_limits_is_what_each_tool_takes(tmp_path):
 # Links between the documents.
 
 GITHUB = "https://github.com/stevethetechguy/asink-cli"
-DOCUMENTS = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "THREAT-MODEL.md", "ARCHITECTURE.md", "assets/README.md",
+DOCUMENTS = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "THREAT-MODEL.md", "ARCHITECTURE.md", "assets/README.md", "plugin/README.md", "plugin/skills/asink/SKILL.md",
              *sorted(f"docs/{path.name}" for path in (REPO_ROOT / "docs").glob("*.md"))]
 
 
