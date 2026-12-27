@@ -8,7 +8,7 @@
 [![python](https://img.shields.io/pypi/pyversions/asink-cli?label=python)](https://pypi.org/project/asink-cli/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE)
 
-Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity.
+Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity. asink syncs subagents, skills, MCP servers, hooks and permissions across those tools, where each tool supports them.
 
 An agent is a set of instructions you save under a name, such as a code reviewer, so your AI tool can hand work to it. Each tool wants its agents in its own folder and format. You keep yours in one file, and asink writes each tool's copy.
 
@@ -99,6 +99,7 @@ asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/
 
 ## Before you rely on it
 
+- **What works in 1.0.0 works until 2.0.0:** your files, the commands and their exit codes. [What asink promises, and what may change](https://github.com/stevethetechguy/asink-cli/blob/main/docs/stability.md)
 - **Your files stay yours.** asink stops rather than overwrite an agent you made or a copy someone edited by hand. In a project, it never changes a file outside it. [What it writes](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md)
 - **On Windows,** a cloned project could hold an `asink.cmd` that runs in asink's place. [Set one variable](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md#windows) to stop it.
 - **Before you uninstall,** [take out your hooks, servers and permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#uninstalling). Hooks left behind can block every shell command.
@@ -108,7 +109,7 @@ asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/
 
 ## Docs
 
-[Install](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md) · [Agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md) · [Import](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md) · [Open models](https://github.com/stevethetechguy/asink-cli/blob/main/docs/open-models.md) · [Every project](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md) · [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md) · [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md) · [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) · [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) · [Files](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md) · [Commands](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md)
+[Install](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md) · [Agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md) · [Import](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md) · [Open models](https://github.com/stevethetechguy/asink-cli/blob/main/docs/open-models.md) · [Every project](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md) · [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md) · [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md) · [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) · [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) · [Files](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md) · [Commands](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md) · [Stability](https://github.com/stevethetechguy/asink-cli/blob/main/docs/stability.md)
 
 ## Contributing
 

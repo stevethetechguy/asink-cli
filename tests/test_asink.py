@@ -2333,6 +2333,82 @@ def test_init_global_names_asinks_python_with_no_dot_dot(home, monkeypatch):
     assert cli.main(["check", "--global"]) == 0
 
 
+def pythons(folder):
+    """A virtualenv's Pythons as uv makes them: python, and two more names that link to it."""
+    symlink(folder / "python", Path(sys.executable))
+    for name in ("python3", "python3.14"):
+        symlink(folder / name, folder / "python")
+    return folder
+
+
+@pytest.mark.parametrize("folder", ["asink-cli/bin", "asink cli/bin"])
+@pytest.mark.parametrize("before, now", [("python", "python3"), ("python3", "python")])
+def test_a_global_hook_that_has_another_name_of_asinks_python_stays_as_it_is(home, tmp_path, monkeypatch, capsys, folder, before, now):
+    # uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in place. Codex skips a hook that changed.
+    folder = pythons(tmp_path / folder)
+    write(home / ".asink/agents.toml", BUILDER)
+    skip_python_check(monkeypatch)  # which would run that Python
+    monkeypatch.setattr(cli.sys, "executable", str(folder / before))
+    init(home, list(cli.TOOLS))
+    written = snapshot(home)
+    monkeypatch.setattr(cli.sys, "executable", str(folder / now))
+    capsys.readouterr()
+    assert cli.main(["check", "--global"]) == 0
+    capsys.readouterr()
+    assert cli.main(["sync", "--global"]) == 0 and capsys.readouterr() == ("Already in sync: 1 agent.\n", "")
+    assert cli.main(["sync", "--global", "--hook", "SessionStart"]) == 0 and capsys.readouterr() == ("", "")
+    assert init(home, list(cli.TOOLS)) == [] and snapshot(home) == written
+
+
+@pytest.mark.parametrize(
+    "case", ["the name is gone", "the name leads nowhere", "the name is another Python's", "a name with a version", "another virtualenv's", "other options"]
+)
+def test_a_global_hook_on_any_other_python_is_still_out_of_date(home, tmp_path, monkeypatch, capsys, case):
+    folder, other = pythons(tmp_path / "asink-cli/bin"), pythons(tmp_path / "other/bin")  # whose pythons all link to the same file
+    write(home / ".asink/agents.toml", BUILDER)
+    skip_python_check(monkeypatch)  # which would run that Python
+    name = "python3.14" if case == "a name with a version" else "python3"  # one with a version goes when the virtualenv moves to a newer Python
+    monkeypatch.setattr(cli.sys, "executable", str((other if case == "another virtualenv's" else folder) / name))
+    init(home, list(cli.TOOLS))
+    monkeypatch.setattr(cli.sys, "executable", str(folder / "python"))
+    files = [home / cli._at(home, setting) for setting in cli.HOOK_FILES]
+    if case.startswith("the name"):
+        (folder / "python3").unlink()
+    if case == "the name leads nowhere":
+        symlink(folder / "python3", folder / "python3.13")
+    if case == "the name is another Python's":
+        write(folder / "python3", "")
+    if case == "other options":  # as asink wrote them before -I
+        for file in files:
+            write(file, file.read_text(encoding="utf-8").replace(" -I -m ", " -E -P -m "))
+    capsys.readouterr()
+    assert cli.main(["check", "--global"]) == 1
+    assert " run asink on another Python than this asink's, " in capsys.readouterr().out.splitlines()[-1]
+    assert cli.main(["sync", "--global"]) == 0
+    assert sorted(capsys.readouterr().out.splitlines()) == sorted(f"updated ~/{file.relative_to(home).as_posix()}" for file in files)
+    python = entries._shell_word(str(folder / "python"), ".claude/settings.json")
+    assert hook_commands(home)[".claude/settings.json SessionStart"] == [f"{python} -I -m asink sync --global --hook SessionStart"]
+    assert cli.main(["check", "--global"]) == 0
+
+
+def test_check_global_blames_no_other_python_for_a_hook_you_took_out(home, tmp_path, monkeypatch, capsys):
+    folder = pythons(tmp_path / "asink-cli/bin")
+    write(home / ".asink/agents.toml", BUILDER)
+    skip_python_check(monkeypatch)  # which would run that Python
+    monkeypatch.setattr(cli.sys, "executable", str(folder / "python"))
+    init(home, ["claude-code"])
+    settings = json.loads((home / ".claude/settings.json").read_text(encoding="utf-8"))
+    del settings["hooks"]["PostToolUse"]
+    write(home / ".claude/settings.json", json.dumps(settings))
+    monkeypatch.setattr(cli.sys, "executable", str(folder / "python3"))  # another name of the same Python, so the hooks left are up to date
+    capsys.readouterr()
+    assert cli.main(["check", "--global"]) == 1
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "error  asink's hooks in ~/.claude/settings.json aren't the ones asink init --global adds for the tools in ~/.asink/config.toml. "
+        "Run asink init --global to update them."
+    )
+
+
 INSTALL = "Install asink with uv tool install asink-cli or pipx install asink-cli, then run asink init --global"
 
 
@@ -4323,6 +4399,37 @@ def test_cli_help(args, code, capsys):
     assert "On Windows, give the command that does" in also  # upgrade changes nothing there
     assert all(len(line) <= 80 for line in out.splitlines())
     assert "install" not in out  # installing is for asink itself: uv tool install asink-cli
+
+
+@pytest.mark.parametrize("args", [
+    "--vers", "--hel", "init --glob", "init --to claude-code", "import --glob", "sync --glob", "sync --hoo SessionStart", "check --glob", "watch --glob",
+    "approve --glob", "upgrade --he", "help --he",  # an option's first letters aren't the option
+    "sync --nope", "sync nope", "sync --hook", "init --tools", "upgrade 1 2", "--nope", "nope", "chec",
+])
+def test_a_command_or_option_asink_doesnt_know_changes_nothing_and_exits_with_2(home, tmp_path, monkeypatch, capsys, args):
+    root = make_project(tmp_path / "project", BUILDER)
+    init(root)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(cli, "watch", lambda root: None)  # or a watch that starts would never end
+    before = snapshot(tmp_path)
+    with pytest.raises(SystemExit) as exit:
+        cli.main(args.split())
+    out, err = capsys.readouterr()
+    assert exit.value.code == 2 and out == "" and "error: " in err and snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("words", ["asink sync --hook {}", "asink sync --global --hook {}", "-E -P -m asink sync --global --hook {}", "-I -m asink sync --global --hook {}"])
+def test_every_hook_that_asink_has_written_still_syncs(home, tmp_path, monkeypatch, capsys, words):
+    root = make_project(tmp_path / "project", BUILDER)
+    init(root)
+    write(home / ".asink/agents.toml", QA)
+    init(home)
+    monkeypatch.chdir(root)
+    copy = root / ".claude/agents/demo-builder.md" if "--global" not in words else home / ".claude/agents/demo-qa.md"
+    for event in dict.fromkeys(["antigravity", *(event for events in cli.HOOK_FILES.values() for event in events)]):
+        copy.unlink()
+        assert cli.main(words.format(event).partition("asink ")[2].split()) == 0
+        assert copy.exists() and capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize("command", ["sync", "check", "import", "watch"])

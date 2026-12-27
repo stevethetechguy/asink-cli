@@ -43,4 +43,4 @@ A pull request also fails if a package in `uv.lock` has a known vulnerability. O
 
 The release workflow checks that the tag matches the version and is on `main`, runs the tests, builds the package, publishes it to PyPI, and publishes the GitHub Release, with notes listing the pull requests merged since the last one.
 
-Versions follow [Semantic Versioning](https://semver.org).
+Versions follow [Semantic Versioning](https://semver.org). [docs/stability.md](docs/stability.md) says what every 1.x keeps, and what may change in any release.

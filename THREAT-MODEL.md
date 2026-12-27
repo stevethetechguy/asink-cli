@@ -106,7 +106,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| A project puts a program named `asink` where a home hook finds it | Home hooks name asink's Python by its full path, with `-I`. On Windows, a path that needs quotes can't be written that way for some tools. | Partly |
+| A project puts a program named `asink` where a home hook finds it | Home hooks name asink's Python by its full path, with `-I`. On Windows, a path that needs quotes can't be written that way for some tools. An entry with another name of that Python counts as asink's only in the same folder and if it's the same file, since another virtualenv's Python can link to that file too. | Partly |
 | The same, for a hook in a project, on Windows | `sync`, `check` and `init` report one. `NoDefaultCurrentDirectoryInExePath` stops it, if you set it. | Partly |
 | A project's environment variables make asink's Python, or your script's, run other code | For asink's own, `-I` stops most. Your script gets the environment as it is, so `PYTHONPATH` can replace what it imports, unless its `run` has `-I` too, as [docs/hooks.md](docs/hooks.md) says to. A script started by its own path can also get another Python from the session's `PATH`. All of this works only once the tool treats the project as trusted. | Partly |
 | A cloned repository adds or changes one of your hooks | Hooks come only from `~/.asink/`, and the command names no project | Mitigated |

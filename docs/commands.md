@@ -1,6 +1,6 @@
 # Commands
 
-[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · **Commands**
+[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · **Commands** · [Stability](stability.md)
 
 Start here:
 
@@ -19,7 +19,7 @@ asink approve   approve the hooks in ~/.asink/agents.toml, after showing what ch
 asink upgrade   upgrade asink to the newest version, or to the one you name. On Windows, give the command that does
 ```
 
-Add `--global` to `init`, `import`, `sync`, `check` or `watch` for the agents in your home folder. `asink approve` is always for your home folder, with or without `--global`. `asink help`, `asink --help` or `-h` lists the commands, and `asink --version` or `-V` shows the version. Run the commands anywhere in the project. asink works from the nearest folder above with a `.git` or `.asink/` of yours, usually the root of the git repository. That's never your home folder, unless you're in it, so a `.git` there for your dotfiles doesn't turn a project's commands into `--global` ones. On macOS and Linux, a `.git` or `.asink/` another account owns doesn't count, as with git's `safe.directory`, so another user can't leave one in a shared folder such as `/tmp` for you to work under. `sync` says so when everything is already in sync. The hooks then print nothing.
+Add `--global` to `init`, `import`, `sync`, `check` or `watch` for the agents in your home folder. `asink approve` is for the hooks in your home folder, the only place they can go for now, with or without `--global`. `asink help`, `asink --help` or `-h` lists the commands, and `asink --version` or `-V` shows the version. Run the commands anywhere in the project. asink works from the nearest folder above with a `.git` or `.asink/` of yours, usually the root of the git repository. That's never your home folder, unless you're in it, so a `.git` there for your dotfiles doesn't turn a project's commands into `--global` ones. On macOS and Linux, a `.git` or `.asink/` another account owns doesn't count, as with git's `safe.directory`, so another user can't leave one in a shared folder such as `/tmp` for you to work under. `sync` says so when everything is already in sync. The hooks then print nothing.
 
 ## When something's wrong
 
@@ -65,7 +65,7 @@ With [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`
 ```yaml
 repos:
   - repo: https://github.com/stevethetechguy/asink-cli
-    rev: v0.19.1
+    rev: v1.0.0
     hooks:
       - id: asink-check
 ```
