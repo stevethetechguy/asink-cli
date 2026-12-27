@@ -673,7 +673,7 @@ def test_a_project_is_a_package_as_it_is_and_only_two_files_are_opened(dev, aske
     assert code == 0
     assert "left out  [skills], since a package brings only agents\nleft out  [packages] and tester, since a package's own packages aren't its to pass on\n" in out
     assert out.startswith("other, from ~/dev/other/.asink/agents.toml\n")  # the folder's name, as it gives none
-    assert {call.rpartition("/")[2].rstrip(")") for call in opened if call.startswith("open")} == {"agents.toml", "config.toml"}
+    assert {re.split(r"[/\\]", call)[-1].rstrip(")") for call in opened if call.startswith("open")} == {"agents.toml", "config.toml"}
     assert "[packages.other]" in (dev / "shop/.asink/agents.toml").read_text()
 
 
