@@ -14,7 +14,7 @@ It describes:
 - MCP servers you define once for every tool, **approved on 2026-12-23, and built** in [#46](https://github.com/stevethetechguy/asink-cli/pull/46), with a follow-up in [#49](https://github.com/stevethetechguy/asink-cli/pull/49). The owner decided M1 to M8, each as recommended. It's all in one section, [MCP servers](#mcp-servers). MT1 and MT3 are answered, and MT4 in part. MT2, MT5, MT6 and MT7 are still open.
 - What else the tools share, **approved on 2026-12-23**. Skills are built, in [#47](https://github.com/stevethetechguy/asink-cli/pull/47). It covers skills, slash commands, ignore files, project instructions, and the rules every synced thing must keep. It's all in one section, [Skills and the rest](#skills-and-the-rest). The owner decided S1 to S6, each as recommended. ST1 is answered, and ST2 to ST4 are still open.
 - Importing the agents you already have, **approved and built on 2026-12-23**. The owner decided IM1 to IM9. It's all in one section, [Importing agents](#importing-agents).
-- 1.0.0: agents that start agents, **decided by the coordinator under the owner's rule of 2026-12-25, and built**, and which open-source tools come after it, **decided the same way, not built**. What 1.0.0 promises is **proposed**. All of it is in [1.0.0](#100).
+- 1.0.0: agents that start agents, **decided by the coordinator under the owner's rule of 2026-12-25, and built**, and which open-source tools come after it, **decided the same way, not built**. The owner accepted the risk of agents that start agents on 2026-12-26. What 1.0.0 promises is **approved by the owner on 2026-12-26**. All of it is in [1.0.0](#100).
 
 **Release order, decided by the owner:** 0.15.1 first, then 0.16.0, both released, then MCP servers, then skills, then hooks, then packages (sharing agents between projects, with a lock file). MCP servers (M8) and skills (S6) went ahead of hooks on 2026-12-23. Importing agents comes next, before hooks step 2 (IM7). Permissions come after hooks (P9), before or after packages. 0.17.0 releases MCP servers, skills, and step 1 of hooks and of permissions together. 0.15.1 makes asink's own global sync entries name its Python by an absolute path, as the hooks design worked out, ahead of hooks; the owner chose to release 0.15.0 as it was and fix this there. Hooks use the same form. The hooks design builds on 0.16.0's `can` words and its strict rule, which are in the code now. Packages bring no hooks in their first release.
 
@@ -45,7 +45,7 @@ For whoever picks this up next. As of 2026-12-23, in build order:
 | 7 | Hooks, steps 2 to 4 | Approved, not started | [A smaller phase 1](#a-smaller-phase-1), then the rest of [Hooks](#hooks) | For step 4, the three points in [Approving hooks](#approving-hooks-h1) |
 | 8 | Permissions, step 1: command rules at home. Then in projects. | Step 1: built, released in 0.17.0. In projects: not started. | [Permissions](#permissions) | PT6, PT7 |
 | | Agents that start agents, for 1.0.0 | Built, not released | [Agents that start agents](#agents-that-start-agents) | Nothing more |
-| | What 1.0.0 promises | **Proposed** | [What 1.0.0 promises](#what-100-promises) | The owner approves it |
+| | What 1.0.0 promises | Approved by the owner on 2026-12-26 | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0. The docs page on open models and the Goose line go in 1.0.0. | The page and the Goose line are written. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
 | | Packages | For 1.1. Their design is on another branch. | "Packages" in [Open questions](#open-questions) | |
 
@@ -1745,14 +1745,14 @@ Run on 2026-12-23 in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25.
 
 ## 1.0.0
 
-**Proposed on 2026-12-24.** Agents that start agents, the clearer errors, the docs page for open models and the line on Goose are built. The rest isn't. It holds what 1.0.0 promises and two designs: [agents that start agents](#agents-that-start-agents) ([#65](https://github.com/stevethetechguy/asink-cli/issues/65)) and [open-source tools](#open-source-tools).
+**Proposed on 2026-12-24.** Agents that start agents, the clearer errors, the docs page for open models and the line on Goose are built. The open-source tools aren't. It holds what 1.0.0 promises and two designs: [agents that start agents](#agents-that-start-agents) ([#65](https://github.com/stevethetechguy/asink-cli/issues/65)) and [open-source tools](#open-source-tools).
 
-**The owner's rule of 2026-12-25:** choose what's intuitive, the path of least resistance, and the less confusing. The coordinator applied it:
+**The owner's rule of 2026-12-25:** choose what's intuitive, the path of least resistance, and the less confusing. The coordinator applied it. On 2026-12-26, the owner approved [What 1.0.0 promises](#what-100-promises) as written, and accepted the risk in AG3.
 
 | Decided by the coordinator under that rule | Still proposed |
 |---|---|
-| AG1 to AG5, as recommended | [What 1.0.0 promises](#what-100-promises) |
-| Q3: [`tools` keeps its name](#two-clearer-errors) | OS3, OS4 and OS6, until that work starts, except the Goose line in OS6, which goes in 1.0.0 |
+| AG1 to AG5, as recommended | OS3, OS4 and OS6, until that work starts, except the Goose line in OS6, which goes in 1.0.0 |
+| Q3: [`tools` keeps its name](#two-clearer-errors) | |
 | OS1, OS2 and OS7: Qwen Code, then OpenCode, one in each release after 1.0.0, and a docs page for open models in 1.0.0 | |
 | OS5: a first `asink init` with no terminal always takes today's five tools | |
 | Agent packages come in 1.1 | |
@@ -1776,7 +1776,7 @@ Marks: **D** from the tool's own docs, **S** read in its source, **T** tested, *
 
 ### What 1.0.0 promises
 
-**Proposed for the owner on 2026-12-25.** The text, for the README or a page in `docs/`:
+**Approved by the owner on 2026-12-26,** as written. The text, for the README or a page in `docs/`:
 
 > **What won't break before 2.0.0**
 > - **Your files.** An `agents.toml` or `config.toml` that works in 1.0.0 works in every 1.x, and means the same.
@@ -1903,7 +1903,7 @@ No copy changes, because no file has the word. An older asink stops with an erro
 
 #### Decisions AG1 to AG5
 
-Decided by the coordinator under the owner's rule of 2026-12-25, each as recommended.
+Decided by the coordinator under the owner's rule of 2026-12-25, each as recommended. The owner accepted the risk in AG3 on 2026-12-26.
 
 | # | Decision | Options | Chosen |
 |---|---|---|---|
@@ -2312,8 +2312,8 @@ The gap: an error in a hook reaches only those the tool shows hook output to. A 
 | ST2 to ST4 | The [checks in the real tools](#before-skills-are-built) for skills and `AGENTS.md` | Before skills are released. ST1 was answered on 2026-12-23, and ST3 for two tools. | Where skills reach, and [docs/skills.md](docs/skills.md) |
 | IM1 to IM9 | Whether and how asink [imports the agents you already have](#decisions-im1-to-im9) | Answered on 2026-12-23, and IM9 on 2026-12-24, by the owner | Nothing more |
 | IT4 | The [check in the real tools](#checks-in-the-real-tools-for-import) for import | Answered on 2026-12-24 for Claude Code, Codex and Grok Build. Gemini CLI and Antigravity were checked against their docs only. | Nothing more |
-| AG1 to AG5 | Whether and how a limited agent can [start other agents](#decisions-ag1-to-ag5) | Answered: decided by the coordinator under the owner's rule of 2026-12-25, as recommended, and built. | Nothing more |
-| 1.0.0's promise | Is [this](#what-100-promises) what 1.0.0 promises? | The owner, before 1.0.0. Proposed on 2026-12-25. | What a 1.x release may change |
+| AG1 to AG5 | Whether and how a limited agent can [start other agents](#decisions-ag1-to-ag5) | Answered: decided by the coordinator under the owner's rule of 2026-12-25, as recommended, and built. The owner accepted the risk in AG3 on 2026-12-26. | Nothing more |
+| 1.0.0's promise | Is [this](#what-100-promises) what 1.0.0 promises? | Answered on 2026-12-26: yes. The owner approved it as written. | What a 1.x release may change |
 | OS1 to OS7 | Which [open-source tools](#decisions-os1-to-os7) asink adds, and when | OS1, OS2, OS5 and OS7: decided by the coordinator under the owner's rule of 2026-12-25. OS3, OS4 and OS6, except the Goose line: the owner, when that work starts. | The tools tables, and what a first `asink init` chooses |
 | R6 | A `skills` list per agent | Parked | One more list field, like `mcp`. Nothing in the schema blocks it. |
 | | A `THREAT-MODEL.md` | Answered on 2026-12-23: [THREAT-MODEL.md](THREAT-MODEL.md) | Nothing more |

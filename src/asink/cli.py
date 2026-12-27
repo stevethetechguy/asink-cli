@@ -61,8 +61,9 @@ STAND_INS = {
     for extension in (".com", ".exe", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msc", ".cpl", ".py", ".pyw", ".ps1")
 }
 MOST_TOLD = 3  # problems that a sync hook tells the AI about
-# The exit code for a bug in asink, where 1 is for a problem in your files, 2 for a command it doesn't know, and 130 for Ctrl+C. It's
-# EX_SOFTWARE in sysexits.h. No tool gets it: asink sync --hook exits with 0 on any error, and asink hook with 0 or 2, which blocks.
+# The exit code for a bug in asink, EX_SOFTWARE in sysexits.h. The others, which every 1.x keeps too: 0, all is well. 1, something needs you, and
+# asink says what. 2, asink doesn't know the command or option, or you gave none. 130, Ctrl+C. No tool gets this one: asink sync --hook <event>
+# exits with 0 whatever is wrong in your files, and asink hook with 0 or 2, in the form its tool reads.
 BUG = 70
 # Every file and folder asink may open in a project, but for the files in the copies' folders. _check_ways looks where each leads first.
 PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, ".gitignore", ".agents", *MARKDOWN_FOLDERS.values(), CODEX_FOLDER, SKILLS, SKILL_COPIES, *HOOK_FILES)
