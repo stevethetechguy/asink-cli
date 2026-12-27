@@ -1759,8 +1759,8 @@ It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10), in two
 
 | Step | State |
 |---|---|
-| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built on the branch `packages`, at `62259fc`, for 1.1.0. Not merged. The owner accepted the first of its [four risks](#threats-to-packages). The other three are still proposed. |
-| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built: it starts once step 1 is merged. Of its [seven risks](#threats-to-links), the owner accepted 1, 2, 3 and 5. Designed in [Step 2: links](#step-2-links). |
+| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built in [#75](https://github.com/stevethetechguy/asink-cli/pull/75), for 1.1.0. The owner accepted the first of its [four risks](#threats-to-packages). The other three are still proposed. |
+| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built. Step 1, which it builds on, is merged. Of its [seven risks](#threats-to-links), the owner accepted 1, 2, 3 and 5. Designed in [Step 2: links](#step-2-links). |
 | Later: another source, such as a website | Not designed. The owner wants its own architecture first: [Room for a third source](#room-for-a-third-source). |
 
 **Six changes to step 1, decided by the coordinator on 2026-12-26 under the owner's rule of 2026-12-25.** Step 2's design turned them up while step 1 was being built, and they're in the text below. The `security-engineer` approved the first two the same day:
@@ -2279,7 +2279,7 @@ The same problem is said only once, not once for each package.
 
 ### Threats to packages
 
-Two boundaries are new. **On the branch `packages`, these rows are in [THREAT-MODEL.md](THREAT-MODEL.md),** which counts from the merge on. The owner accepted the first of the four risks on 2026-12-26. The other three are still proposed.
+Two boundaries are new. **These rows are in [THREAT-MODEL.md](THREAT-MODEL.md) too,** and that's the one that counts. The owner accepted the first of the four risks on 2026-12-26. The other three are still proposed.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2779,7 +2779,7 @@ A later source, such as a website where people share agents, isn't designed here
 
 #### Building step 2
 
-It starts once step 1 is merged. It's one pull request with a commit for each part, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
+Step 1 is merged, so it can start. It's one pull request with a commit for each part, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
 
 | # | Part | Needs from step 1 | Tests that come with it |
 |---|---|---|---|
