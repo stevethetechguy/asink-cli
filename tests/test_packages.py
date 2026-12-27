@@ -230,6 +230,13 @@ def test_a_source_a_newer_asink_may_know_says_to_upgrade(dev, rel, key):
         assert rel == LOCK or f"[packages.my-agents]: unknown field '{key}'. The fields are path and agents. {NEWER}" in said
 
 
+def test_a_link_from_a_newer_asink_is_never_told_to_add_a_path(dev):
+    # What takes the place of path is for the newer one to say.
+    root = copied(dev / "shop", section='[packages.my-agents]\nrev = "v1.0.0"\ngit = "https://example.com/x"\n')
+    said = f".asink/agents.toml: [packages.my-agents]: unknown field '{{}}'. The fields are path and agents. {NEWER}"
+    assert sorted(error_of(sync, root).splitlines()) == [said.format("git"), said.format("rev")]
+
+
 def test_a_long_path_is_cut_in_what_a_hook_says(dev, capsys):
     root = copied(dev / "shop")
     swap(root / ".asink/agents.toml", "../my-agents", f"../{'long name ' * 200}")
