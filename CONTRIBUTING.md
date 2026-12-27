@@ -25,7 +25,7 @@ It uses only the Python standard library and questionary, for the checkboxes in 
 
 How asink is put together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md), with diagrams in `diagrams/`. Update it when you change the structure.
 
-`plugin/` is a Claude Code plugin that holds only a skill, `plugin/skills/asink/SKILL.md`. It tells an AI tool when to use asink, and how. `npx skills add stevethetechguy/asink-cli` installs the same file from `main`, so a change to it reaches people as soon as it's merged. Make one only in a release pull request, and read the whole file before you merge. In Anthropic's plugin directory, keep automatic publishing off, and publish each version by hand. Keep it the only `SKILL.md` in the repository, since that command offers every one it finds. The package on PyPI doesn't include `plugin/`. Its tests are in `tests/test_plugin.py`, and `claude plugin validate plugin --strict` checks the plugin itself.
+`plugin/` is a Claude Code plugin that holds only a skill, `plugin/skills/asink/SKILL.md`. It tells an AI tool when to use asink, and how. `npx skills add stevethetechguy/asink-cli` installs the same file from `main`, so a change to it reaches people as soon as it's merged. Make one only in a release pull request, and read the whole file before you merge. In Anthropic's plugin directory, keep automatic publishing off, and publish each version by hand. Keep it the only `SKILL.md` in the repository, since `npx skills add` offers every one it finds. The package on PyPI doesn't include `plugin/`. Its tests are in `tests/test_plugin.py`, and `claude plugin validate plugin --strict` checks the plugin itself.
 
 Work on a branch, and open a pull request against `main`. The tests run on every pull request, on macOS with only the oldest Python, and on all three Pythons once it's merged. Once a week, Dependabot opens a pull request that updates the GitHub Actions the workflows use.
 
@@ -33,7 +33,7 @@ A pull request also fails if a package in `uv.lock` has a known vulnerability. O
 
 ## Releasing
 
-1. In the pull request, set the new `version` in `pyproject.toml` and `plugin/.claude-plugin/plugin.json`, and update the version in the pre-commit example in [docs/commands.md](docs/commands.md). In the README, have the `npx skills add` command name this release's tag, as in `npx skills add stevethetechguy/asink-cli@v1.2.3`. It names none for 1.0.0, whose tag doesn't have the skill. The tests fail if these disagree.
+1. In the pull request, set the new `version` in `pyproject.toml` and `plugin/.claude-plugin/plugin.json`, and update the version in the pre-commit example in [docs/commands.md](docs/commands.md). In the README, have the `npx skills add` command name this release's tag, as in `npx skills add stevethetechguy/asink-cli#v1.2.3`. It names none for 1.0.0, whose tag doesn't have the skill. The tests fail if these disagree.
 2. Merge the pull request.
 3. Tag `main` and push the tag:
 
@@ -42,6 +42,7 @@ A pull request also fails if a package in `uv.lock` has a known vulnerability. O
    git tag v1.2.3
    git push origin v1.2.3
    ```
+4. Once the plugin is in Anthropic's directory, publish the new version in its [developer portal](https://claude.ai/directory/manage).
 
 The release workflow checks that the tag matches the version and is on `main`, runs the tests, builds the package, publishes it to PyPI, and publishes the GitHub Release, with notes listing the pull requests merged since the last one.
 

@@ -161,10 +161,11 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| Someone who can merge to `main` changes what AI tools are told to do | `main` needs a pull request and passing tests, but no approval. [CONTRIBUTING.md](CONTRIBUTING.md) says to read the whole skill before a merge, and to keep automatic publishing off in Anthropic's plugin directory. | Partly |
+| Someone who can merge to `main` changes what AI tools are told to do | `main` needs a pull request and passing tests, but no approval. [CONTRIBUTING.md](CONTRIBUTING.md) says to read the whole skill before a merge, and to keep automatic publishing off in Anthropic's plugin directory. The docs the skill links to always come from `main`, whatever version people name. | Partly |
 | The plugin gains a hook, an MCP server or code | A test allows only its own files, and fields in its manifest that run nothing. Whoever adds one can change the test too. | Partly |
 | An AI installs asink, or changes settings, without a yes from you | The skill says to ask first, and what counts as a yes. It's text, so an AI can ignore it. | Partly |
-| An AI moves a cloned project's MCP server, hook or permission to your home folder, as asink's own error suggests | The skill forbids it. Where an AI tool's variables are set, asink refuses to approve a hook or add an `allow`, but it does add an MCP server. | Partly |
+| An AI adds a cloned project's MCP server to your home folder, as asink's own error suggests, and it then works in every project | asink lets an AI add one. The skill says to show you where it came from and what it runs or connects to, and to wait for your yes, but an AI can ignore that. The tool's own permissions can stop the command. asink prints each server it adds, and a hook or `asink watch` never adds one. | Partly |
+| An AI moves a cloned project's hook or permission to your home folder, as asink's own error suggests | The skill forbids it. Where an AI tool's variables are set, asink refuses to approve a hook or add an `allow`. An AI can get past both. | Partly |
 | On Windows, a project's `asink.cmd` or `uv.exe` runs in place of the real one | The skill says to look for one before any command | Partly |
 
 ## Accepted risks
@@ -201,6 +202,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 | A secret asink doesn't recognise in `url` or `args` is written, printed and passed to `claude` | No list of patterns is complete. [docs/mcp-servers.md](docs/mcp-servers.md) says what it misses. | Maintainer, 2026-12-23 | A new kind of key is common |
 | `npx skills add` without a version takes the skill from `main`, so a change reaches people with no release in between | The skill isn't in the tag for 1.0.0. From the next release, the README's command names a tag, but anyone can leave it out. | Not yet. Proposed on 2026-12-26, and waiting for the maintainer. | The `skills` tool can take the newest release by itself |
 | An AI can ignore the skill's rules | A skill is only text. The tool's own permissions can stop a command. | Not yet. Proposed on 2026-12-26, and waiting for the maintainer. | A tool can hold an AI to a skill's rules |
+| An AI can add an MCP server to your home folder with `asink sync --global`, even one that a cloned project suggests | The maintainer wants an AI to be able to add one, so asink doesn't refuse, as it does for an `allow`. The skill says to show you the server and wait for your yes, and the tool's own permissions can stop the command. | Maintainer, 2026-12-26 | People report a server they didn't agree to |
 
 ## Controls and enforcement
 

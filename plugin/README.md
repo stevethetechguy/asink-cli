@@ -14,9 +14,9 @@ It's one file of instructions, [SKILL.md](https://github.com/stevethetechguy/asi
 
 By its instructions, your AI tool asks you before it:
 
-- installs asink from PyPI, with uv or pipx
+- installs or upgrades asink from PyPI, with uv or pipx
 - runs `asink init`, which adds a hook that runs `asink sync` to each tool's settings in the project
-- changes anything for every project, with `--global`
+- changes anything for every project, such as adding an MCP server
 
 Some things it leaves to you: importing agents you already have, approving hooks, and trusting a project or its hooks in a tool.
 
