@@ -187,7 +187,7 @@ To change its text, or allow it more, [make it your own agent](#make-an-agent-yo
 
 This works for any change to a package's agent, such as `tester`. From then on, it no longer gets the package's changes.
 
-1. Copy its whole section, from `[agents.tester]` to the end of its instructions, from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If that has an `[agents.tester]` already, put it in place of that one, but keep the `tools` line if it has one.
+1. Copy its whole section, from `[agents.tester]` to the end of its instructions, from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If that has an `[agents.tester]` already, put the copy in its place, but keep the lines you had there, apart from `from`: they may be limits you set. If the copy has the same line, delete the copy's. `readonly` and `can` count as the same line.
 2. In `[packages.my-agents]`, list the other agents you want, such as `agents = ["reviewer", "planner"]`. If there are none, delete that section.
 3. Make your change in `[agents.tester]`. If you made it in a copy before, such as `.claude/agents/tester.md`, delete that copy.
 4. Run `asink sync`. If it says that some of your tools can't keep the agent's limits, add the `tools` line from that error to `[agents.tester]`, and run it again.
@@ -199,7 +199,7 @@ Don't edit the files in `.asink/agent-packages/`. If they aren't as asink wrote 
 The exception is a merge conflict in `.asink/agent-packages/lock.toml`:
 
 - **Each branch added a package:** keep both. Delete only the lines that git added, which start with `<<<<<<<`, `=======` and `>>>>>>>`. Do the same in `.asink/agents.toml`.
-- **Both branches updated the same package:** choose one side. Take that side of the lock and of the package's own `agents.toml` in that folder. If `asink sync` then names an agent that side doesn't have, delete its section.
+- **Both branches updated the same package:** choose one side. Take that side of the lock and of the package's own `agents.toml` in that folder. If git left a conflict in `.asink/agents.toml`, take that side there too. If `asink sync` then names an agent that side doesn't have, delete its section.
 
 Then run `asink sync`, which also puts right the tools' copies. You don't need the package's folder for this.
 

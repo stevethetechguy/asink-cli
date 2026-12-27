@@ -418,9 +418,10 @@ def _check_packages(packages: object, filename: str, local: bool) -> Iterator[st
         if problem := package_name_problem(name):
             yield f"{where}: {problem}"
         fields = fields if isinstance(fields, dict) else {}
-        for key in fields.keys() - {"path", "agents"}:
+        unknown = fields.keys() - {"path", "agents"}
+        for key in unknown:
             yield f"{where}: unknown field {_safe(key, "'")}. The fields are path and agents. {NEWER}"
-        path, agents = fields.get("path"), fields.get("agents", ["all"])
+        path, agents = fields.get("path", "." if unknown else None), fields.get("agents", ["all"])  # a newer asink may know what's there in place of path
         if not isinstance(path, str) or not path.strip() or not path.isprintable():  # no line break, or character you can't see, is printable
             yield f'{where}: needs path, the folder the package is in, such as path = "../my-agents"'
         elif is_address(path):
@@ -682,7 +683,7 @@ def changed_agents(package: Package, theirs: list[Agent], missing: str) -> list[
         servers = tuple(server for server in fields.get("mcp", ()) if agent.limited and server not in (agent.mcp or ()))
         mine = replace(agent, **_given(fields), package=package.name, placed="tools" in fields, servers=servers)
         if more := gains(mine, agent):
-            problems.append(f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent.")
+            problems.append(f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent: {OWN_AGENT}")
         elif "mcp" in fields and not mine.limited:
             problems.append(f"{where}: {NEEDS_CAN}")
         agents.append(mine)

@@ -230,6 +230,13 @@ def test_a_source_a_newer_asink_may_know_says_to_upgrade(dev, rel, key):
         assert rel == LOCK or f"[packages.my-agents]: unknown field '{key}'. The fields are path and agents. {NEWER}" in said
 
 
+def test_a_link_from_a_newer_asink_is_never_told_to_add_a_path(dev):
+    # What takes the place of path is for the newer one to say.
+    root = copied(dev / "shop", section='[packages.my-agents]\nrev = "v1.0.0"\ngit = "https://example.com/x"\n')
+    said = f".asink/agents.toml: [packages.my-agents]: unknown field '{{}}'. The fields are path and agents. {NEWER}"
+    assert sorted(error_of(sync, root).splitlines()) == [said.format("git"), said.format("rev")]
+
+
 def test_a_long_path_is_cut_in_what_a_hook_says(dev, capsys):
     root = copied(dev / "shop")
     swap(root / ".asink/agents.toml", "../my-agents", f"../{'long name ' * 200}")
@@ -544,7 +551,7 @@ def test_a_change_can_be_stricter(dev, theirs, mine):
 ])
 def test_a_change_cant_be_looser(dev, theirs, mine, gain):
     assert error_of(sync, changed(dev / "shop", mine, agent_with(theirs))) == (
-        f".asink/agents.toml: [agents.x]: would let x {gain}, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent.")
+        f".asink/agents.toml: [agents.x]: would let x {gain}, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent: {source.OWN_AGENT}")
 
 
 @pytest.mark.parametrize("fields, said", [
@@ -771,9 +778,27 @@ def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
 
 
 def test_the_page_has_the_heading_that_asinks_link_leads_to():
-    address, anchor = source.OWN_AGENT.split("#")
-    assert address.endswith("/blob/main/docs/packages.md")
-    assert anchor in [line.strip("# \n").lower().replace(" ", "-") for line in (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8").splitlines() if line.startswith("#")]
+    # 1.1.0 prints this one, so the heading has to stay for as long as anyone uses that.
+    assert source.OWN_AGENT == "https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own"
+    assert source.OWN_AGENT.partition("#")[2] in [line.strip("# \n").lower().replace(" ", "-") for line in (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8").splitlines() if line.startswith("#")]
+
+
+def made_your_own(root, name):
+    """.asink/agents.toml after steps 1 and 2 of the page's "Make an agent your own"."""
+    page, text = (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8"), (root / ".asink/agents.toml").read_text()
+    assert "keep the lines you had there, apart from `from`" in page and "`readonly` and `can` count as the same line." in page
+    sections = lambda text: {part.partition("\n")[0]: part.partition("\n")[2].strip("\n").split("\n") for part in re.split(r"(?m)^(?=\[)", text) if part.strip()}
+    key = lambda line: "a limit" if line.startswith(("readonly = ", "can = ")) else line.partition(" = ")[0]
+    # 1. The agent's section, with the lines that were there.
+    mine, theirs, header = sections(text), sections((root / TEXT).read_text()), f"[agents.{name}]"
+    kept = [line for line in mine.get(header, []) if key(line) != "from"]
+    mine[header] = [*kept, *(line for line in theirs[header] if key(line) not in map(key, kept))]
+    # 2. The others, or no package.
+    if others := [other[8:-1] for other in theirs if other != header]:
+        mine["[packages.my-agents]"].append(f"agents = {json.dumps(others)}")
+    else:
+        del mine["[packages.my-agents]"]
+    return "\n".join("\n".join([top, *lines, ""]) for top, lines in mine.items())
 
 
 @pytest.mark.parametrize("name, alone", [("tester", False), ("reviewer", False), ("tester", True), ("reviewer", True)])
@@ -784,26 +809,33 @@ def test_the_pages_steps_to_make_an_agent_your_own_work_for_any_edit(dev, asked,
     asked["choose"] = [name] if alone else None
     run("add", "../my-agents")
     add_to(copy, "More.\n")
-    assert f"make {name} your own agent: {source.OWN_AGENT}" in run("sync")[2]
-    # 1. The section goes in place of the one with from, which keeps its tools.
-    theirs = re.search(rf"(?s)\[agents\.{name}\]\n(.*?\n''')\n", (root / TEXT).read_text())[1]
-    text, kept = own.read_text(), 'tools = ["claude-code", "gemini-cli"]\n' if name == "tester" else ""
-    if kept:
-        text = text.replace(f'\n[agents.tester]\n{kept}from = "my-agents"\n', "")
-    # 2. The other agents, or no package.
-    others = [other for other in ("reviewer", "tester") if other != name]
-    text = re.sub(r"(?s)\[packages\.my-agents\].*?(\n\n|\Z)", "", text) if alone else text.replace(SECTION, f"{SECTION}agents = {json.dumps(others)}\n")
+    assert f"make {name} your own agent:\n {source.OWN_AGENT}\n" in run("sync")[2]
     # 3. The change, and the edited copy goes.
-    write(own, f"{text}\n[agents.{name}]\n{kept}{theirs.replace('the change', 'each change')}\n")
+    write(own, made_your_own(root, name).replace("the change", "each change"))
     copy.unlink()
     # 4. asink sync, with the tools line from its error if it asks for one.
     code, _, err = run("sync")
-    if not kept:
+    if name == "reviewer":
         assert code == 1
         write(own, own.read_text().replace(f"[agents.{name}]\n", f"[agents.{name}]\n{re.search(r'with (tools = .*?])', err)[1]}\n"))
         code = run("sync")[0]
     assert code == 0 and run("check")[0] == 0 and "asink/agents.toml. Edit that file instead" in copy.read_text()
     assert (root / ".asink/agent-packages").exists() != alone
+
+
+@pytest.mark.parametrize("theirs, mine", [
+    ("", "readonly = true"), ("can = ['read', 'edit', 'shell']", "can = ['read']"), ("can = ['read']\nmcp = ['a', 'b']", "mcp = ['a']"), ("can = ['web']", "readonly = true"),
+    ("readonly = true\nmodel = { claude-code = 'opus' }", "model = { claude-code = 'haiku' }"),
+])
+def test_the_pages_steps_keep_every_limit_you_set(dev, run, theirs, mine):
+    # The copies are the same before and after, but for the line that says where they're from.
+    root = changed(make(dev / "shop", *cli.TOOLS), f"tools = ['claude-code', 'gemini-cli']\n{mine}", agent_with(theirs))
+    copies = lambda: {rel: [line for line in (root / rel).read_text().splitlines() if "Generated by asink" not in line] for rel in (".claude/agents/x.md", ".gemini/agents/x.md")}
+    assert run("sync")[0] == 0
+    before = copies()
+    write(root / ".asink/agents.toml", made_your_own(root, "x"))
+    assert run("sync")[0] == 0 and run("check")[0] == 0 and copies() == before
+    assert "from the package" not in (root / ".claude/agents/x.md").read_text() and not (root / ".asink/agent-packages").exists()
 
 
 def test_a_package_for_every_project(dev, asked, run, monkeypatch, home):
@@ -1106,6 +1138,7 @@ def test_asinks_own_link_is_in_one_piece_and_no_other_text_is(dev, asked, run, m
     run("add", "../my-agents")
     add_to(dev / "shop/.claude/agents/tester.md", "More.\n")
     assert f"\n {link}\n{NOTHING}" in run("update")[2]
+    assert run("sync")[2].endswith(f", make tester your own agent:\n {link}\n") and run("check")[1].endswith(f", make tester your own agent:\n {link}\n")
     (dev / "shop/.claude/agents/tester.md").unlink()
     # In what a package says of itself, or a path, it's as any other text.
     package(dev / "theirs", agent_with("", "theirs"), about=f'[package]\ndescription = "See {link}"\n')
@@ -1299,6 +1332,18 @@ def test_an_older_folder_is_said_first_if_it_leads_to_a_problem(dev, asked, run,
     assert snapshot(dev) == before and asked["question"] is None
 
 
+def test_an_older_folder_isnt_said_without_a_problem_to_go_with_it(two, asked, run):
+    # Both folders are older, and have the same problem, which is said once, with the first.
+    for version in ("1.1.0", "1.0.0"):
+        for name, agent in (("my-agents", REVIEWER), ("more", PLANNER)):
+            package(two / name, agent, about=ABOUT.replace("my-agents", name).replace("1.0.0", version))
+        if version == "1.1.0":
+            assert run("update")[0] == 0
+    write(two / "shop/asink.cmd", "")
+    err = run("update")[2]
+    assert err.count("asink.cmd is in the project.") == 1 and err.count("which is older than") == 1
+
+
 def test_the_summary_keeps_what_matters_most(dev, asked, run):
     few = [agent_with("readonly = true", f"a{number}") for number in range(30)]
     package(dev / "my-agents", *few)
@@ -1392,18 +1437,36 @@ def test_the_command_to_repeat_is_one_you_can_paste(dev, asked, run, monkeypatch
     monkeypatch.setenv("CLAUDECODE", "1")
     package(dev / folder[3:])
     err = run("add", folder)[2]
-    assert err.endswith(f" Run {again or 'it again'} yourself, in a terminal of your own.\n") and (again or folder[3:] not in err)
-    assert f"Run {again.replace('asink add', 'asink add --name mine') if again else 'it again'} yourself" in run("add", folder, "--name", "mine")[2]
+    assert err.endswith(f" Run this yourself, in a terminal of your own:\n {again}\n" if again else " Run it again yourself, in a terminal of your own.\n") and (again or folder[3:] not in err)
+    err = run("add", folder, "--name", "mine")[2]
+    assert err.endswith(f":\n {again.replace('asink add', 'asink add --name mine')}\n" if again else " Run it again yourself, in a terminal of your own.\n")
     monkeypatch.delenv("CLAUDECODE")
     monkeypatch.setattr(packages, "by_hand", lambda: False)
-    assert run("add", folder)[2].endswith(f"in a terminal. {f'Run {again} in one.' if again else 'Run it again in a terminal.'}\n")
+    assert run("add", folder)[2].endswith(f"in a terminal. {f'Run this in one:{chr(10)} {again}' if again else 'Run it again in a terminal.'}\n")
+
+
+@pytest.mark.parametrize("command", ["add", "update"])
+def test_the_command_to_repeat_is_in_one_piece_however_long_it_is(dev, asked, run, monkeypatch, command):
+    # So that it pastes as one command.
+    name = f"{'long-' * 11}name"
+    package(dev / name, about=ABOUT.replace("my-agents", name))
+    if command == "update":
+        run("add", f"../{name}")
+        swap(dev / name / "agents.toml", "worst", "best")
+    given = f"../{name}" if command == "add" else name
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("COLUMNS", "40")
+    err = run(command, given)[2].splitlines()
+    assert err[-1] == f" asink {command} {given}" and len(err[-1]) > 70 and all(len(row) < 40 for row in err[:-1])
+    assert [row for row in err if row[:1] != " "] == err[:1]
 
 
 def test_the_update_to_repeat_is_of_the_same_package(dev, asked, run, monkeypatch):
     run("add", "../my-agents")
     swap(dev / "my-agents/agents.toml", "worst", "best")
     monkeypatch.setenv("CLAUDECODE", "1")
-    assert "Run asink update my-agents yourself" in run("update", "my-agents")[2] and "Run asink update yourself" in run("update")[2]
+    assert run("update", "my-agents")[2].endswith(" Run this yourself, in a terminal of your own:\n asink update my-agents\n")
+    assert run("update")[2].endswith(" Run this yourself, in a terminal of your own:\n asink update\n")
 
 
 def test_what_you_saw_is_what_is_written(dev, asked, run):
@@ -1437,7 +1500,7 @@ def test_a_file_that_changed_while_you_read_stops_it(dev, asked, run, rel, comma
 @pytest.mark.parametrize("edit, said", [
     (lambda root: swap(root / TEXT, "worst", "hunter2"), f"{TEXT} isn't as asink copied it, so all of it is shown as new."),
     (lambda root: (root / TEXT).unlink(), f"{TEXT} isn't there yet, so all of it is new."),
-    (lambda root: (root / LOCK).unlink(), f"{TEXT} isn't as asink copied it, so all of it is shown as new."),
+    (lambda root: (root / LOCK).unlink(), f"{LOCK} is missing, so all of it is shown as new."),
 ])
 def test_an_update_over_text_nobody_approved_shows_all_of_it(dev, asked, run, edit, said):
     # Not only the lines that differ from it: S7.
@@ -1606,6 +1669,13 @@ def two(dev, asked, run):
     return dev
 
 
+def test_an_update_says_which_package_the_lock_doesnt_have(two, asked, run):
+    lock = two / "shop" / LOCK
+    write(lock, lock.read_text().partition("\n[packages.my-agents]")[0])
+    code, out, _ = run("update")
+    assert code == 0 and f"{LOCK} has no my-agents, so all of it is shown as new." in out and check(two / "shop") == []
+
+
 def test_a_problem_in_a_package_that_stays_as_it_is_is_said_before_the_question(two, asked, run):
     add_to(two / "shop" / TEXT, "# x\n")
     before = snapshot(two)
@@ -1649,7 +1719,8 @@ def test_a_name_that_an_update_brings_from_another_package_is_said_once_of_both(
 @pytest.mark.parametrize("edit, so", [
     (lambda root: swap(root / ".asink/agents.toml", "../my-agents", "../gone"), "../gone isn't on this computer, so nothing was copied from it. Put the folder there, or put path back to ../my-agents."),
     (lambda root: write(root / LOCK, re.sub(r"(?s)\n\[packages.my-agents\].*", "", (root / LOCK).read_text())) or (root / TEXT).unlink(), (
-        "../my-agents isn't on this computer, so nothing was copied from it. Put the folder there, or delete [packages.my-agents] and each section with from for it.")),
+        "../my-agents isn't on this computer, so nothing was copied from it. If it was copied before, put .asink/agent-packages/ back with git. "
+        "If not, put the folder there, or delete [packages.my-agents] and each section with from for it.")),
     (lambda root: add_to(root / TEXT, "# x\n"), f"../my-agents isn't on this computer, so asink can't copy it again. Put {TEXT} back with git, or put the folder there."),
     (lambda root: (root / TEXT).unlink(), f"../my-agents isn't on this computer, so asink can't copy it again. Put {TEXT} back with git, or put the folder there."),
     (lambda root: (root / LOCK).unlink(), f"../my-agents isn't on this computer, so asink can't copy it again. Put {LOCK} back with git, or put the folder there."),
@@ -1695,6 +1766,18 @@ def test_add_and_update_say_which_tools_an_agent_isnt_in(dev, asked, run):
     assert said.replace("reviewer isn't", "reviewer and planner aren't") in rows(run("update")[1])
     package(dev / "my-agents", REVIEWER.replace("worst", "best").replace("readonly = true", "readonly = true\nmcp = ['github']"), PLANNER)
     assert rows(run("update")[1]) == ["GONE         tester"]
+
+
+@pytest.mark.parametrize("before, after", [
+    ("", "readonly = true"), ("can = ['read', 'edit']", "can = ['read']"),
+    ("readonly = true\ntools = ['claude-code']", "readonly = true\ntools = ['claude-code', 'codex']"),
+])
+def test_an_update_says_which_tools_an_agent_isnt_in_after_any_change_that_decides_it(dev, asked, run, before, after):
+    make(dev / "shop", "claude-code", "codex")
+    package(dev / "my-agents", agent_with(before))
+    run("add", "../my-agents")
+    package(dev / "my-agents", agent_with(after))
+    assert "x isn't in Codex, which can't keep an agent" in run("update")[1]
 
 
 def test_update_with_nothing_to_update(dev, asked, run):
@@ -1821,6 +1904,13 @@ def test_check_notes_an_agent_that_may_have_no_limits_in_grok_build(dev, asked, 
     run("update")
     several = note.replace("tester", "planner and tester").replace("copy", "copies").format("nobody on this project uses", "")
     assert [line for line in run("check")[1].splitlines() if "Grok" in line] == [several]
+    # And each of them is named.
+    package(dev / "my-agents", *(agent_with("can = ['read']", f"a{number}") for number in range(10, 22)))
+    write(dev / "shop/.asink/agents.toml", "")
+    shutil.rmtree(dev / "shop/.asink/agent-packages")
+    shutil.rmtree(dev / "shop/.claude")
+    run("add", "../my-agents")
+    assert f"note   {', '.join(f'a{number}' for number in range(10, 21))} and a21 may have" in run("check")[1]
     package(dev / "my-agents")
     make(home, *GROK_TOOLS)
     out = run("add", "../my-agents", "--global")[1]
