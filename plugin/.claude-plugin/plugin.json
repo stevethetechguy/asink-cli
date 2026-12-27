@@ -1,0 +1,14 @@
+{
+  "name": "asink",
+  "version": "1.0.0",
+  "description": "A skill that sets up asink, which keeps a project's agents in one file and writes the copies for Claude Code, Codex, Gemini CLI, Grok Build and Antigravity.",
+  "author": {
+    "name": "stevethetechguy",
+    "url": "https://github.com/stevethetechguy"
+  },
+  "homepage": "https://github.com/stevethetechguy/asink-cli",
+  "repository": "https://github.com/stevethetechguy/asink-cli",
+  "supportUrl": "https://github.com/stevethetechguy/asink-cli/issues",
+  "license": "MIT",
+  "keywords": ["agents", "subagents", "skills", "mcp", "claude-code", "codex", "gemini-cli", "grok-build", "antigravity"]
+}
