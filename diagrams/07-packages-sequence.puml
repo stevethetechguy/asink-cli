@@ -14,7 +14,7 @@ collections "Tools' folders" as copies
 you -> main : asink add ../my-agents
 main -> pk : root, folder
 pk -> pk : does it start as a folder must? Is it a network path,\nyour home folder or this project? Then nothing is opened.
-pk -> folder : agents.toml, then config.toml, read once:\nup to 1 MiB each, no link out of the folder
+pk -> folder : agents.toml and config.toml, read once:\nup to 1 MiB each, no link out of the folder
 alt a path asink refuses, no agents.toml, two of them, a link out,\nhidden characters, or [mcp], [hooks] or [permissions] sections
   pk --> you : what's wrong. Nothing changed. Exit 1.
 else a package asink can take
@@ -43,17 +43,26 @@ end
 
 == asink update ==
 you -> main : asink update
-main -> pk : each [packages.<name>]
-pk -> asink : the lock: is the source still the same,\nand does the text here match?
-pk -> you : NEW SOURCE, if it isn't the same
-pk -> folder : read, as above
-alt the folder isn't on this computer
-  pk --> you : says so. That package stays as it is.\nThe others go on. Exit 1 at the end.
-else it's there
+main -> pk : root, and one name or none
+pk -> plan : is all well with your own agents, agents.toml and the lock?\nIf not, nothing is opened. Exit 1.
+loop each package it was asked for
+  pk -> asink : the lock: is the source still the same,\nand does the text here match?
+  pk -> you : NEW SOURCE, if it isn't the same
+  pk -> folder : read and check, as above
+  alt the folder isn't on this computer, or something is wrong
+    pk --> you : says so. That package stays as it is.
+  end
+end
+pk -> plan : the project as it would be, but for those that stay as they are.\nOne that brings a name already taken stays as it is too.
+alt none is left to update
+  pk --> you : exit 0 if there's nothing new, and 1 if one stays as it is
+else
   pk -> you : every changed line, or all of it as new if the text here\ndoesn't match the lock, then a summary, then the question
   you --> pk : yes, or no: nothing changes
   pk -> asink : is everything still as it was read?\nIf not, nothing changes. Exit 1.
   pk -> writer : as in add, 2 and 3
+  note over pk, copies : Of a package that stays as it is, nothing is written or removed.\nIf sync would stop at it, that goes for its copies too, known by their header.
+  pk --> you : which weren't updated, and if sync stops until that's fixed.\nExit 1 if one of those was asked for.
 end
 
 == asink sync, by hand or from a hook ==
