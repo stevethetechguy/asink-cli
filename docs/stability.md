@@ -4,7 +4,7 @@
 
 ## What won't break before 2.0.0
 
-- **Your files.** An `agents.toml` or `config.toml` that works in 1.0.0 works in every 1.x, and means the same.
+- **Your files.** An `agents.toml` or `config.toml` that works in any 1.x works in every later one, and means the same.
 - **Commands.** Every command and option keeps its name and what it does.
 - **Exit codes.** 0: all is well. 1: something needs you, and asink says what. 2: asink doesn't know the command or option, or you gave none. 70: a bug in asink. 130: Ctrl+C. Run by a tool, `asink sync --hook <event>` exits with 0 whatever is wrong in your files, and `asink hook` answers in the form that tool reads.
 - **Where copies go.** Each tool's copies stay in the folder they're in.
