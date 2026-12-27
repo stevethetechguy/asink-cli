@@ -1463,7 +1463,7 @@ def test_a_file_that_changed_while_you_read_stops_it(dev, asked, run, rel, comma
 @pytest.mark.parametrize("edit, said", [
     (lambda root: swap(root / TEXT, "worst", "hunter2"), f"{TEXT} isn't as asink copied it, so all of it is shown as new."),
     (lambda root: (root / TEXT).unlink(), f"{TEXT} isn't there yet, so all of it is new."),
-    (lambda root: (root / LOCK).unlink(), f"{TEXT} isn't as asink copied it, so all of it is shown as new."),
+    (lambda root: (root / LOCK).unlink(), f"{LOCK} is missing, so all of it is shown as new."),
 ])
 def test_an_update_over_text_nobody_approved_shows_all_of_it(dev, asked, run, edit, said):
     # Not only the lines that differ from it: S7.
@@ -1632,6 +1632,13 @@ def two(dev, asked, run):
     return dev
 
 
+def test_an_update_says_which_package_the_lock_doesnt_have(two, asked, run):
+    lock = two / "shop" / LOCK
+    write(lock, lock.read_text().partition("\n[packages.my-agents]")[0])
+    code, out, _ = run("update")
+    assert code == 0 and f"{LOCK} has no my-agents, so all of it is shown as new." in out and check(two / "shop") == []
+
+
 def test_a_problem_in_a_package_that_stays_as_it_is_is_said_before_the_question(two, asked, run):
     add_to(two / "shop" / TEXT, "# x\n")
     before = snapshot(two)
@@ -1675,7 +1682,8 @@ def test_a_name_that_an_update_brings_from_another_package_is_said_once_of_both(
 @pytest.mark.parametrize("edit, so", [
     (lambda root: swap(root / ".asink/agents.toml", "../my-agents", "../gone"), "../gone isn't on this computer, so nothing was copied from it. Put the folder there, or put path back to ../my-agents."),
     (lambda root: write(root / LOCK, re.sub(r"(?s)\n\[packages.my-agents\].*", "", (root / LOCK).read_text())) or (root / TEXT).unlink(), (
-        "../my-agents isn't on this computer, so nothing was copied from it. Put the folder there, or delete [packages.my-agents] and each section with from for it.")),
+        "../my-agents isn't on this computer, so nothing was copied from it. If it was copied before, put .asink/agent-packages/ back with git. "
+        "If not, put the folder there, or delete [packages.my-agents] and each section with from for it.")),
     (lambda root: add_to(root / TEXT, "# x\n"), f"../my-agents isn't on this computer, so asink can't copy it again. Put {TEXT} back with git, or put the folder there."),
     (lambda root: (root / TEXT).unlink(), f"../my-agents isn't on this computer, so asink can't copy it again. Put {TEXT} back with git, or put the folder there."),
     (lambda root: (root / LOCK).unlink(), f"../my-agents isn't on this computer, so asink can't copy it again. Put {LOCK} back with git, or put the folder there."),

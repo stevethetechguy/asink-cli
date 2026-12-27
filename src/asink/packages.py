@@ -20,7 +20,7 @@ from typing import TextIO
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
 from .paths import (
-    TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown,
+    PACKAGES, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown,
 )
 from .skills import make_changes
 from .source import (
@@ -513,7 +513,8 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             if moved:
                 stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}.")
             elif not entry and text is None:
-                stuck.append(f"{start} nothing was copied from it. Put the folder there, or delete [packages.{package.name}] and each section with from for it.")
+                stuck.append(f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
+                             f"If not, put the folder there, or delete [packages.{package.name}] and each section with from for it.")
             elif old is None:
                 stuck.append(f"{start} asink can't copy it again. Put {gone} back with git, or put the folder there.")
             else:
@@ -543,7 +544,8 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             title = f"{package.name} {entry.version or 'without a version'} -> {offer.version or 'without a version'}"
         _say(shown(f"{title}, from {offer.where}", root))
         if old is None:
-            print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{rel} isn't as asink copied it, so all of it is shown as new.", root))
+            lost = f"{LOCK} {'is missing' if before[LOCK] is None else f'has no {package.name}'}" if not entry else f"{rel} isn't as asink copied it"
+            print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{lost}, so all of it is shown as new.", root))
         changed = _show_changes(package, old or [], new, here, tools)
         fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
         rows += changed
