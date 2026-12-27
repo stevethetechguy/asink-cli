@@ -172,7 +172,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
 | Huge or slow files, a pipe, a swapped file | As for import. All packages' text together stays under 1 MiB, since every sync reads it. A project has at most 100 packages, and comparing two versions has a limit. A full-size file can still take seconds. | Partly |
 | A package holds a secret | A package with what may be a key is refused, so it's neither shown nor copied. One that asink can't recognise is. | Partly |
-| An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
+| An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. The skill tells an AI to leave both commands to you, and never to write a package's section or text. It shows in git. | Partly |
 | Injected text in a package steers the AI | None, as for any agent. You see it before you say yes. | Open |
 
 ### Releases (B9)

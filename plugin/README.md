@@ -18,7 +18,7 @@ By its instructions, your AI tool asks you before it:
 - runs `asink init`, which adds a hook that runs `asink sync` to each tool's settings in the project
 - changes anything for every project, such as adding an MCP server
 
-Some things it leaves to you: importing agents you already have, approving hooks, and trusting a project or its hooks in a tool.
+Some things it leaves to you: importing agents you already have, adding and updating packages, approving hooks, and trusting a project or its hooks in a tool.
 
 ## If something's wrong
 
