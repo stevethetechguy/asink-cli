@@ -23,3 +23,7 @@ Some things it leaves to you: importing agents you already have, approving hooks
 ## If something's wrong
 
 Run `asink check` in the project. It changes nothing, and says what's wrong and what to do. The rest is in [asink's docs](https://github.com/stevethetechguy/asink-cli#docs). Report a problem in [its issues](https://github.com/stevethetechguy/asink-cli/issues), or a security problem [privately](https://github.com/stevethetechguy/asink-cli/blob/main/SECURITY.md).
+
+## License
+
+The plugin is [MIT](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE), but the asink name and logo, including the plugin's icon, aren't covered by it.
