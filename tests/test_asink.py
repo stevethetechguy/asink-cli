@@ -4380,6 +4380,37 @@ def test_cli_help(args, code, capsys):
     assert "install" not in out  # installing is for asink itself: uv tool install asink-cli
 
 
+@pytest.mark.parametrize("args", [
+    "--vers", "--hel", "init --glob", "init --to claude-code", "import --glob", "sync --glob", "sync --hoo SessionStart", "check --glob", "watch --glob",
+    "approve --glob", "upgrade --he", "help --he",  # an option's first letters aren't the option
+    "sync --nope", "sync nope", "sync --hook", "init --tools", "upgrade 1 2", "--nope", "nope", "chec",
+])
+def test_a_command_or_option_asink_doesnt_know_changes_nothing_and_exits_with_2(home, tmp_path, monkeypatch, capsys, args):
+    root = make_project(tmp_path / "project", BUILDER)
+    init(root)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(cli, "watch", lambda root: None)  # or a watch that starts would never end
+    before = snapshot(tmp_path)
+    with pytest.raises(SystemExit) as exit:
+        cli.main(args.split())
+    out, err = capsys.readouterr()
+    assert exit.value.code == 2 and out == "" and "error: " in err and snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("words", ["asink sync --hook {}", "asink sync --global --hook {}", "-E -P -m asink sync --global --hook {}", "-I -m asink sync --global --hook {}"])
+def test_every_hook_that_asink_has_written_still_syncs(home, tmp_path, monkeypatch, capsys, words):
+    root = make_project(tmp_path / "project", BUILDER)
+    init(root)
+    write(home / ".asink/agents.toml", QA)
+    init(home)
+    monkeypatch.chdir(root)
+    copy = root / ".claude/agents/demo-builder.md" if "--global" not in words else home / ".claude/agents/demo-qa.md"
+    for event in dict.fromkeys(["antigravity", *(event for events in cli.HOOK_FILES.values() for event in events)]):
+        copy.unlink()
+        assert cli.main(words.format(event).partition("asink ")[2].split()) == 0
+        assert copy.exists() and capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize("command", ["sync", "check", "import", "watch"])
 def test_before_init_every_command_says_so_once_and_changes_nothing(home, monkeypatch, capsys, command):
     (home / "shop").mkdir()

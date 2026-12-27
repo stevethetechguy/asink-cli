@@ -94,6 +94,7 @@ From 1.0.0, some commands say more, or stop sooner. If a script reads what asink
 - In your home folder, plain `asink init` stops with an error, and changes nothing. To set up every project, run `asink init --global`.
 - `asink sync` with nothing to change says so, where it printed nothing before. The hooks still print nothing then.
 - `asink watch` stops if asink isn't set up in the project.
+- An option needs its whole name. `--glob` was taken for `--global`, and is now an error, with exit code 2.
 - Many messages have new words. Each exit code means what it did in 0.19.0.
 
 Everyone who works in a project needs 1.0.0 before an agent there has `"agents"` in its `can`: an older asink stops with an error, and updates no copies. [Stability](stability.md) says what stays the same in every 1.x.

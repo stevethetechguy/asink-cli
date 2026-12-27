@@ -813,13 +813,15 @@ def main(argv: list[str] | None = None) -> int:
             # A pipe or a file on Windows gets UTF-8, which Git Bash, CI and the AI tools read, and Python itself writes from 3.15, not cp1252.
             utf8 = os.name == "nt" and not stream.isatty() and not os.environ.get("PYTHONIOENCODING")
             stream.reconfigure(encoding="utf-8" if utf8 else None, errors="backslashreplace")
+    # Or argparse takes --to for --tools, until a new option starts the same way.
+    new_parser = functools.partial(argparse.ArgumentParser, allow_abbrev=False)
     # argparse lists commands in one group, so DESCRIPTION has them instead.
-    parser = argparse.ArgumentParser(
+    parser = new_parser(
         prog="asink", usage="asink [-h] [-V] <command> ...", description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-V", "--version", action="version", version=f"asink {__version__}", help="show asink's version")
-    commands = parser.add_subparsers(dest="command", metavar="<command>", prog="asink", help=argparse.SUPPRESS)
-    home = argparse.ArgumentParser(add_help=False)
+    commands = parser.add_subparsers(dest="command", metavar="<command>", prog="asink", help=argparse.SUPPRESS, parser_class=new_parser)
+    home = new_parser(add_help=False)
     home.add_argument("--global", dest="home", action="store_true", help="for the agents in ~/.asink/agents.toml, which every project gets")
     init_command = commands.add_parser("init", parents=[home])
     init_command.add_argument("--tools", metavar="NAMES", help=f"comma-separated, instead of checkboxes: {','.join(TOOLS)}")

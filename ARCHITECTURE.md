@@ -230,6 +230,8 @@ See `03-data-model.puml`.
 | `asink upgrade [VERSION]` | Reinstalls through uv or pipx. On Windows, changes nothing and gives the command to run, since neither can replace asink's Python while it runs. | the command it runs | 0, or 1. On Windows, 1 unless it's already installed, so a script doesn't go on as if it were upgraded. |
 | `asink`, `asink help`, `-h`, `-V` | Help, or the version | | `asink` alone: 2. Otherwise 0. |
 
+**Exit 2 is a command or option asink doesn't know,** or none given. From 1.0.0, an option needs its whole name: `--to` was taken for `--tools`, and a later option that starts the same way would have changed that.
+
 **Exit 70 is a bug in asink:** an exception it didn't expect, shown with its traceback. Exit 1 is for what you can fix. 70 is `EX_SOFTWARE` in `sysexits.h`, and no coding tool gives it a meaning. None sees it anyway: `sync --hook` exits 0 on any error, and `asink hook` only 0 or 2. An error from the system, such as a full disk, is exit 1. If asink's own code can't load, Python exits 1.
 
 **Before `asink init`, or in the wrong folder,** every command that needs asink's files, but `asink approve`, stops with one error, `asink isn't set up in ~/shop. Run asink init here, or go to the project where you did.` `_check_set_up` looks for `agents.toml` and `config.toml`. If only one is missing, or a link or permissions hide them, the error says so. `asink approve` goes on without them, since a hook blocks every shell command once `~/.asink/` is gone, until you approve that there are none.
