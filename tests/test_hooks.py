@@ -17,7 +17,7 @@ import pytest
 from asink import cli, entries, hooks, paths
 from asink.hooks import parse_hooks
 from asink.source import MOST_SOURCE
-from test_asink import away, opens_of, plain_link, symlink  # noqa: F401, away is a fixture
+from test_asink import away, opens_of, plain_link, pythons, skip_python_check, symlink  # noqa: F401, away is a fixture
 
 on_windows = pytest.mark.skipif(os.name != "nt", reason="hooks are an error only on Windows")
 not_on_windows = pytest.mark.skipif(os.name == "nt", reason="hooks don't run on Windows yet")
@@ -212,7 +212,7 @@ def test_on_windows_hooks_are_an_error_and_the_rest_still_works(home, monkeypatc
     code, out, _ = run(capsys, "check")
     assert code == 1 and "asink can't run hooks on Windows yet" in out and "The copies in each tool's folder are up to date" in out
     define(home, "[agents.a]\ndescription = 'd'\ninstructions = 'i'\n")
-    assert run(capsys, "sync") == (0, "", "")
+    assert run(capsys, "sync") == (0, "Already in sync: 1 agent.\n", "")
 
 
 @on_windows
@@ -247,7 +247,7 @@ def test_sync_adds_one_entry_to_each_file_after_yours(home, capsys, terminal):
     assert (home / ".codex/hooks.json").read_text(encoding="utf-8").count("onFailure") == 1
     approve(capsys)
     for command in (["sync"], ["init", "--tools", ",".join(FOUR)]):  # neither changes anything the second time
-        assert run(capsys, *command) == (0, "", "")
+        assert run(capsys, *command) == (0, "Already in sync.\n" if command == ["sync"] else "asink is set up in your home folder.\n", "")
         assert {path: path.read_text(encoding="utf-8") for path in synced} == synced
     code, out, _ = run(capsys, "check")
     assert code == 0 and "ok     The 1 hook and 1 file in ~/.asink/hooks/ are the ones you approved." in out
@@ -343,6 +343,28 @@ def test_check_and_sync_say_when_codexs_entry_has_moved_until_you_say_you_review
 
 
 @not_on_windows
+def test_an_entry_with_another_name_of_asinks_python_stays_as_you_reviewed_it(approved, tmp_path, capsys, monkeypatch):
+    # uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in place.
+    folder, other = pythons(tmp_path / "asink-cli/bin"), pythons(tmp_path / "other/bin")
+    skip_python_check(monkeypatch)  # which would run that Python
+    monkeypatch.setattr(sys, "executable", str(folder / "python"))
+    run(capsys, "init", "--tools", ",".join(FOUR))
+    approve(capsys)  # and that Codex's is reviewed
+    before = gates(approved)
+    monkeypatch.setattr(sys, "executable", str(folder / "python3"))
+    for command in ("sync", "check"):
+        code, out, err = run(capsys, command)
+        assert (code, err) == (0, "") and "Codex may be skipping" not in out and gates(approved) == before
+    assert entries.gate_notice(approved) is None
+    outdated = lambda: "out of date: asink's hook in ~/.codex/hooks.json" in run(capsys, "check")[1]
+    monkeypatch.setattr(sys, "executable", str(other / "python3.14"))  # a link to the same file, but another virtualenv's
+    assert outdated() and "Codex may be skipping" in run(capsys, "sync")[1] and not outdated()
+    (other / "python3.14").unlink()
+    monkeypatch.setattr(sys, "executable", str(other / "python"))  # and now the name in the entries is gone
+    assert outdated()
+
+
+@not_on_windows
 @pytest.mark.parametrize("drop", ["the hook", "the tool"])
 def test_an_entry_goes_only_in_a_terminal(approved, capsys, monkeypatch, drop):
     run(capsys, "sync")
@@ -368,7 +390,7 @@ def test_sync_from_a_hook_changes_no_entry_and_tells_you(approved, capsys):
     run(capsys, "sync")
     assert say() == ""
     write(approved / ".asink/hooks/guard.py", "changed")
-    assert "Run asink approve --global in a terminal" in json.loads(say())["systemMessage"]
+    assert "Run asink approve in a terminal" in json.loads(say())["systemMessage"]
     write(approved / ".asink/agents.toml", section(timeout=0))
     assert "Run asink check --global" in json.loads(say())["systemMessage"]
 
@@ -388,7 +410,7 @@ def test_sync_never_approves(home, capsys, terminal):
     define(home)
     for command in (["sync"], ["init", "--tools", ",".join(FOUR)], ["sync"]):
         code, _, err = run(capsys, *command)
-        assert code == 1 and "aren't approved on this machine" in err and "asink approve --global in a terminal" in err
+        assert code == 1 and "aren't approved on this machine" in err and "asink approve in a terminal" in err
     assert terminal == [] and not (home / hooks.RECORD).exists()
 
 
@@ -465,10 +487,21 @@ def test_an_entry_isnt_taken_out_where_an_ai_tool_runs_sync(approved, capsys, mo
     assert gates(approved) == {}
 
 
+@not_on_windows
 def test_approve_is_only_for_your_home_folder(home, tmp_path, monkeypatch, capsys, terminal):
     write(tmp_path / "project/.asink/agents.toml", "")
     monkeypatch.chdir(tmp_path / "project")
-    assert cli.main(["approve"]) == 1 and "Run asink approve --global" in capsys.readouterr().err
+    define(home)
+    assert cli.main(["approve"]) == 0 and "Approved." in capsys.readouterr().out and (home / hooks.RECORD).exists()  # as with --global
+
+
+@not_on_windows
+def test_approve_lets_commands_through_again_once_asinks_folder_is_gone(approved, capsys):
+    shutil.rmtree(approved / ".asink")
+    problem = lambda: hooks.approval_problem(approved, hooks.load_hooks(approved), hooks.read_scripts(approved))
+    assert problem() and "asink's hooks changed" in blocked(approved)
+    assert run(capsys, "approve")[0] == 0 and problem() is None
+    assert hook(approved)[0] == 0
 
 
 @not_on_windows
@@ -680,7 +713,7 @@ def test_no_hook_lets_a_command_through_only_once_thats_approved(approved, capsy
 @not_on_windows
 def test_a_block_tells_the_ai_to_ask_you_and_not_to_approve_it(approved):
     write(approved / ".asink/hooks/guard.py", "")
-    assert blocked(approved).endswith("Ask the user to run asink sync --global, then asink approve --global, in a terminal. Don't run them yourself.")
+    assert blocked(approved).endswith("Ask the user to run asink sync --global, then asink approve, in a terminal. Don't run them yourself.")
 
 
 @not_on_windows
@@ -1026,7 +1059,7 @@ def test_the_docs_hook_does_what_it_says(home, capsys, terminal, tmp_path):
 @not_on_windows
 def test_a_script_thats_gone_says_how_to_get_going_again(approved, capsys):
     (approved / ".asink/hooks/guard.py").unlink()
-    fix = "Put the file back, or take the hook's section out and run asink sync --global, then asink approve --global, in a terminal."
+    fix = "Put the file back, or take the hook's section out and run asink sync --global, then asink approve, in a terminal."
     assert blocked(approved).endswith(f"which isn't there. {fix} Ask the user to do that. Don't do it yourself.")
     assert fix in run(capsys, "approve")[2]
     write(approved / ".asink/hooks/guard.py", GUARD)
@@ -1177,7 +1210,7 @@ def test_asink_blocks_even_if_its_own_code_cant_run(tool, broken):
     assert _blocks(tool, ran.returncode, ran.stdout, ran.stderr) and b"asink blocked this command" in ran.stdout + ran.stderr and b"Traceback" not in ran.stderr
 
 
-DEACTIVATE = "Deactivate the environment, so it's off your PATH, then run asink approve --global again, or write the program's full path in run."
+DEACTIVATE = "Deactivate the environment, so it's off your PATH, then run asink approve again, or write the program's full path in run."
 
 
 @not_on_windows

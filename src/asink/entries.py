@@ -104,7 +104,7 @@ def _hook_files(root: Path, tools: list[str]) -> dict[str, tuple[str | None, lis
             if setting in hooked:  # "--hook antigravity", for a reply in Antigravity's format
                 ours = lambda matcher: {"matcher": matcher, "hooks": [command("antigravity")]} if matcher else command("antigravity")
                 settings[HOOK_GROUP] = {
-                    event: _updated(group.get(event), "antigravity", ours(matcher)) or [ours(matcher)] for event, matcher in events.items()
+                    event: _updated(group.get(event), "antigravity", ours(matcher), setting) or [ours(matcher)] for event, matcher in events.items()
                 }
         else:
             hooks = settings.setdefault("hooks", {})
@@ -119,14 +119,14 @@ def _hook_files(root: Path, tools: list[str]) -> dict[str, tuple[str | None, lis
                 for event, matcher in events.items():
                     entry = command(event) if setting == FLAT_HOOK_FILE else {"hooks": [command(event)]}
                     ours = {"matcher": matcher, **entry} if matcher else entry
-                    hooks[event] = _updated(was.get(event), event, ours) or [*hooks.get(event, []), ours]
+                    hooks[event] = _updated(was.get(event), event, ours, setting) or [*hooks.get(event, []), ours]
                 if setting == FLAT_HOOK_FILE:
                     settings = {"version": 1, **settings}
             if not hooks and before.get("hooks") != {}:  # an empty one of yours stays
                 del settings["hooks"]
         if settings != before:  # so a file init has nothing to change in stays exactly as it was
             empty = not settings or (setting == FLAT_HOOK_FILE and set(settings) == {"version"})
-            stale = [ours for ours, event in taken if setting in hooked and ours != _hook_command(root, setting, event)]
+            stale = [ours for ours, event in taken if setting in hooked and ours != _kept(ours, _hook_command(root, setting, event), setting)]
             changes[rel] = None if empty else _settings_text(settings, raw), stale
     return changes
 
@@ -150,7 +150,7 @@ def _hook_rewrites(root: Path) -> tuple[dict[str, tuple[str, list[str]]], list[E
             for name, entries in events.items() if isinstance(events, dict) else []:
                 event = "antigravity" if grouped else name
                 for _, hook in _asinks_hooks(entries, event):
-                    if hook["command"] != (now := _hook_command(root, setting, event)):
+                    if hook["command"] != (now := _kept(hook["command"], _hook_command(root, setting, event), setting)):
                         stale.append(hook["command"])
                         hook["command"] = now
             if stale:
@@ -262,17 +262,17 @@ def _asinks_hooks(entries: object, event: str, ours: Callable[[object, str], boo
     return found
 
 
-def _updated(entries: object, event: str, ours: dict) -> list | None:
+def _updated(entries: object, event: str, ours: dict, setting: str) -> list | None:
     """The event's entries, with asink's hook where it is, now running the command in ours, the entry asink
-    adds, and any field you added to it, such as a timeout, kept. None if it isn't there once, for the same
-    tool calls, for init to add it."""
+    adds, unless its own is as good (_kept), and any field you added to it, such as a timeout, kept. None if
+    it isn't there once, for the same tool calls, for init to add it."""
     found = _asinks_hooks(entries, event)
     if len(found) != 1:
         return None
     [(entry, hook)], [command] = found, ours.get("hooks", [ours])
     if entry.get("matcher") != ours.get("matcher") or ("hooks" in entry) != ("hooks" in ours) or hook.get("type") != command["type"]:
         return None
-    hook["command"] = command["command"]
+    hook["command"] = _kept(hook["command"], command["command"], setting)
     return entries
 
 
@@ -316,6 +316,24 @@ def _python() -> str:
     """The Python asink runs on, by its full path, with no .. in it. Its symlinks are kept, since
     resolving a virtualenv's python would name the Python the virtualenv was made from."""
     return os.path.normpath(os.path.abspath(sys.executable))
+
+
+def _kept(there: str, now: str, setting: str) -> str:
+    """now, the command asink writes in a tool's settings file, or the one that's there, if all that differs is which name of asink's
+    Python it has. uv starts asink with bin/python once it installs it, and with bin/python3 once it upgrades it in place, so your files
+    can have either, and Codex skips a hook whose command changed until you review it. The other name must be in the same folder, since
+    that's what makes a Python a virtualenv's: another virtualenv's can be a link to the same file, and runs another asink."""
+    if there == now or now.startswith(HOOK_COMMAND):  # by name, as in a project
+        return now
+    python, rest = _python(), now.removeprefix(_hook_python(setting))
+    name = re.search(r"""(python[\w.]*)['"]?$""", there.removesuffix(rest))
+    if not name:
+        return now
+    other = os.path.join(os.path.dirname(python), name[1])
+    try:
+        return there if there == f"{_shell_word(other, setting)}{rest}" and os.path.samefile(other, python) else now
+    except OSError:  # there's no such name now
+        return now
 
 
 def _check_python() -> None:
@@ -460,11 +478,14 @@ def _gate(root: Path, setting: str, wanted: bool) -> Gate | None:
         raise ValueError(f'{rel}: "{key}" must be an object with a list of hooks for each event, such as {{"Stop": [...]}}.')
     if grouped:  # and no other field
         events = settings[key] = {name: there for name, there in events.items() if isinstance(there, list)}
-    hook = {"type": "command", "command": f"{_hook_python(setting)} -I -m {GATE_COMMAND} --global {tool} {EVENT}" if wanted else "", "timeout": ENTRY_TIMEOUT, **closed}
-    matcher = f"^({'|'.join(SHELL_TOOLS[tool])})$"  # whole, or Bash would match a tool such as BashOutput
-    entry = {"matcher": matcher, **hook} if flat else {"matcher": matcher, "hooks": [hook]}
     found = _asinks_hooks(entries, event, _is_gate)
     alone = len(found) == 1 and len(found[0][0].get("hooks", [None])) == 1  # with no hook of yours in the same entry
+    command = f"{_hook_python(setting)} -I -m {GATE_COMMAND} --global {tool} {EVENT}" if wanted else ""
+    if wanted and alone:
+        command = _kept(found[0][1]["command"], command, setting)
+    hook = {"type": "command", "command": command, "timeout": ENTRY_TIMEOUT, **closed}
+    matcher = f"^({'|'.join(SHELL_TOOLS[tool])})$"  # whole, or Bash would match a tool such as BashOutput
+    entry = {"matcher": matcher, **hook} if flat else {"matcher": matcher, "hooks": [hook]}
     if wanted and alone:
         events[event] = [entry if there is found[0][0] else there for there in entries]
     else:
@@ -661,7 +682,7 @@ def gate_notice(root: Path) -> str | None:
         hooks, files, tools, _ = _checked(root)
         gates, problems = _gates(root, hooks, tools)
         if hooks and approval_problem(root, hooks, files):
-            return "asink: your hooks changed, or aren't approved, so asink blocks every shell command they'd check. Run asink approve --global in a terminal."
+            return "asink: your hooks changed, or aren't approved, so asink blocks every shell command they'd check. Run asink approve in a terminal."
     except (OSError, ValueError):
         problems = [""]
     if problems:

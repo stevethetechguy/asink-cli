@@ -10,37 +10,51 @@
 
 Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity.
 
-You keep them in one file, and asink writes the copy each tool expects. It never overwrites an agent you wrote yourself, and it stops if a tool can't enforce an agent's limits:
+An agent is a set of instructions you save under a name, such as a code reviewer, so your AI tool can hand work to it. Each tool wants its agents in its own folder and format. You keep yours in one file, and asink writes each tool's copy.
+
+It's for you if you use two or more of these tools, or work with people who use different ones. With only one, you don't need it yet.
+
+asink never overwrites an agent you wrote yourself, and it stops if a tool can't enforce an agent's limits:
 
 ```console
-$ asink sync        # one agent, five tools
+$ asink sync        # one agent, three tools
 wrote .claude/agents/reviewer.md
 wrote .codex/agents/reviewer.toml
 wrote .gemini/agents/reviewer.md
-wrote .cursor/agents/reviewer.md
-wrote .grok/agents/reviewer.md
-wrote .agents/agents/reviewer.md
 
-$ asink sync        # the same agent, now with readonly = true
+$ asink sync        # the same agent, now with can = ["read"], so it can only read
 asink: .asink/agents.toml: [agents.reviewer]: Codex can't keep an agent from
-editing files, and Antigravity can't keep one off your MCP servers, so reviewer
-can't be readonly there. Leave them out with tools = ["claude-code",
-"gemini-cli", "grok-build"], or drop readonly.
+editing files, so reviewer can't be held to can = ["read"] there. Leave it out
+with tools = ["claude-code", "gemini-cli"], or delete the can line, which removes
+all of reviewer's limits.
+
+$ asink sync        # with that tools line added
+wrote .claude/agents/reviewer.md
+wrote .gemini/agents/reviewer.md
+removed .codex/agents/reviewer.toml
 ```
 
 The second sync changed no files.
 
 ## Installation
 
+With [uv](https://docs.astral.sh/uv/):
+
 ```sh
-uv tool install asink-cli    # or: pipx install asink-cli
+uv tool install --python 3.14 asink-cli
 ```
 
-It runs on macOS, Linux and Windows, with Python 3.12.11 or later, but not 3.13.0 to 3.13.3. On an older Python you can get an old asink, so add `--python 3.14`. [More on installing](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md)
+Or with [pipx](https://pipx.pypa.io):
+
+```sh
+pipx install --python 3.14 asink-cli
+```
+
+It runs on macOS, Linux and Windows. Keep the `--python 3.14`: on an older Python, such as 3.12.10, you can get an old asink without a word. uv downloads Python 3.14 if you don't have it. [More on installing](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md)
 
 ## Quick start
 
-1. In your project, run `asink init`. It asks which tools you use, and adds a hook to each one's settings that keeps the copies in sync.
+1. In your project, run `asink init`. It asks which tools you use, with all five checked, so uncheck those you don't. Then it adds a hook to each one's settings that keeps the copies in sync.
 
 2. Add an agent to `.asink/agents.toml`:
 
@@ -49,9 +63,11 @@ It runs on macOS, Linux and Windows, with Python 3.12.11 or later, but not 3.13.
    description = "Reviews code changes for bugs. Use after making edits."
    instructions = '''
    You review the current changes for bugs, missing tests and unclear names.
-   Report what you find. Don't edit files.
+   Report what you find.
    '''
    ```
+
+   This agent can use every tool your session has. To limit it, see [What works where](#what-works-where).
 
 3. Run `asink sync`.
 
@@ -68,36 +84,22 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 | | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity |
 |---|---|---|---|---|---|
 | Agents | yes | yes | yes | yes | yes |
-| `readonly` agents | yes | no | yes | yes | no |
+| Agents with `can = ["read"]` | yes | no | yes | only with `"web"` too | no |
 | Skills | yes | yes | yes | yes | yes |
 | MCP servers | yes | yes | yes | yes | no `bearer` or `headers` |
 | Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes |
 | Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` |
 
-Where `readonly` says no, asink stops with an error. An agent with no limits can use every tool its session has. [More on limits, models and local agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md). Grok Build's limits have gaps: it also reads Claude Code's copies, without all their limits, and `readonly` has no effect when a whole session runs as that agent.
+To limit an agent, list what it can do: `can = ["read"]` for one that only reads, or `can = ["read", "shell"]` for one that also runs commands. With `shell`, a command can still change files and reach the network. In Claude Code, `"agents"` lets it start other agents, even ones with fewer limits, so it can get done what it can't do itself. Where a tool can't enforce that, asink stops with an error. An agent with no limits can use every tool its session has. [More on limits, models and local agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md). Grok Build's limits have gaps: it also reads Claude Code's copies, without all their limits, and a limit has no effect when a whole session runs as that agent.
 
 ## More than agents
 
-Each of these is off until you add a section for it. The last three go only in [your home folder](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md), so a cloned project can't bring its own through asink.
-
-### Skills
-
-Keep them in `.agents/skills/`, and asink copies them for Claude Code. By their docs, the other tools read them there. asink refuses characters you can't see, and parts it knows can run commands or grant tools, but doesn't judge the rest, so read a skill before you use it. [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md)
-
-### MCP servers
-
-Define a server once for every tool. Write the names of variables, never the secrets: asink stops at many pasted keys, but can't recognize them all. [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md)
-
-### Hooks
-
-A script of yours can block a shell command before the AI runs it. It catches mistakes. It isn't a security boundary: a project's settings can switch your hooks off in Claude Code, Codex and Antigravity, maybe without a word, and an AI can get around one. [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md)
-
-### Permissions
-
-Say once which commands to allow, ask about or deny. A deny isn't a wall either: `git -C . push` gets past a rule for `git push`. For a real limit, use a sandbox. The rules haven't been tested on Windows. [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md)
+<a id="skills"></a><a id="mcp-servers"></a><a id="hooks"></a><a id="permissions"></a>
+asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md), [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md), [hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) and [permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) between your tools. Each is off until you add it. Hooks and permissions catch mistakes. They aren't a security boundary.
 
 ## Before you rely on it
 
+- **What works in 1.0.0 works until 2.0.0:** your files, the commands and their exit codes. [What asink promises, and what may change](https://github.com/stevethetechguy/asink-cli/blob/main/docs/stability.md)
 - **Your files stay yours.** asink stops rather than overwrite an agent you made or a copy someone edited by hand. In a project, it never changes a file outside it. [What it writes](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md)
 - **On Windows,** a cloned project could hold an `asink.cmd` that runs in asink's place. [Set one variable](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md#windows) to stop it.
 - **Before you uninstall,** [take out your hooks, servers and permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#uninstalling). Hooks left behind can block every shell command.
@@ -107,7 +109,7 @@ Say once which commands to allow, ask about or deny. A deny isn't a wall either:
 
 ## Docs
 
-[Install](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md) · [Agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md) · [Import](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md) · [Every project](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md) · [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md) · [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md) · [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) · [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) · [Files](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md) · [Commands](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md)
+[Install](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md) · [Agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md) · [Import](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md) · [Open models](https://github.com/stevethetechguy/asink-cli/blob/main/docs/open-models.md) · [Every project](https://github.com/stevethetechguy/asink-cli/blob/main/docs/global.md) · [Skills](https://github.com/stevethetechguy/asink-cli/blob/main/docs/skills.md) · [MCP servers](https://github.com/stevethetechguy/asink-cli/blob/main/docs/mcp-servers.md) · [Hooks](https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md) · [Permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/permissions.md) · [Files](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md) · [Commands](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md) · [Stability](https://github.com/stevethetechguy/asink-cli/blob/main/docs/stability.md)
 
 ## Contributing
 

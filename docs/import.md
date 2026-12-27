@@ -1,6 +1,6 @@
 # Importing agents
 
-[README](../README.md) · [Install](install.md) · [Agents](agents.md) · **Import** · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md)
+[README](../README.md) · [Install](install.md) · [Agents](agents.md) · **Import** · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
 If you already have agents in your tools' folders, such as `.claude/agents/`, `asink import` puts them in `.asink/agents.toml`, so you don't retype them. Run `asink init` first, then:
 
@@ -8,7 +8,7 @@ If you already have agents in your tools' folders, such as `.claude/agents/`, `a
 $ asink import
 left out  .codex/agents/pr_explorer.toml: a name is lowercase letters, digits and hyphens. Change its name to pr-explorer there, then run asink import.
 The agents you choose go in .asink/agents.toml, which you commit. Leave out any you want to keep private.
-3 agents, 1 not checked: read what it would lose or get.
+3 agents. 1 isn't checked, because importing it would change what it can do, or drop what may be a limit. Read its line first.
 ? Which agents should asink take over? (space to check, enter to confirm)
    [x] implementer  from .claude/agents/implementer.md, .codex/agents/implementer.toml
    [ ] researcher   would also get WebFetch; can read and use the web, so not in Codex; from .claude/agents/researcher.md
@@ -43,7 +43,9 @@ An agent is checked already if it would keep every limit it has. Read the line o
 | `would also get WebFetch` | The agent could use a tool it can't use now. asink's `web` gives both searching and fetching, for example. |
 | `would lose maxTurns` | asink can't write that field, and it may be a limit. This includes any field asink doesn't know. |
 | `"Bash(git *)" already allows every command in Claude Code, and so would this` | You may have meant a limit, but Claude Code ignores what's in the brackets there. |
+| `"Agent(worker)" already allows every agent in Claude Code, unless a whole session runs as this agent, and this would allow every agent there too` | The names limit it only in a session run with `claude --agent`. asink's copy would drop that limit. |
 | `in Grok Build it gives no shell today, and would` | The `grok` command line reads `.claude/agents/` too, and there `Bash(git *)` gives no commands at all. asink writes `Bash`, which gives all of them. |
+| `in Grok Build it starts no agents today, and would` | The `grok` command line lets an agent with `Agent(worker)` start none. asink writes `Agent`, which lets it start any. |
 | `sandbox_mode = "read-only" does nothing in Codex today, and would go` | The same, in Codex. The line says how to get that limit from asink. |
 | `Grok Build would also read Claude Code's copy, without all its limits` | Grok Build reads `.claude/agents/` too, and this agent wasn't there before. |
 

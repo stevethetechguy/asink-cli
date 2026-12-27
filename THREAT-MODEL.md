@@ -51,7 +51,7 @@ asink is a command-line program that one person runs on their own computer, with
 | `~/.asink/` | You, and any program running as you | Everything in your home folder that asink writes |
 | `asink sync --hook`, run by a tool | The tool's session | A sync, at session start and after an edit |
 | `asink hook --global` | The tool's session | Your own hook scripts |
-| `asink upgrade` | You | uv or pipx, by its full path, which installs from PyPI |
+| `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI. On Windows, it only prints that command. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
 
 ## Threats
@@ -83,7 +83,8 @@ asink is a command-line program that one person runs on their own computer, with
 | Injected text in one tool's agent spreads to every tool through an import | None, as for any agent. You choose each one by its name and path, and the docs say to read it first. | Open |
 | A private agent is committed after an import | A line before the question says that `agents.toml` is committed. asink doesn't look at what git ignores. The saved originals have a `.gitignore` of their own. | Partly |
 | A value breaks out of its YAML or TOML field and adds a power | Values are checked, then written as escaped strings | Mitigated |
-| A tool reads another tool's copy and ignores its limits | asink follows links in the tools' folders and refuses what it finds. Grok Build still reads `.claude/agents/`, and other tools may. `asink import` says so for Grok Build, and an agent that would be new to it there starts unchecked. | Partly |
+| A limited agent starts one with fewer limits, and so gets done what it can't do itself | asink withholds this from every limited agent unless `can` has `"agents"`, and refuses the word for every tool but Claude Code. A started agent has its own limits, not its parent's: in our test in Claude Code 2.1.358, one held to reading started one that ran commands and wrote files. Grok Build's command line reads Claude Code's copy, so the word works there too: in our test in 2.0.25, such an agent started one that ran a command and wrote a file, and could use an MCP server itself. In Claude Code, your own `deny` rules held for the agents it started. | Partly |
+| A tool reads another tool's copy and ignores its limits | asink follows links in the tools' folders and refuses what it finds. Grok Build still reads `.claude/agents/`, and other tools may. Goose does, and ignores every limit there: in our test in Goose 1.64.0, an agent that's read-only in Claude Code ran a command and wrote a file. Only [docs/agents.md](docs/agents.md) says so, since asink can't know who runs Goose. `asink import` says so for Grok Build, and an agent that would be new to it there starts unchecked. | Partly |
 | A skill gives itself power: tools without asking, hooks, a command that runs as it loads | Only shared fields are allowed. Commands Claude Code runs on loading, and `.claude` and `.claude-plugin` folders, are errors. | Mitigated |
 | A skill pulls a file from outside itself into the AI's context with `@path` | Refused where Claude Code is known or likely to read one. The rest is in [docs/skills.md](docs/skills.md). | Partly |
 | Text in an agent or skill steers the AI | None. It's instructions, and asink copies it as written. | Open |
@@ -121,11 +122,12 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 ### Programs asink runs (B5)
 
-`asink upgrade` runs uv or pipx. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
+`asink upgrade` runs uv or pipx, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| A project holds a program with the name of one of these, and asink runs it instead | From 0.17.0, asink looks only in the full paths on your `PATH`, never in the current folder, and on Windows takes only a `.exe`. Another folder of the project still counts if its full path is on your `PATH`. | Partly |
+| A project holds a program with the name of one of these, and asink runs it instead | From 0.17.0, asink looks only in the full paths on your `PATH`, never in the current folder, and on Windows takes only a `.exe`. Another folder of the project still counts if its full path is on your `PATH`. The command `asink upgrade` prints on Windows has the program's full path too, since cmd looks in the current folder first. If asink can't find the program, there's no way to write its path that works in both cmd and PowerShell, or the program is pipx and its path needs quotes, asink gives only its name, and says to run it in your home folder. | Partly |
+| A project's environment, such as `UV_DEFAULT_INDEX`, makes `asink upgrade`, or the command it prints on Windows, install from another place | None in asink. It works only once the tool or your shell takes the project's variables. | Open |
 
 ### Permissions (B8)
 
@@ -175,10 +177,11 @@ Your own hooks are in your home folder only. They run before a shell command, an
 | A tool changes what a field means, or Gemini CLI or Antigravity differs from its docs, so an agent that starts checked loses a limit | asink's lists are checked by hand on each release | Maintainer, 2026-12-24 | A tool changes its agent fields |
 | A change made to an original between asink's last check and its write is lost | It needs an editor or program to save at that moment. The version asink read is saved. | Maintainer, 2026-12-24 | asink can replace a file only if it's unchanged |
 | A whole Grok Build session run as a limited agent, with `GROK_AGENT=<name>`, ignores its limit | Someone has to choose to run a session that way. asink can't set any other limit there, and [docs/agents.md](docs/agents.md) says so. | Maintainer, 2026-12-24 | Grok Build applies `readonly` to a whole session |
+| A limited agent with `can = ["agents"]` can start one with fewer limits, and tell it what to do. Text that misleads the first can reach the second. Grok Build's command line reads Claude Code's copy, so the same is true there, and the first can also use your MCP servers. | asink withholds this from every limited agent unless the word is there. Claude Code doesn't hold a started agent to its parent's limits. Your own `deny` rules in Claude Code still hold for the agents it starts there. [docs/agents.md](docs/agents.md) says so. | Maintainer, 2026-12-26 | Claude Code can hold a started agent to its parent's limits, or to named agents, or another tool takes the word |
 | A skill's `@path` after a quote or closing bracket can pass | Claude Code doesn't seem to read one there, though its docs don't say. A repository can commit `.claude/skills/` itself anyway. | Maintainer, 2026-12-23 | Claude Code documents where an `@path` counts |
 | A skill's folder, swapped for a link and back while asink reads it, can bring in outside text | It needs a program already running as you | Maintainer, 2026-12-23 | Skills are read from anywhere but your own files |
 | A link swapped in between asink's check and its read is followed | It needs a program already running as you, or another account that can write to the project, at that moment | Maintainer, 2026-12-23 | Python can open a path without following any link on Windows |
-| A project's folder whose full path is on your `PATH` can hold a program that asink runs as uv, pipx, `claude` or `codex` | You, or a tool you use, put it there, and your own shell would run that program too | Maintainer, 2026-12-23 | asink runs one of these from a hook |
+| A project's folder whose full path is on your `PATH` can hold a program that asink runs, or on Windows tells you to run, as uv or pipx, or runs as `claude` or `codex` | You, or a tool you use, put it there, and your own shell would run that program too | Maintainer, 2026-12-23 | asink runs one of these from a hook |
 | A forged mark can delete a file in a skill's copy | Only one whose exact contents the attacker knows | Maintainer, 2026-12-23 | The mark's format changes |
 | A secret asink doesn't recognise in `url` or `args` is written, printed and passed to `claude` | No list of patterns is complete. [docs/mcp-servers.md](docs/mcp-servers.md) says what it misses. | Maintainer, 2026-12-23 | A new kind of key is common |
 
@@ -188,7 +191,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 |---|---|---|
 | Writing outside the project | `_inside` in `paths.py` | Tests with planted links |
 | Opening a link that leads to another computer | `_check_way` in `paths.py`, called before a project's file is opened | Tests that plant a link in each place asink opens. On Windows, a named pipe would show a file's link being opened, and a record of Python's own calls a folder's. With the check switched off, both do. |
-| Running a project's program by name | `_find_program` in `paths.py` | Tests with a program of the same name in the current folder |
+| Running a project's program by name | `_find_program` in `paths.py`, and `_to_paste` for the command `asink upgrade` gives on Windows | Tests with a program of the same name in the current folder, one of them pasting that command into cmd and PowerShell on Windows |
 | Losing your files | Headers, fingerprints, the records of MCP servers and permissions, and the order in which `import_agents` in `cli.py` saves and replaces | Tests that edit, add and interrupt, and one that stops an import at each step |
 | Injected fields and text | A closed list of fields, one escaping function per format, `_named` and `escaped` | Tests with hostile values |
 | Hidden text | `HIDDEN` in `source.py` | Tests that each kind is refused, and that ordinary text in several scripts is copied |

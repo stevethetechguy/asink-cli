@@ -1,12 +1,14 @@
 # Agents for every project
 
-[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · **Every project** · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md)
+[README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Open models](open-models.md) · **Every project** · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
 Agents you want in every project go in your home folder:
 
 ```sh
 asink init --global
 ```
+
+In your home folder itself, plain `asink init` stops with an error, so you don't set up every project by mistake.
 
 It works as in a project, with your home folder in the project's place. It asks which tools you use and saves them in `~/.asink/config.toml`, adds the sync hooks to each tool's settings there, such as `~/.claude/settings.json`, and creates `~/.asink/agents.toml`. Each tool gets its copies in its folder in your home folder, such as `~/.claude/agents/`, and reads them in every project. Antigravity is the exception: it reads its agents from `~/.gemini/config/agents/` and its hooks from `~/.gemini/config/hooks.json`.
 
@@ -24,7 +26,7 @@ The path is quoted where each tool's shell needs it. On Windows, Claude Code, Ge
 
 The exception is Grok Build's Terminal UI with the environment variable `GROK_SHELL` set to `cmd`: it then runs hooks through cmd.exe, its own and those in `~/.claude/settings.json` and `~/.cursor/hooks.json`. The path in those hooks has `/`, which cmd.exe, PowerShell and Git Bash all run. If it needs quotes, which Grok Build can't pass to cmd.exe, `asink init --global` stops with an error if `GROK_SHELL` is `cmd` as it runs, so run it again after you set that.
 
-`asink check --global` names the settings files whose hooks `asink init --global` would change, and why: their hooks still run asink by name, as before 0.15.1, or run asink on another Python, such as one it was installed on before, or with other options, or don't match the tools in `~/.asink/config.toml`. `asink init --global` updates them. So does `asink sync --global`, when you run it yourself, for hooks that run asink by name, on another Python or with other options: it rewrites them where they are, but never adds or takes out a hook, which is `init`'s job. Codex then asks you to trust them again in `/hooks`, since their command changed. If `asink sync --global` can't rewrite the hooks in one file, it still updates the others, then says what's wrong with that one and exits with 1.
+`asink check --global` names the settings files whose hooks `asink init --global` would change, and why: their hooks still run asink by name, as before 0.15.1, or run asink on another Python, such as one it was installed on before, or with other options, or don't match the tools in `~/.asink/config.toml`. `asink init --global` updates them. So does `asink sync --global`, when you run it yourself, for hooks that run asink by name, on another Python or with other options: it rewrites them where they are, but never adds or takes out a hook, which is `init`'s job. Codex then asks you to trust them again in `/hooks`, since their command changed. A hook that has another name of the same Python, in the same folder, such as `python3` for `python`, is up to date, and stays as it is. If `asink sync --global` can't rewrite the hooks in one file, it still updates the others, then says what's wrong with that one and exits with 1.
 
 A hook never rewrites them, since in a session, the asink that runs could be a project's own. Instead, as a session starts, a global hook that finds them out of date tells you, not the AI: `asink: your global hooks run asink by name, as before 0.15.1. Run asink sync --global in a terminal, outside any project, to update them.` If the only ones left to update are ones asink can't write, such as Codex's when the path has a symbol, the line is `asink: asink can't update your global hooks. Run asink check --global in a terminal to see why.` If you set `GROK_SHELL` only for Grok Build, set it in that terminal too, or `check` can't see the problem. The hook says nothing of a settings file asink can't read, since its hooks may be up to date, but `asink check --global` does. Claude Code, Codex, Gemini CLI and Grok Build's Terminal UI show the line to you. Antigravity and Grok Build's Agents Window have no line for you alone at a session's start, so there the hook says nothing, and `asink check --global` is the way to find out.
 

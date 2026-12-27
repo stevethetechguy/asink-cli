@@ -53,7 +53,7 @@ def asked(monkeypatch):
         def __init__(self, value):
             self.value, self.application = value, SimpleNamespace(key_bindings=SimpleNamespace(remove=lambda key: None))
 
-        def ask(self):
+        def ask(self, **options):
             return self.value
 
     def checkbox(message, choices, **options):
@@ -101,7 +101,7 @@ def test_agents_are_imported_and_a_sync_then_changes_nothing(tmp_path, monkeypat
     assert out.startswith(
         "left out  .codex/agents/pr_explorer.toml: a name is lowercase letters, digits and hyphens. Change its name to pr-explorer there, then run asink import.\n"
         "The agents you choose go in .asink/agents.toml, which you commit. Leave out any you want to keep private.\n"
-        "3 agents, 1 not checked: read what it would lose or get.\n"
+        "3 agents. 1 isn't checked, because importing it would change what it can do, or drop what may be a limit. Read its line first.\n"
     )
     assert asked["checked"] == ["reviewer", "implementer"]
     assert asked["lines"] == {
@@ -280,6 +280,8 @@ def test_grok_build_is_named_only_where_its_shell_is_new(tmp_path):
     assert "gives no shell" not in one(tmp_path, CLAUDE, md(fields="tools: Read(./src/**)"))[2]
     for plain in ("Bash, Bash(git *)", "Bash(git *), PowerShell"):  # which gives it a shell there today
         assert "gives no shell" not in one(tmp_path, CLAUDE, md(fields=f"tools: Read, {plain}"))[2]
+    for plain in ("Agent, Agent(worker)", "Task, Agent(worker)"):  # and these let it start agents
+        assert "starts no agents" not in one(tmp_path, CLAUDE, md(fields=f"tools: Read, {plain}"))[2]
 
 
 @pytest.mark.parametrize("name", ["reviewer.md", "code_review.md"])  # replaced by its copy, or removed
@@ -301,6 +303,21 @@ def test_a_stop_just_after_the_last_original_goes_names_the_command_that_finishe
     assert "Run asink sync to finish." in capsys.readouterr().out
     assert cli.main(["sync"]) == 0 and check(root) == []
     assert all((root / rel).exists() for rel in (CLAUDE, ".codex/agents/reviewer.toml", GEMINI))
+
+
+def test_an_original_moved_back_too_soon_is_never_said_to_be_deleted(tmp_path, monkeypatch, capsys, asked):
+    # docs/import.md says to take the agent out of agents.toml first. The file may be your only original.
+    root = project(tmp_path, {CLAUDE: md()})
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    os.replace(root / SAVED / CLAUDE, root / CLAUDE)
+    capsys.readouterr()
+    assert cli.main(["sync"]) == 1
+    err = capsys.readouterr().err
+    assert err.endswith("Rename the agent in .asink/agents.toml, take it out of there, or move the file out, then run asink sync.\n") and "delete" not in err
+    write(root / ".asink/agents.toml", "")
+    assert cli.main(["sync"]) == 0
+    assert (root / CLAUDE).read_text() == md()
 
 
 def test_a_file_that_appears_at_the_question_can_be_moved_out(tmp_path, monkeypatch, capsys, asked):
@@ -329,14 +346,15 @@ def test_an_agents_name_leaves_room_for_its_files_names(tmp_path, monkeypatch, a
 def test_init_ends_with_a_note(tmp_path, monkeypatch, capsys):
     root = project(tmp_path, {".claude/agents/a.md": md("a"), ".claude/agents/README.md": "# Ours\n"})
     monkeypatch.chdir(root)
+    place = paths._from_home(root.resolve())
     assert cli.main(["init"]) == 0
-    assert capsys.readouterr().out.endswith("Found 1 agent that asink didn't make. To bring it in, run asink import.\n")
+    assert capsys.readouterr().out.endswith(f"asink is set up in {place}. Found 1 agent that asink didn't make. To bring it in, run asink import.\n")
     write(root / ".claude/agents/b.md", md("b"))
     assert cli.main(["init"]) == 0
-    assert capsys.readouterr().out == "Found 2 agents that asink didn't make. To bring them in, run asink import.\n"
+    assert capsys.readouterr().out == f"asink is set up in {place}. Found 2 agents that asink didn't make. To bring them in, run asink import.\n"
     monkeypatch.setattr(importer, "MOST_FILES", 1)  # what stops an import doesn't stop init
     assert cli.main(["init"]) == 0
-    assert capsys.readouterr().out == ""
+    assert capsys.readouterr().out == f"asink is set up in {place}. Next, add an agent to .asink/agents.toml, then run asink sync.\n"
 
 
 def test_import_does_not_load_the_checkbox_library_outside_a_terminal(tmp_path):
@@ -360,6 +378,9 @@ def test_import_does_not_load_the_checkbox_library_outside_a_terminal(tmp_path):
     (CLAUDE, "tools: [Read, Edit, Bash]", ("edit", "shell"), None),
     (CLAUDE, "tools:\n- Read\n- Write, WebFetch\n- WebSearch", ("edit", "web"), None),
     (CLAUDE, "tools: Read, Bash, PowerShell", ("shell",), None),
+    (CLAUDE, "tools: Read, Agent", ("agents",), None),
+    (CLAUDE, "tools: Read, Task", ("agents",), None),  # its older name
+    (CLAUDE, "tools: Read, Task, Agent, Bash", ("shell", "agents"), None),
     (CLAUDE, "tools: Read, mcp__demo, mcp__my_app__*, mcp__my_app__one", (), ("demo", "my_app")),
     (GEMINI, "kind: local\ntools:\n  - read_file\n  - replace\n  - mcp_github_*", ("edit",), ("github",)),
 ])
@@ -377,6 +398,9 @@ def test_a_list_that_can_keeps_starts_checked(tmp_path, rel, fields, can, mcp):
     (CLAUDE, "tools: Read, PowerShell", ("shell",), "would also get Bash"),  # which gives nothing where there's none
     (CLAUDE, "tools: Read, Bash(git *)", ("shell",), '"Bash(git *)" already allows every command in Claude Code, and so would this; in Grok Build it gives no shell today, and would'),
     (CLAUDE, "tools: Bash(git *, touch *), Read", ("shell",), '"Bash(git *, touch *)" already allows every command'),
+    *((CLAUDE, f"tools: Read, {name}(worker)", ("agents",), f'"{name}(worker)" already allows every agent in Claude Code, unless a whole session runs as this agent, and this would allow every agent there too; in Grok Build it starts no agents today, and would')
+      for name in ("Agent", "Task")),
+    *((CLAUDE, f"tools: {name}", ("agents",), "would also get Read, Grep, Glob") for name in ("Agent", "Task")),
     (CLAUDE, "tools: Read(./src/**)", (), '"Read(./src/**)" already allows every file'),
     (CLAUDE, "tools: Read, mcp__demo__alpha", (), "would also get every tool of the MCP server demo"),
     (GEMINI, "tools: [read_file, web_fetch]", ("web",), "would also get google_web_search"),
@@ -427,8 +451,16 @@ def test_only_a_sandbox_that_was_never_a_limit_starts_checked(tmp_path, mode, lo
 
 def test_codexs_read_only_sandbox_says_how_to_keep_what_was_meant(tmp_path):
     _, checked, line = one(tmp_path, ".codex/agents/reviewer.toml", codex(fields='sandbox_mode = "read-only"'))
-    says = 'sandbox_mode = "read-only" does nothing in Codex today, and would go. For that limit, give it readonly = true in .asink/agents.toml; from '
+    says = 'sandbox_mode = "read-only" does nothing in Codex today, and would go. For that limit, give it can = ["read"] in .asink/agents.toml; from '
     assert not checked and says in line
+
+
+@pytest.mark.parametrize("fields, line", [("tools: Read", 'can = ["read"]'), ("tools: Read, Bash", 'can = ["read", "shell"]'), ("tools: Read, Task", 'can = ["read", "agents"]')])
+def test_an_agents_limits_are_written_as_the_docs_teach_them(tmp_path, monkeypatch, asked, fields, line):
+    root = project(tmp_path, {CLAUDE: md(fields=fields)})
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert line in (root / ".asink/agents.toml").read_text().splitlines()
 
 
 @pytest.mark.parametrize("fields, says", [
@@ -436,6 +468,7 @@ def test_codexs_read_only_sandbox_says_how_to_keep_what_was_meant(tmp_path):
     ("tools: Read, Bash", "can read and run commands"),
     ("tools: Read, Edit, Bash, WebFetch, WebSearch", "can read, edit files, run commands and use the web"),
     ("tools: Read, Edit, mcp__a, mcp__b", "can read, edit files and use MCP: a, b"),
+    ("tools: Read, Agent", "can read and start other agents"),
 ])
 def test_what_an_agent_may_do_is_said_in_words(tmp_path, fields, says):
     assert f"{says}, so not in Codex" in one(tmp_path, CLAUDE, md(fields=fields))[2]
@@ -444,7 +477,7 @@ def test_what_an_agent_may_do_is_said_in_words(tmp_path, fields, says):
 @pytest.mark.parametrize("rel, fields, without", [
     (CLAUDE, "color: red\neffort: high\nskills:\n  - a\nmemory: user\nmcpServers: [a]", "color, effort, skills, memory, mcpServers"),
     (CLAUDE, "tools: Read, MultiEdit", "MultiEdit"),  # which gives nothing in Claude Code now
-    (CLAUDE, "tools: Read, Agent(helper), TaskList, mcp__*", "Agent, TaskList, \"mcp__*\""),
+    (CLAUDE, "tools: Read, TaskList, mcp__*", "TaskList, \"mcp__*\""),
     (GEMINI, "display_name: A\ntemperature: 0.2", "display_name, temperature"),
     (CURSOR, "is_background: true", "is_background"),
     (GROK, "color: red\neffort: low\nbackground: true", "color, effort, background"),
@@ -453,6 +486,11 @@ def test_what_an_agent_may_do_is_said_in_words(tmp_path, fields, says):
 def test_what_an_agent_can_do_no_more_without_is_said_and_stays_checked(tmp_path, rel, fields, without):
     agent, checked, line = one(tmp_path, rel, md(fields=fields))
     assert checked and f"without {without}; from " in line and agent.model == {}
+
+
+def test_task_is_no_tool_of_gemini_clis(tmp_path):
+    agent, checked, line = one(tmp_path, GEMINI, md(fields="tools: [read_file, Task]"), ("gemini-cli",))
+    assert agent.can == () and checked and "without Task; from " in line
 
 
 def test_every_tool_has_its_own_list_of_fields():
@@ -495,7 +533,7 @@ def test_models(tmp_path, model, becomes):
 
 @pytest.mark.parametrize("text, why", [
     *((md(fields=f"tools: {empty}".rstrip()), "tools is empty") for empty in ("", "[]", '""', "null", "~")),
-    *((md(fields=f"tools: {names}"), "tools has none that asink knows") for names in ("5", "false", "Nonsense", "read, bash", "MultiEdit", "Task", "mcp__*")),
+    *((md(fields=f"tools: {names}"), "tools has none that asink knows") for names in ("5", "false", "Nonsense", "read, bash", "MultiEdit", "TaskList", "mcp__*")),
     *((md(fields=f"tools: {names}"), "tools isn't a list asink can read") for names in (
         "Read; Bash", "Bash (git *)", '"!*"', '"?*"', '"(*)"', '"@*"', '["*", "$"]', '["!*"]', '["*", "*"]', '["Read", "$"]', '"Read!"', '"$Read, Bash"', "Read, *", "Bash(git", "Bash(a(b))",
     )),
@@ -787,7 +825,7 @@ def test_a_problem_plan_finds_stops_it_with_nothing_changed(tmp_path, monkeypatc
     before = everything(root)
     monkeypatch.chdir(root)
     assert cli.main(["import"]) == 1
-    assert "was edited by hand" in capsys.readouterr().err and everything(root) == before
+    assert "was edited after asink wrote it" in capsys.readouterr().err and everything(root) == before
 
 
 def test_too_much_for_agents_toml(tmp_path, monkeypatch, capsys, asked):
