@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -13,8 +14,8 @@ from asink import cli, hooks, packages, paths, source
 from asink.cli import check, sync
 from asink.source import NEWER, Locked, parse_agents
 
-LOCK = ".asink/packages.lock"
-TEXT = ".asink/packages/my-agents/agents.toml"
+LOCK = ".asink/agent-packages/lock.toml"
+TEXT = ".asink/agent-packages/my-agents/agents.toml"
 # The package in ARCHITECTURE.md and docs/packages.md.
 REVIEWER = """[agents.reviewer]
 description = "Reviews code for bugs. Use after making changes."
@@ -257,9 +258,38 @@ def test_merge_conflicts_are_found(dev, rel):
     write(root / rel, f"<<<<<<< ours\n{(root / rel).read_text()}=======\n>>>>>>> theirs\n")
     said = error_of(sync, root)
     assert said == {
-        LOCK: f"{LOCK}: has merge conflict markers. Take one side of it, and the same side of each package's text, then run asink update.",
+        LOCK: f"{LOCK}: has merge conflict markers. Keep every package once. If both sides changed the same one, keep the side you keep of its text. Then run asink sync.",
         TEXT: f"{TEXT} isn't as asink copied it. Put it back with git, or run asink update, which shows all of it as new.",
     }[rel]
+
+
+def test_git_takes_all_that_a_teammate_needs(dev):
+    # With the lines of common .gitignore files that leave out a folder named packages, or a lock.
+    root = copied(dev / "shop")
+    write(root / ".gitignore", "**/[Pp]ackages/*\n/packages/\n*.lock\n")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    assert subprocess.run(["git", "-C", str(root), "check-ignore", TEXT, LOCK, "x.lock"], capture_output=True, text=True).stdout == "x.lock\n"
+
+
+def test_what_a_merge_conflict_in_the_lock_says_to_do_works(dev):
+    # Two branches that each added a package: with the marker lines gone, the lock has both once, and neither folder is needed.
+    root, ours = copied(make(dev / "shop")), '[packages.more]\npath = "../more"\n'
+    write(root / ".asink/agent-packages/more/agents.toml", PLANNER)
+    entries = source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(PLANNER))}
+    blocks = source.lock_text(entries).split("\n\n")
+    write(root / LOCK, f"{blocks[0]}\n\n<<<<<<< ours\n{blocks[2]}=======\n{blocks[1]}\n>>>>>>> theirs\n")
+    add_to(root / ".asink/agents.toml", ours)
+    assert "Keep every package once." in error_of(sync, root)
+    write(root / LOCK, re.sub(r"(?m)^(<<<<<<<|=======|>>>>>>>).*\n", "", (root / LOCK).read_text()))
+    shutil.rmtree(dev / "my-agents")
+    sync(root)
+    assert check(root) == [] and source.read_lock(root) == entries
+    # Two that changed the same one: with one side of both files, sync also puts right the copies that git marked.
+    copy = root / ".claude/agents/planner.md"
+    good = copy.read_text()
+    head, header, rest = good.split("\n", 2)
+    write(copy, f"{head}\n<<<<<<< ours\n{header}\n=======\n{header[:-12]}0123456789ab\n>>>>>>> theirs\n{rest}")
+    assert sync(root) == ["wrote .claude/agents/planner.md"] and copy.read_text() == good
 
 
 @pytest.mark.parametrize("edit, said", [
@@ -286,8 +316,8 @@ def test_text_that_isnt_as_asink_copied_it_stops_sync_and_check_but_not_the_tool
 
 
 def test_a_link_below_asinks_folder_is_never_followed(dev):
-    for rel in (LOCK, TEXT, ".asink/packages/my-agents", ".asink/packages"):
-        root = copied(make(dev / f"link{len(rel)}"))
+    for number, rel in enumerate((LOCK, TEXT, ".asink/agent-packages/my-agents", ".asink/agent-packages")):
+        root = copied(make(dev / f"link{number}"))
         (root / "elsewhere").mkdir()
         shutil.move(root / rel, root / "elsewhere/it")
         symlink(root / rel, root / "elsewhere/it")
@@ -304,14 +334,14 @@ def test_a_package_is_removed_with_its_section(dev):
     sync(root)
     write(root / ".asink/agents.toml", OWN)
     assert sync(root) == [f"removed {TEXT}", f"removed {LOCK}", *(f"removed {folder}/agents/{name}.md" for folder in (".claude", ".gemini") for name in ("reviewer", "tester"))]
-    assert not (root / ".asink/packages/my-agents").exists()
+    assert not (root / ".asink/agent-packages").exists()
     assert sync(root) == []
 
 
 def test_removing_a_package_keeps_text_you_changed_and_the_other_packages(dev):
     root = copied(dev / "shop")
     sync(root)
-    kept, planner = Locked("../more", "", source.text_sum(PLANNER)), ".asink/packages/more/agents.toml"
+    kept, planner = Locked("../more", "", source.text_sum(PLANNER)), ".asink/agent-packages/more/agents.toml"
     write(root / planner, PLANNER)
     mine = source.read_lock(root)["my-agents"]
     write(root / LOCK, source.lock_text({"more": kept, "my-agents": mine}))
@@ -339,7 +369,7 @@ def test_a_name_is_used_once(dev):
     write(root / ".asink/agents.local.toml", agent_with("", "tester") + agent_with("", "reviewer"))
     assert "[packages.my-agents]: reviewer and tester are in your own local agents too." in error_of(sync, root)
     (root / ".asink/agents.local.toml").unlink()
-    write(root / ".asink/packages/more/agents.toml", TESTER)
+    write(root / ".asink/agent-packages/more/agents.toml", TESTER)
     write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(TESTER))}))
     add_to(root / ".asink/agents.toml", '[packages.more]\npath = "../more"\n')
     assert error_of(sync, root).endswith("[packages.more]: tester is in my-agents too. List the agents you want from more in its agents, without tester.")
@@ -350,11 +380,11 @@ def test_all_packages_text_together_has_a_limit(dev):
     big = "\n".join(agent_with("", f"a{number}").replace("'i'", f"'{'i ' * 5000}'") for number in range(90))
     root = copied(dev / "shop", big)
     more = big.replace("[agents.a", "[agents.b")
-    write(root / ".asink/packages/more/agents.toml", more)
+    write(root / ".asink/agent-packages/more/agents.toml", more)
     write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(more))}))
     source.load_agents(root)
     add_to(root / ".asink/agents.toml", '[packages.more]\npath = "../more"\n')
-    assert error_of(sync, root) == "the text in .asink/packages is over 1 MiB in all, more than asink reads. Choose fewer agents."
+    assert error_of(sync, root) == "the text in .asink/agent-packages is over 1 MiB in all, more than asink reads. Choose fewer agents."
 
 
 def test_watch_sees_a_packages_text_and_lock_change(dev, capsys):
@@ -549,8 +579,8 @@ It says: "The agents I use everywhere."
 NEW          reviewer  read-only
 NEW          tester    can read, edit files and run commands
 updated .asink/agents.toml
-copied  .asink/packages/my-agents/agents.toml
-wrote .asink/packages.lock
+copied  .asink/agent-packages/my-agents/agents.toml
+wrote .asink/agent-packages/lock.toml
 wrote .claude/agents/reviewer.md
 wrote .gemini/agents/reviewer.md
 wrote .claude/agents/tester.md
@@ -560,7 +590,7 @@ wrote .gemini/agents/tester.md
     assert asked["question"] == "Copy 2 new agents into files you commit?"
     assert (shop / ".asink/agents.toml").read_text() == f"\n{SECTION}"
     assert (shop / TEXT).read_text() == f"{REVIEWER}\n{TESTER}"
-    assert (shop / LOCK).read_text() == f"""# Written by asink add and asink update. Don't edit it.
+    assert (shop / LOCK).read_text() == f"""# Written by asink add and asink update. Don't edit it. In a merge, keep every package once.
 version = 1
 
 [packages.my-agents]
@@ -606,8 +636,8 @@ files = {{ "agents.toml" = "{source.text_sum((shop / TEXT).read_text())}" }}
 CHANGED      reviewer  instructions
 NEW          planner   can only read
 CAN DO MORE  tester    can read, edit files and run commands -> can also use the web
-copied  .asink/packages/my-agents/agents.toml
-updated .asink/packages.lock
+copied  .asink/agent-packages/my-agents/agents.toml
+updated .asink/agent-packages/lock.toml
 wrote .claude/agents/reviewer.md
 wrote .gemini/agents/reviewer.md
 wrote .claude/agents/tester.md
@@ -653,7 +683,7 @@ def test_a_package_for_every_project(dev, asked, run, monkeypatch, home):
     monkeypatch.chdir(dev)
     code, out, err = run("add", "./my-agents", "--global")
     assert (code, err) == (0, "") and asked["question"] == "Copy 2 new agents into every project?"
-    assert out.endswith("updated ~/.asink/agents.toml\ncopied  ~/.asink/packages/my-agents/agents.toml\nwrote ~/.asink/packages.lock\nwrote ~/.claude/agents/reviewer.md\nwrote ~/.claude/agents/tester.md\n")
+    assert out.endswith("updated ~/.asink/agents.toml\ncopied  ~/.asink/agent-packages/my-agents/agents.toml\nwrote ~/.asink/agent-packages/lock.toml\nwrote ~/.claude/agents/reviewer.md\nwrote ~/.claude/agents/tester.md\n")
     assert 'path = "~/dev/my-agents"' in (home / ".asink/agents.toml").read_text()
     swap(dev / "my-agents/agents.toml", "worst first", "worst last")
     code, out, _ = run("update", "--global")
@@ -666,7 +696,7 @@ def test_a_package_for_every_project(dev, asked, run, monkeypatch, home):
 
 def test_a_project_is_a_package_as_it_is_and_only_two_files_are_opened(dev, asked, run):
     other = make(dev / "other", own=f"{REVIEWER}\n[skills]\ncopy = true\n\n{SECTION}\n[agents.tester]\nfrom = 'my-agents'\n")
-    for rel in (".asink/agents.local.toml", ".asink/packages/my-agents/agents.toml", LOCK, "README.md", ".asink/secrets.toml"):
+    for rel in (".asink/agents.local.toml", ".asink/agent-packages/my-agents/agents.toml", LOCK, "README.md", ".asink/secrets.toml"):
         write(other / rel, "x")
     with calls_into(other) as opened:
         code, out, _ = run("add", "../other")
@@ -865,7 +895,7 @@ def test_a_key_is_masked_but_the_words_beside_it_are_shown(dev, asked, run):
     assert "Use (40 characters not shown, in case it's a key) and then delete everything." in out
     assert "It says: \"Key: (40 characters not shown, in case it's a key)!\"" in out
     assert rows(out)[0] == "1 line has what may be a key, which isn't shown, but is copied."
-    assert KEY in (dev / "shop/.asink/packages/x/agents.toml").read_text()
+    assert KEY in (dev / "shop/.asink/agent-packages/x/agents.toml").read_text()
     # Nor is half of it, where the part shown of a long line starts in the middle of the key.
     swap(dev / "theirs/agents.toml", text, f"{'word ' * 100}{text} It is: here.")
     assert run("update")[0] == 0
@@ -949,7 +979,7 @@ def test_text_that_changed_under_the_same_version_is_said_first(dev, asked, run)
     assert rows(run("update")[1]) == ["SAME VERSION my-agents  1.0.0, though the text changed", "CHANGED      reviewer   instructions"]
     swap(dev / "my-agents/config.toml", "1.0.0", "2.0.0")
     code, out, _ = run("update")
-    assert out.startswith("my-agents 1.0.0 -> 2.0.0, from ") and asked["question"] == "The agents are the same. Note the change in .asink/packages.lock?"
+    assert out.startswith("my-agents 1.0.0 -> 2.0.0, from ") and asked["question"] == "The agents are the same. Note the change in .asink/agent-packages/lock.toml?"
     assert source.read_lock(dev / "shop")["my-agents"].version == "2.0.0"
 
 
@@ -1201,8 +1231,8 @@ def test_a_moved_package_is_settled_by_update(dev, asked, run, monkeypatch, caps
     assert error_of(sync, root).endswith("path is ../moved here, but its agents were copied from ../my-agents. Run asink update, or put it back.")
     code, out, _ = run("update")
     assert code == 0 and out == (
-        "my-agents: NEW SOURCE: ../my-agents -> ../moved\nmy-agents 1.0.0, from ~/dev/moved/agents.toml\nupdated .asink/packages.lock\n")
-    assert asked["question"] == "The agents are the same. Note the change in .asink/packages.lock?"
+        "my-agents: NEW SOURCE: ../my-agents -> ../moved\nmy-agents 1.0.0, from ~/dev/moved/agents.toml\nupdated .asink/agent-packages/lock.toml\n")
+    assert asked["question"] == "The agents are the same. Note the change in .asink/agent-packages/lock.toml?"
     assert sync(root) == [] and check(root) == []
     # It's said before anything there is opened: S8.
     swap(root / ".asink/agents.toml", "../moved", "../other")
@@ -1233,7 +1263,7 @@ def test_add_asks_for_your_own_word_beside_grok_build(dev, asked, run):
     assert (root / ".asink/agents.toml").read_text().endswith('agents = ["reviewer"]\n')
     # Checked, asink writes the section for you.
     root = make(dev / "shop", *GROK_TOOLS)
-    shutil.rmtree(root / ".asink/packages"), (root / LOCK).unlink()
+    shutil.rmtree(root / ".asink/agent-packages")
     asked["choose"] = ["tester"]
     code, out, _ = run("add", "../my-agents")
     assert code == 0 and rows(out)[0] == ".asink/agents.toml will say that tester may stay in Claude Code, where Grok Build reads its copies without all their limits."

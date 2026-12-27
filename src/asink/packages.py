@@ -1,5 +1,5 @@
 """Packages: agents from a folder outside the project. asink add and asink update read that folder, show you the text and what changed, and copy it into
-.asink/packages/ once you say yes. Everything else in asink reads only that copy, through source.py. cli.py gives plan(), and the checkboxes."""
+.asink/agent-packages/ once you say yes. Everything else in asink reads only that copy, through source.py. cli.py gives plan(), and the checkboxes."""
 
 from __future__ import annotations
 

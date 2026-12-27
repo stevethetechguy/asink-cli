@@ -57,7 +57,7 @@ asink is a command-line program that one person runs on their own computer, with
 | `asink sync --hook`, run by a tool | The tool's session | A sync, at session start and after an edit |
 | `asink hook --global` | The tool's session | Your own hook scripts |
 | A package's `agents.toml` and `config.toml` | Whoever can change its folder | What `asink add` and `asink update` print, and once you say yes, `.asink/` and the copies |
-| `path` in `[packages.<name>]`, and `.asink/packages.lock` | The project | Which folder `asink update` reads, and which files in `.asink/packages/` a sync removes |
+| `path` in `[packages.<name>]`, and `.asink/agent-packages/lock.toml` | The project | Which folder `asink update` reads, and which files in `.asink/agent-packages/` a sync removes |
 | `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI. On Windows, it only prints that command. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
 | `plugin/skills/asink/SKILL.md`, and the docs it links to | Anyone who can merge to `main` | An AI that can run commands as you |
@@ -244,7 +244,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | Opening a link that leads to another computer | `_check_way` in `paths.py`, called before a project's file is opened | Tests that plant a link in each place asink opens. On Windows, a named pipe would show a file's link being opened, and a record of Python's own calls a folder's. With the check switched off, both do. |
 | Opening a network path that a package's `path` names, or a link on its way leads to | `folder_outside` and `check_links_outside` in `paths.py`, called before a package's folder is opened | Tests with every form of such a path, and with links that a named pipe on Windows would show being opened |
 | A package's words taken for asink's | `show_text` in `packages.py`, the only function that prints its text | A test that a package's rows are never asink's, also where a line wraps |
-| Text nobody approved | The hash in `.asink/packages.lock`, checked at each sync | Tests that edit the text, the lock and `path` |
+| Text nobody approved | The hash in `.asink/agent-packages/lock.toml`, checked at each sync | Tests that edit the text, the lock and `path` |
 | Running a project's program by name | `_find_program` in `paths.py`, and `_to_paste` for the command `asink upgrade` gives on Windows | Tests with a program of the same name in the current folder, one of them pasting that command into cmd and PowerShell on Windows |
 | Losing your files | Headers, fingerprints, the records of MCP servers and permissions, and the order in which `import_agents` in `cli.py` saves and replaces | Tests that edit, add and interrupt, and one that stops an import at each step |
 | Injected fields and text | A closed list of fields, one escaping function per format, `_named` and `escaped` | Tests with hostile values |

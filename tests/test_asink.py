@@ -3656,7 +3656,7 @@ LEADS_AWAY = r"(\S+) is a link, or goes through one, to a network or device path
 LINKED_PLACES = [
     ".agents", ".agents/agents", ".agents/agents/mine.md", ".agents/agents/x.md", ".agents/asink.exe", ".agents/hooks.json",
     ".asink", ".asink/agents.local.toml", ".asink/agents.toml", ".asink/asink.cmd", ".asink/config.toml", ".asink/imported",
-    ".asink/packages", ".asink/packages.lock",
+    ".asink/agent-packages", ".asink/agent-packages/lock.toml",
     ".claude", ".claude/agents", ".claude/agents/mine.md", ".claude/agents/one/two", ".claude/agents/one/x.md", ".claude/agents/x.md", ".claude/settings.json",
     ".claude/skills", ".agents/skills",
     ".codex", ".codex/agents", ".codex/agents/mine.toml", ".codex/agents/x.toml", ".codex/hooks.json",
@@ -3766,7 +3766,7 @@ def test_a_folders_link_isnt_opened_either(tmp_path, monkeypatch, capsys, place,
         for run in (find_root, cli.report, init, cli.import_agents):
             with contextlib.suppress(OSError, ValueError):
                 run(root)
-    assert opened or place == ".asink/packages"  # which asink opens only for a package. test_packages.py tries it with one.
+    assert opened
 
 
 @pytest.mark.parametrize("shape", ["itself", "through a link"])

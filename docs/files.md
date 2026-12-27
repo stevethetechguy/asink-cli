@@ -12,7 +12,7 @@
 
 With `[skills]` on, Claude Code gets a copy of each skill too, in `.claude/skills/<name>/`. The other tools read `.agents/skills/` itself: see [Skills](skills.md).
 
-With a [package](packages.md), asink also writes the text of its agents in `.asink/packages/<name>/agents.toml`, and where that text came from, its version and its hash in `.asink/packages.lock`. Commit both, and don't edit them. asink removes them once the package is out of `.asink/agents.toml`, unless someone changed the text, which is an error. No link can lead to them or go through `.asink/packages/`. `asink add` and `asink update` also read the package's own folder, but only its `agents.toml` and `config.toml`, there or in its `.asink/`, and never through a link that leads out of it.
+With a [package](packages.md), asink also writes the text of its agents in `.asink/agent-packages/<name>/agents.toml`, and where that text came from, its version and its hash in `.asink/agent-packages/lock.toml`. Commit both, and don't edit them. asink removes them once the package is out of `.asink/agents.toml`, unless someone changed the text, which is an error. No link can lead to them or go through `.asink/agent-packages/`. `asink add` and `asink update` also read the package's own folder, but only its `agents.toml` and `config.toml`, there or in its `.asink/`, and never through a link that leads out of it.
 
 Grok Build comes in two forms. Its Terminal UI, the `grok` command, reads `.grok/`, and its Agents Window, which was Cursor, reads `.cursor/`. The Terminal UI reads `.cursor/hooks.json` too, but runs asink's hook only once, since it's the same in both files. Grok Build loads a project's agents, and runs its hooks, only once you trust the folder.
 

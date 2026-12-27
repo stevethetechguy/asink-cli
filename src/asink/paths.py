@@ -25,7 +25,9 @@ MARKDOWN_FOLDERS = {
 }
 CODEX_FOLDER = ".codex/agents"
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
-PACKAGES = ".asink/packages"  # the text of each package's agents, in a folder with its name
+# The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
+# files leave out, so that git takes all of it.
+PACKAGES = ".asink/agent-packages"
 # Each tool, as named in config.toml: its name on screen, the formats it reads agents in
 # (a key of MARKDOWN_FOLDERS, or "codex"), and the settings files that hold its hooks. Grok Build
 # comes as a Terminal UI, which reads .grok/, and an Agents Window, the former Cursor, which reads .cursor/.
@@ -475,7 +477,7 @@ def _remove(root: Path, rel: str) -> None:
     a folder, as is a package's text, so its folders go too, once they're empty."""
     folder, _, name = rel.rpartition("/")
     (_inside(root, folder) / name).unlink(missing_ok=True)  # missing_ok: a hook running at the same time may have removed it
-    while folder.startswith((f"{SKILL_COPIES}/", f"{PACKAGES}/")):
+    while folder.startswith((f"{SKILL_COPIES}/", PACKAGES)):
         try:
             _inside(root, folder).rmdir()
         except OSError:  # not empty, or a hook running at the same time has removed it

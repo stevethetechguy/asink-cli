@@ -72,8 +72,8 @@ NEW          reviewer  read-only
 NEW          tester    can read, edit files and run commands
 ? Copy 2 new agents into files you commit? (y/N) y
 updated .asink/agents.toml
-copied  .asink/packages/my-agents/agents.toml
-wrote .asink/packages.lock
+copied  .asink/agent-packages/my-agents/agents.toml
+wrote .asink/agent-packages/lock.toml
 wrote .claude/agents/reviewer.md
 wrote .gemini/agents/reviewer.md
 wrote .claude/agents/tester.md
@@ -138,11 +138,11 @@ agents = ["tester"]
   ```
 
   It can set `model`, `tools`, `can`, `readonly` and `mcp`. It can only make the agent's limits stricter. `mcp` is the exception: it can name your own servers, and `asink check` then says so.
-- **To change its text, or allow it more,** make it your own agent: copy its section from `.asink/packages/my-agents/agents.toml` into `.asink/agents.toml`, and take it out of the package's `agents`.
+- **To change its text, or allow it more,** make it your own agent: copy its section from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`, and take it out of the package's `agents`.
 - **If the folder moves,** change `path`, then run `asink update`. Until then, `asink sync` stops.
 - **To remove the package,** delete its section, and those with `from` for it. The next `asink sync` removes its files and the copies.
 
-Don't edit the files in `.asink/packages/`, or `.asink/packages.lock`, which says what they should be. If they differ, `asink sync` and `asink check` stop, and `asink update` shows you all of the text as new.
+Don't edit the files in `.asink/agent-packages/`, or `.asink/agent-packages/lock.toml`, which says what they should be. If they differ, `asink sync` and `asink check` stop, and `asink update` shows you all of the text as new.
 
 ## Good to know
 

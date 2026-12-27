@@ -1,5 +1,5 @@
 """asink's own files, .asink/agents.toml, .asink/agents.local.toml and .asink/config.toml: reading and checking them. Also the agents from packages,
-whose text is in .asink/packages/, checked against .asink/packages.lock, with your changes to them."""
+whose text is in .asink/agent-packages/, checked against the lock there, with your changes to them."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ SOURCE = ".asink/agents.toml"
 LOCAL_SOURCE = ".asink/agents.local.toml"
 LOCAL = ".local"
 CONFIG = ".asink/config.toml"
-LOCK = ".asink/packages.lock"  # where each package's text came from, and its hash
+LOCK = f"{PACKAGES}/lock.toml"  # where each package's text came from, and its hash
 MOST_SOURCE = 1024 * 1024  # bytes in any of them, since asink hook reads agents.toml before every shell command
 MOST_PARTS = 50  # in one TOML key or [header], with dots between them. Python's reader takes time that grows with their number squared.
 MOST_PROBLEMS, MOST_SAID = 20, 2000  # reported at once, and characters in each, which only a name or list made to be long reaches
@@ -628,7 +628,7 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
     text = _unlinked(root, LOCK, new)
     if text is None:
         return {}
-    data = parse_sections(text, LOCK, "Take one side of it, and the same side of each package's text, then run asink update.")
+    data = parse_sections(text, LOCK, f"Keep every package once. If both sides changed the same one, keep the side you keep of its text. Then run {_command(root, 'sync')}.")
     try:
         lock = {name: Locked(entry["path"], entry.get("version", ""), entry["files"]["agents.toml"]) for name, entry in data["packages"].items()}
         good = all(not name_problem(name) and isinstance(entry.path, str) and VERSION.fullmatch(entry.version or "0") for name, entry in lock.items())
@@ -642,7 +642,7 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
 
 def lock_text(lock: dict[str, Locked]) -> str | None:
     """What the lock says for these, or None for none, since it's then not needed."""
-    lines = ["# Written by asink add and asink update. Don't edit it.", "version = 1"]
+    lines = ["# Written by asink add and asink update. Don't edit it. In a merge, keep every package once.", "version = 1"]
     for name, entry in sorted(lock.items()):
         lines += ["", f"[packages.{name}]", f"path = {_string(entry.path)}", *([f"version = {_string(entry.version)}"] if entry.version else [])]
         lines.append(f'files = {{ "agents.toml" = "{entry.sum}" }}')
