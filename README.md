@@ -119,4 +119,4 @@ Issues and pull requests are welcome: see [CONTRIBUTING.md](https://github.com/s
 
 ## License
 
-[MIT](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE)
+The code is [MIT](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE), but the asink name and logo aren't covered by it.
