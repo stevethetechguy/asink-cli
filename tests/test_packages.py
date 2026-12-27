@@ -397,7 +397,7 @@ def test_a_name_is_used_once(dev):
     write(root / ".asink/agent-packages/more/agents.toml", TESTER)
     write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(TESTER))}))
     add_to(root / ".asink/agents.toml", '[packages.more]\npath = "../more"\n')
-    assert error_of(sync, root).endswith("[packages.more]: tester is in my-agents too. List the agents you want from more in its agents, without tester.")
+    assert error_of(sync, root)== ".asink/agents.toml: [packages.my-agents] and [packages.more] both have tester. List the agents you want from one of them in its agents, without tester."
 
 
 def test_all_packages_text_together_has_a_limit(dev):
@@ -1328,10 +1328,10 @@ def test_update_finishes_what_was_stopped_halfway(dev, asked, run, monkeypatch, 
 
     with monkeypatch.context() as patch:
         patch.setattr(packages, "_write", failing)
-        code, out, _ = run("add", "../my-agents")
+        code, out, err = run("add", "../my-agents")
     assert code == 1
     if stop == 1:  # nothing is written yet, so there's nothing to finish
-        assert (dev / "shop/.asink/agents.toml").read_text() == "" and "Stopped" not in out
+        assert (dev / "shop/.asink/agents.toml").read_text() == "" and "Stopped" not in out and err == "asink: [Errno 28] No space left on device\n"
         return
     assert "Stopped before the end. Run asink update to finish, then asink sync." in out
     assert error_of(sync, dev / "shop") == ".asink/agents.toml: [packages.my-agents]: its agents haven't been copied yet. Run asink update."
@@ -1414,7 +1414,7 @@ def test_an_update_stops_for_a_package_with_a_problem_and_goes_on_with_the_other
     write(dev / "my-agents/agents.toml", TESTER)
     swap(dev / "more/agents.toml", "nothing", "no file")
     code, out, err = run("update")
-    assert code == 1 and err == "asink: .asink/agents.toml: [packages.my-agents]: reviewer isn't in the package now, so take it out of agents.\n"
+    assert code == 1 and err == "asink: .asink/agents.toml: [packages.my-agents]: reviewer isn't in the package now, so take it out of agents.\n"  # and more changed
     assert "+Write the plan. Change no file." in out and asked["question"] == "Copy 1 changed agent into files you commit?"
     assert "no file" in (dev / "shop/.claude/agents/planner.md").read_text() and check(dev / "shop") == []
 
@@ -1425,7 +1425,7 @@ def test_an_update_that_brings_a_name_you_have_changes_nothing(dev, asked, run):
     add_to(dev / "my-agents/agents.toml", PLANNER)
     before = snapshot(dev / "shop")
     code, _, err = run("update")
-    assert (code, err) == (1, "asink: .asink/agents.toml: [packages.my-agents]: planner is in your own agents too. List the agents you want from my-agents in its agents, without planner.\n")
+    assert (code, err) == (1, "asink: .asink/agents.toml: [packages.my-agents]: planner is in your own agents too. List the agents you want from my-agents in its agents, without planner.\nNothing changed. Fix this, then run asink update again.\n")
     assert snapshot(dev / "shop") == before
 
 
@@ -1459,15 +1459,93 @@ def test_a_folder_that_isnt_here_leaves_its_agents_as_they_are(dev, asked, run):
     assert run("update", "my-agents")[0] == 1
 
 
-def test_a_problem_in_a_package_that_stays_as_it_is_is_said_before_the_question(dev, asked, run):
+NOTHING = "Nothing changed. Fix this, then run asink update again.\n"
+
+
+@pytest.fixture
+def two(dev, asked, run):
+    """The project with two packages, of which more has a change."""
     package(dev / "more", PLANNER, about=None)
     run("add", "../my-agents"), run("add", "../more")
-    shutil.rmtree(dev / "my-agents")
-    add_to(dev / "shop" / TEXT, "# x\n")
     swap(dev / "more/agents.toml", "nothing", "no file")
-    before, asked["question"] = snapshot(dev), None
+    asked["question"] = None
+    return dev
+
+
+def test_a_problem_in_a_package_that_stays_as_it_is_is_said_before_the_question(two, asked, run):
+    add_to(two / "shop" / TEXT, "# x\n")
+    before = snapshot(two)
+    code, _, err = run("update", "more")
+    assert (code, err) == (1, f"asink: {TEXT} isn't as asink copied it. Put it back with git, or run asink update, which shows all of it as new.\n{NOTHING}")
+    assert asked["question"] is None and snapshot(two) == before
+
+
+@pytest.mark.parametrize("edited, of, path", [("tester", "my-agents", "../my-agents"), ("planner", "more", "../more")])
+def test_a_copy_you_edited_is_said_once_and_of_its_package(two, asked, run, edited, of, path):
+    # Whichever package comes first.
+    add_to(two / f"shop/.claude/agents/{edited}.md", "More.\n")
+    before = snapshot(two)
     code, _, err = run("update")
-    assert code == 1 and f"asink: {TEXT} isn't as asink copied it. " in err and asked["question"] is None and snapshot(dev) == before
+    assert code == 1 and err.count(".md was edited after asink wrote it.") == 1 and f"It's from the package {of}. To keep the change, make it in {path}, " in err and err.endswith(f"run asink sync.\n{NOTHING}")
+    assert asked["question"] is None and snapshot(two) == before
+
+
+def test_a_problem_that_every_package_has_is_said_once(two, asked, run):
+    write(two / "shop/asink.cmd", "")
+    code, _, err = run("update")
+    assert code == 1 and err.count("asink.cmd is in the project.") == 1 and err.endswith(NOTHING) and asked["question"] is None
+
+
+def test_a_file_in_the_way_of_one_package_doesnt_stop_the_others(two, asked, run):
+    add_to(two / "my-agents/agents.toml", f"\n{agent_with('', 'extra')}")
+    write(two / "shop/.claude/agents/extra.md", "mine")
+    code, _, err = run("update")
+    assert code == 1 and err == "asink: .claude/agents/extra.md has no asink header, so asink won't overwrite it. Move the file out, or take my-agents without extra.\n"
+    assert "no file" in (two / "shop/.claude/agents/planner.md").read_text() and check(two / "shop") == []
+
+
+def test_a_name_that_an_update_brings_from_another_package_is_said_once_of_both(two, asked, run):
+    add_to(two / "my-agents/agents.toml", f"\n{PLANNER}")
+    before = snapshot(two)
+    code, _, err = run("update")
+    assert (code, err) == (1, f"asink: .asink/agents.toml: [packages.my-agents] and [packages.more] both have planner. List the agents you want from one of them in its agents, without planner.\n{NOTHING}")
+    assert asked["question"] is None and snapshot(two) == before
+
+
+@pytest.mark.parametrize("edit, so", [
+    (lambda root: swap(root / ".asink/agents.toml", "../my-agents", "../gone"), "../gone isn't on this computer, so nothing was copied from it. Put the folder there, or put path back to ../my-agents."),
+    (lambda root: write(root / LOCK, re.sub(r"(?s)\n\[packages.my-agents\].*", "", (root / LOCK).read_text())), (
+        "../my-agents isn't on this computer, so nothing was copied from it. Put the folder there, or delete [packages.my-agents] and each section with from for it.")),
+    (lambda root: add_to(root / TEXT, "# x\n"), f"../my-agents isn't on this computer, so asink can't copy it again. Put the folder there, or put {TEXT} back with git."),
+])
+def test_a_package_that_isnt_here_and_cant_stay_as_it_is_says_what_to_do(two, asked, run, edit, so):
+    # Never to run asink update, which is what says it. It stops the others too, as asink sync would stop at it.
+    edit(two / "shop")
+    shutil.rmtree(two / "my-agents")
+    before = snapshot(two)
+    code, out, err = run("update")
+    assert (code, err) == (1, NOTHING) and out.splitlines()[-1] == f"my-agents: {so}" and asked["question"] is None
+    # Alone, there's nothing else to say.
+    code, out, err = run("update", "my-agents")
+    assert (code, err) == (1, "") and out == f"{'my-agents: NEW SOURCE: ../my-agents -> ../gone' + chr(10) if 'gone' in so else ''}my-agents: {so}\n"
+    assert snapshot(two) == before
+
+
+@pytest.mark.parametrize("rel, text", [(".asink/agents.toml", "x = "), (LOCK, "x = 1\n"), (".asink/config.toml", "tools = 1")])
+def test_a_mistake_in_asinks_own_files_stops_update_with_the_same_last_line(two, run, rel, text):
+    write(two / "shop" / rel, text)
+    code, _, err = run("update")
+    assert code == 1 and err.startswith("asink: .asink/") and err.endswith(NOTHING)
+    assert NOTHING not in run("add", "../my-agents")[2] and NOTHING not in run("sync")[2]
+
+
+def test_a_first_write_that_fails_says_that_nothing_changed(two, asked, run, monkeypatch):
+    def failing(*given, **options):
+        raise OSError(28, "No space left on device", str(two / "shop/x"))
+
+    monkeypatch.setattr(packages, "_write", failing)
+    code, out, err = run("update")
+    assert code == 1 and "Stopped" not in out and err == f"asink: No space left on device: ~/dev/shop/x\n{NOTHING}"
 
 
 def test_add_and_update_say_which_tools_an_agent_isnt_in(dev, asked, run):
@@ -1503,13 +1581,7 @@ def test_a_moved_package_is_settled_by_update(dev, asked, run, monkeypatch, caps
         raise ValueError("stopped")
 
     monkeypatch.setattr(packages, "read_files", read_files)
-    assert run("update")[2] == "asink: stopped\n"
-
-
-def test_a_moved_package_that_isnt_here_says_what_to_do(dev, asked, run):
-    run("add", "../my-agents")
-    swap(dev / "shop/.asink/agents.toml", "../my-agents", "../gone")
-    assert run("update")[1].endswith("my-agents: ../gone isn't on this computer, so nothing was copied from it. Put the folder there, or put path back to ../my-agents.\n")
+    assert run("update")[2] == "asink: stopped\nNothing changed. Fix this, then run asink update again.\n"
 
 
 # Beside Grok Build: S1.

@@ -20,7 +20,7 @@ from .importer import _may, _section, with_sections
 from .paths import TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown
 from .skills import make_changes
 from .source import (
-    CONFIG, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, _and, _count, _safe, _string, changed_agents, check_tools, decoded, gains, goes_to, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text, loose_in_grok,
+    CONFIG, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, Problems, _and, _count, _safe, _string, changed_agents, check_tools, decoded, gains, goes_to, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text, loose_in_grok,
     own_agents, package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages, refuse, text_sum, unless_used,
 )
 
@@ -40,6 +40,10 @@ TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes 
 
 class NotHere(ValueError):
     """A package's folder that isn't on this computer."""
+
+
+class Unchanged(Problems):
+    """What stopped asink before it wrote anything. asink update then says so, since you may have read other packages' changes first."""
 
 
 @dataclass(frozen=True)
@@ -299,8 +303,9 @@ def _write_all(root: Path, before: dict[str, bytes | None], files: dict[str, str
     """Write what you said yes to: agents.toml, then the packages' text, then the lock, then the copies. Stopped before the end, asink update finishes."""
     if changed := [rel for rel, data in before.items() if _whole(root, rel) != data]:
         raise ValueError(f"{_and(changed)} changed while asink asked you, so asink changed nothing. Run it again.")
-    changes, written = plan(root, files=files), False
+    written = False
     try:
+        changes = plan(root, files=files)
         for rel in sorted(files, key=lambda rel: (rel != SOURCE, rel == LOCK)):
             _write(root, rel, changes.pop(rel), lasting=True)
             written = True
@@ -308,9 +313,11 @@ def _write_all(root: Path, before: dict[str, bytes | None], files: dict[str, str
             print(shown(f"{did} {rel}", root))
         for change in make_changes(root, changes):
             print(shown(change, root))
-    except BaseException:
+    except BaseException as error:
         if written:
             print(f"Stopped before the end. Run {_command(root, 'update')} to finish, then {_command(root, 'sync')}.")
+        elif isinstance(error, (OSError, ValueError)):
+            raise Unchanged(problems_in(error)) from None
         raise
 
 
@@ -438,8 +445,11 @@ def _with_changes(source: str, changes: dict[str, dict], *sections: str) -> str:
 def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     """asink update: show what changed in the packages' folders, ask once, then copy it. Gives the exit code. A package with a problem is left as it is, and the others go on."""
     before = {rel: _whole(root, rel) for rel in (SOURCE, CONFIG, LOCK)}
-    own_agents(root)  # so agents.toml is known to be right
-    packages, lock, tools = read_packages(root), read_lock(root), load_config(root)
+    try:
+        own_agents(root)  # so agents.toml is known to be right
+        packages, lock, tools = read_packages(root), read_lock(root), load_config(root)
+    except (OSError, ValueError) as error:
+        raise Unchanged(problems_in(error)) from None
     if name and name not in [package.name for package in packages]:
         raise ValueError(f"{SOURCE} has no package named {_safe(name, chr(34))}. To upgrade asink itself, run asink upgrade.")
     if not packages:
@@ -448,6 +458,8 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     packages = [package for package in packages if name in (None, package.name)]
     waiting = {package.name for package in packages}  # not read yet, or with a problem
     files, rows, notes, code = {}, [], [], 0
+    said: set[str] = set()  # each problem, since one in a file that they share comes up for every package
+    stuck = []  # what to say of each package whose folder isn't here, and that can't stay as it is
     for package in packages:
         rel, entry = package_rel(package.name), lock.get(package.name)
         moved = entry is not None and entry.path != package.path
@@ -468,16 +480,21 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             if changes:
                 planned[SOURCE] = _with_changes(files.get(SOURCE) or before[SOURCE].decode("utf-8", "surrogateescape"), changes)
                 here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")
-            plan(root, files=planned, agents=load_agents(root, planned, waiting - {package.name}))
+            plan(root, files=planned, skip=waiting - {package.name})
         except NotHere as error:
-            so = "it stays as it is." + (" The agents copied from it still work." if old is not None else "")
+            code, start = 1, f"{package.name}: {error}, so"
             if moved:
-                so = f"nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}."
-            _say(shown(f"{package.name}: {error}, so {so}", root))
-            code = 1
+                stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}.")
+            elif not entry:
+                stuck.append(f"{start} nothing was copied from it. Put the folder there, or delete [packages.{package.name}] and each section with from for it.")
+            elif old is None:
+                stuck.append(f"{start} asink can't copy it again. Put the folder there, or put {rel} back with git.")
+            else:
+                _say(shown(f"{start} it stays as it is. The agents copied from it still work.", root))
             continue
         except (OSError, ValueError) as error:
-            _say_problems(root, problems_in(error))
+            _say_problems(root, [problem for problem in problems_in(error) if problem not in said])
+            said.update(problems_in(error))
             code = 1
             continue
         waiting.discard(package.name)
@@ -501,9 +518,16 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         if entry and _older(offer.version, entry.version):
             rows.append(Row("OLDER", package.name, f"{entry.version} -> {offer.version}"))
         notes += [*(f"{line}." for line in _will_say(changes)), *([others] if others else []), *(f"{line}." for line in left_out(here, tools) if changed)]
+    for line in stuck:
+        _say(shown(line, root))
+    if said and not files or stuck and files:
+        raise Unchanged([])
     if not files:
         return code
-    plan(root, files=files)  # with every package, so a problem in one that was left as it is counts too
+    try:
+        plan(root, files=files)  # with every package, so a problem in one that was left as it is counts too
+    except (OSError, ValueError) as error:
+        raise Unchanged([problem for problem in problems_in(error) if problem not in said]) from None
     if any(row.loose for row in rows):
         notes.insert(0, f"{ABOUT_GROK} {unless_used(root)}")
     if rows or notes:

@@ -21,7 +21,7 @@ from .entries import _check_hook_commands, _check_python, _hook_files, _hook_not
 from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hooks
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
-from .packages import add_package, update_packages
+from .packages import Unchanged, add_package, update_packages
 from .paths import (
     CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
     _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
@@ -91,7 +91,7 @@ def edited_by_hand(text: str) -> bool:
     """Whether a copy no longer matches the fingerprint asink wrote into it, or has lost it. A
     copy with a merge conflict at its header doesn't count: nobody needs it kept, so it's rewritten."""
     found, conflict = _header_in(text)
-    fingerprint = found.group(1)
+    fingerprint = found["sum"]
     unsigned = text.replace(f"Fingerprint: {fingerprint}", f"Fingerprint: {FINGERPRINT_SLOT}", 1)
     return not conflict and _fingerprint(unsigned) != fingerprint
 
@@ -152,7 +152,7 @@ def _check_set_up(root: Path) -> None:
 
 
 def plan(
-    root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (),
+    root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (), skip: Collection[str] = (),
 ) -> dict[str, str | None]:
     """Every change to make, as each file's new text, or None to remove it: the files given, by init, or by
     asink add and update, then the .gitignore lines that keep local agents out of git, then the text of packages
@@ -162,12 +162,13 @@ def plan(
     you make in a tool's folder are left alone. A copy edited by hand is an error, never
     overwritten, and so is an agent's limit that a tool can't enforce, a symlink that gives two tools
     one file for different copies, and a change one takes out of the project, all before any is made.
-    import gives the agents, before they're in agents.toml, and the originals, which are yours but can go, since it saves them first."""
+    import gives the agents, before they're in agents.toml, and the originals, which are yours but can go, since it saves them first.
+    update gives the packages to skip, whose agents and copies it hasn't come to yet."""
     _check_ways(root)
     _no_stand_ins(root)
     files = files or {}
     # next, so a project without asink's files hears about agents.toml, unless init is starting it
-    agents = load_agents(root, files) if agents is None else agents
+    agents = load_agents(root, files, skip) if agents is None else agents
     tools = load_config(root) if tools is None else tools
     refuse(_check_limits(root, agents, tools), Unenforced)
     wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
@@ -195,7 +196,7 @@ def plan(
         copy = root / folded.get(rel.casefold(), "")
         return copy != root and os.path.lexists(copy) and os.path.samestat(copy.lstat(), (root / rel).lstat())
 
-    stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) or rel in originals) and can_go(rel)]
+    stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) and _header_in(text)[0]["package"] not in skip or rel in originals) and can_go(rel)]
     changes = dict(files)
     # The .gitignore lines go before the copies, so git never sees a local agent's. init adds them before there is one.
     if not is_home(root) and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root)):
@@ -1020,5 +1021,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "init" and isinstance(error, Unenforced):  # which init finds before it changes any file
             command = _command(root, "init")
             print(f"{command} changed nothing. Fix the agents above, then run {command} again.", file=sys.stderr)
+        elif args.command == "update" and isinstance(error, Unchanged):
+            print(f"Nothing changed. Fix this, then run {_command(root, 'update')} again.", file=sys.stderr)
         return 1
     return 0

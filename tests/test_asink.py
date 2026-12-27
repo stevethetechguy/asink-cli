@@ -224,7 +224,7 @@ def test_an_agent_without_newer_fields_or_words_gets_the_copies_older_releases_w
     set_tools(root, *tools)
     sync(root)
     written = {rel: (root / rel).read_text() for rel in copies("x") if (root / rel).exists()}
-    assert {rel: source.HEADER.search(text).group(1) for rel, text in written.items()} == fingerprints
+    assert {rel: source.HEADER.search(text)["sum"] for rel, text in written.items()} == fingerprints
     assert not any(map(cli.edited_by_hand, written.values()))
 
 
