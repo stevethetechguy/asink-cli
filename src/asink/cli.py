@@ -24,12 +24,12 @@ from .mcp import report_servers, server_notice, sync_servers
 from .packages import add_package, update_packages
 from .paths import (
     CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
-    _from_home, _inside, _message, _named, _read, _real, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
+    _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Problems, Unenforced, _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated,
     goes_to, grok_problem, left_out, load_about, load_agents, load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock,
     read_packages, refuse, text_sum, unless_used, watched_packages,
 )
@@ -75,8 +75,8 @@ PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitig
 
 
 def _header(agent: Agent) -> str:
-    source = LOCAL_SOURCE if agent.local else SOURCE
-    return f"# {MARKER} from {source}. Edit that file instead. Fingerprint: {FINGERPRINT_SLOT}"
+    source = f"the package {agent.package}. Edit it there or in {SOURCE}" if agent.package else f"{LOCAL_SOURCE if agent.local else SOURCE}. Edit that file"
+    return f"# {MARKER} from {source} instead. Fingerprint: {FINGERPRINT_SLOT}"
 
 
 def _fingerprinted(text: str) -> str:
@@ -210,23 +210,47 @@ def plan(
     theirs = [rel for rel, text in current.items() if rel.casefold() in folded and text is not None and not generated(text) and rel not in originals]
     if theirs:  # such as your own agent with the same name, or a copy whose header was lost
         one = len(theirs) == 1
-        packages = sorted({agent.package for agent in agents if agent.package and any(Path(rel).stem.casefold() == agent.name for rel in theirs)})
+        packages = [f"{package} without {_and(names)}" for package, (_, names) in _by_package(agents, theirs).items() if package]
         raise ValueError(
             f"{', '.join(map(_named, theirs))} {'has' if one else 'have'} no asink header, so asink won't overwrite {'it' if one else 'them'}. "
             + (f"Move or delete {'it' if one else 'them'}, then run {_command(root, 'import')} again." if originals else  # the agent may not be in agents.toml yet
-               f"Leave the agent out of {_and(packages)}, or move {'the file' if one else 'those files'} out." if packages else
+               f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
-        one = len(edited) == 1
-        # The fingerprint doesn't say who edited it: you, a teammate, an AI or a formatter.
-        sources = dict.fromkeys(LOCAL_SOURCE if Path(rel).stem.endswith(LOCAL) and not is_home(root) else SOURCE for rel in edited)
-        raise ValueError(
-            f"{', '.join(map(_named, edited))} {'was' if one else 'were'} edited after asink wrote {'it' if one else 'them'}. To keep the change{'' if one else 's'}, "
-            f"make {'it' if one else 'them'} in {' and '.join(sources)}. Then delete {'the copy' if one else 'those copies'} and run {_command(root, 'sync')}."
-        )
+        raise Problems([*_say_edited(root, edited, agents, files)])
     return changes
+
+
+def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+    """These files, by the package that has the agent each is a copy of, or "" for your own, or one that's gone: the files, and the agents' names."""
+    known, found = {agent.stem: agent for agent in agents}, {}
+    for rel in rels:
+        agent = known.get(Path(rel).stem.casefold())
+        files, names = found.setdefault(agent.package if agent else "", ([], []))
+        files.append(rel)
+        names += [agent.name] if agent and agent.name not in names else []
+    return found
+
+
+def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[str, str | None]) -> Iterator[str]:
+    """What to do about copies edited by hand: for those of your own agents, then for each package's."""
+    paths = {package.name: package.path for package in read_packages(root, new)}
+    for package, (rels, names) in sorted(_by_package(agents, edited).items()):
+        one = len(rels) == 1
+        them, copies = ("it", "the copy") if one else ("them", "those copies")
+        start = f"{', '.join(map(_named, rels))} {'was' if one else 'were'} edited after asink wrote {them}."
+        keep = f"To keep the change{'' if one else 's'}, make {them} in"
+        # The fingerprint doesn't say who edited it: you, a teammate, an AI or a formatter.
+        if not package:
+            sources = dict.fromkeys(LOCAL_SOURCE if Path(rel).stem.endswith(LOCAL) and not is_home(root) else SOURCE for rel in rels)
+            yield f"{start} {keep} {' and '.join(sources)}. Then delete {copies} and run {_command(root, 'sync')}."
+            continue
+        yield (
+            f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {_named(_short(paths[package]))}, delete {copies} and run {_command(root, 'update')}. "
+            f"If that package isn't yours, make {them} in [agents.{names[0] if len(names) == 1 else '<name>'}] in {SOURCE}, with from = \"{package}\", delete {copies} and run {_command(root, 'sync')}."
+        )
 
 
 def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | None]:

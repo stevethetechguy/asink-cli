@@ -113,7 +113,7 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     text = decoded(files[f"{found[0]}agents.toml"], where)
     data = parse_sections(text, where, "Resolve the conflict there first.")
     if refused := [f"[{kind}]" for kind in ("mcp", "hooks", "permissions") if kind in data]:
-        raise ValueError(f"{where}: has {_and(refused)}, which a package can't bring, since they run programs or give power. asink takes nothing from it until they're out.")
+        raise ValueError(f"{where}: has {_and(refused)}. A package can't bring MCP servers, hooks or permissions. Take {'it' if len(refused) == 1 else 'them'} out first.")
     agents = parse_agents(text, where)
     if not agents:
         raise ValueError(f"{where}: has no agents of its own.")
@@ -322,7 +322,7 @@ def typed_path(root: Path, folder: str) -> str:
     folder_outside(root, folder)  # an error for a network path, before anything else is asked of it
     starts = ("./", "../", "/", "~/") + ((".\\", "..\\", "~\\") if os.name == "nt" else ())
     if folder not in (".", "..", "~") and not folder.startswith(starts) and not os.path.isabs(folder):
-        raise ValueError(f"for a folder, write {_named(f'./{folder}')}")
+        raise ValueError(f"Give the folder's path: {_named(f'../{folder}')} if it's next to this project, {_named(f'./{folder}')} if it's inside it.")
     here = Path.cwd().resolve()  # as root is
     path = folder_outside(here, folder)
     if os.path.isabs(folder) or folder.startswith("~") or is_home(root):
@@ -345,7 +345,8 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         raise ValueError(f"the package's name can't be {_named(name, chr(34))}: {problem}. Give it one with --name.")
     if other := next((package for package in packages if package.name == name), None):
         update = _command(root, "update")
-        raise ValueError(f"{SOURCE} has a package named {name} already, from {_named(_short(other.path))}. For its changes, run {update}. To add this one too, give it a name with --name.")
+        raise ValueError(f"{SOURCE} has a package named {name} already, from {_named(_short(other.path))}. For its changes, run {update}. "
+                         f"To choose other agents, change its agents line in {SOURCE}, then run {update}. To add this one too, give it a name with --name.")
     _say(shown(f"{_titled(name, offer.version)}, from {offer.where}", root))
     if offer.about:
         _say(f"It says: {json.dumps(offer.about, ensure_ascii=False)}")
