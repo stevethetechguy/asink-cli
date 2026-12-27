@@ -14,13 +14,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterator
 
 from . import __version__
 from .entries import _check_hook_commands, _check_python, _hook_files, _hook_notice, _hook_problems, _sync_hooks, gate_notice, report_gates, review_codex, switched_off, sync_gates
 from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hooks
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
+from .packages import add_package, update_packages
 from .paths import (
     CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
     _from_home, _inside, _message, _named, _read, _real, _to_paste, _where, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
@@ -153,7 +154,8 @@ def _check_set_up(root: Path) -> None:
 def plan(
     root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (),
 ) -> dict[str, str | None]:
-    """Every change to make, as each file's new text, or None to remove it: the files given, by init, then the .gitignore lines that keep local agents out of git, then the text of packages
+    """Every change to make, as each file's new text, or None to remove it: the files given, by init, or by
+    asink add and update, then the .gitignore lines that keep local agents out of git, then the text of packages
     no longer in agents.toml, removed, then the copies, with the
     old ones removed, including those of tools no longer in config.toml, or in tools if given,
     or in an agent's tools. Only files asink generated are ever removed or overwritten, so agents
@@ -598,6 +600,12 @@ def _checkboxes(question: str, choices: list[tuple[str, object, bool]], needs: s
     return chosen
 
 
+def _choose(question: str, choices: list[tuple[str, Any, bool]]) -> list:
+    """The agents you check. The checkboxes cut a line at the terminal's edge, which could hide what an agent can do, so it's put on several."""
+    columns = max(shutil.get_terminal_size().columns - 8, 20)
+    return _checkboxes(question, [(_on_rows(line, columns), one, checked) for line, one, checked in choices], one_by_one=True)
+
+
 def ask_tools(current: list[str]) -> list[str]:
     """Checkboxes for the tools, with the current ones checked."""
     return _checkboxes("Which tools do you use?", [(name, tool, tool in current) for tool, (name, _, _) in TOOLS.items()], "Choose at least one tool.")
@@ -659,9 +667,7 @@ def import_agents(root: Path) -> None:
     if unchecked > 1:
         look = f"{unchecked} aren't checked, because importing them would change what they can do, or drop what may be a limit. Read their lines first."
     print(f"{_count(found)}.{f' {look}' if unchecked else ''}")
-    # The checkboxes cut a line at the terminal's edge, which could hide what an agent would lose, so it's put on several.
-    columns = max(shutil.get_terminal_size().columns - 8, 20)
-    chosen: list[Found] = _checkboxes("Which agents should asink take over?", [(_on_rows(line, columns), one, checked) for line, one, checked in choices], one_by_one=True)
+    chosen: list[Found] = _choose("Which agents should asink take over?", choices)
     if not chosen:
         print("Nothing changed.")
         return
@@ -822,6 +828,9 @@ Start here:
 Also:
   check     report on asink's files and copies, and exit 1 if anything is wrong
   watch     sync on every change to .asink/agents.toml, or to a skill it copies
+  add       choose agents from a folder on your computer, such as ../my-agents,
+            and copy them into .asink/. It asks before it changes anything
+  update    show what changed in the folders you added, and copy it if you agree
   approve   approve the hooks in ~/.asink/agents.toml, after showing changes
   upgrade   upgrade asink to the newest version, or to the one you name.
             On Windows, give the command that does"""
@@ -861,6 +870,11 @@ def main(argv: list[str] | None = None) -> int:
     sync_command.add_argument("--hook", metavar="EVENT", help="for the tools' hooks, with the tool's event or antigravity: print nothing, or a problem as JSON for the AI and you, and exit 0")
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
+    add_command = commands.add_parser("add", parents=[home])
+    add_command.add_argument("folder", metavar="FOLDER", help="the folder with the agents, such as ../my-agents, or another project's")
+    add_command.add_argument("--name", metavar="NAME", help="what to call the package here, if its own name is taken")
+    update_command = commands.add_parser("update", parents=[home])
+    update_command.add_argument("name", nargs="?", metavar="NAME", help="one package, instead of all of them")
     upgrade_command = commands.add_parser("upgrade")
     upgrade_command.add_argument("version", nargs="?", metavar="VERSION", help="such as 0.12.0")
     args = parser.parse_args(argv)
@@ -915,7 +929,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # approve is only for your home folder, so it needs no --global.
         root = Path.home() if getattr(args, "home", False) or args.command == "approve" else find_root(Path.cwd())
-        if args.command in ("import", "sync", "watch"):  # and check, in its report, but not approve, which lets commands through again once ~/.asink is gone
+        if args.command in ("import", "sync", "watch", "add", "update"):  # and check, in its report, but not approve, which lets commands through again once ~/.asink is gone
             _check_set_up(root)
         if args.command == "check":
             lines, ok = report(root)
@@ -950,6 +964,10 @@ def main(argv: list[str] | None = None) -> int:
             return code
         elif args.command == "import":
             import_agents(root)
+        elif args.command == "add":
+            add_package(root, args.folder, args.name, plan, _choose)
+        elif args.command == "update":
+            return update_packages(root, args.name, plan)
         else:
             changes = sync(root)
             if not args.hook:  # a hook prints only JSON, which some tools insist on

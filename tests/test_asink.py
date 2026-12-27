@@ -4375,7 +4375,7 @@ def test_cli_help(args, code, capsys):
     out = capsys.readouterr().out
     assert out.startswith("usage: asink")
     start, also = out.split("Start here:")[1].split("\n\noptions:")[0].split("Also:")
-    assert [re.findall(r"^  (\w+) ", group, re.M) for group in (start, also)] == [["init", "import", "sync"], ["check", "watch", "approve", "upgrade"]]
+    assert [re.findall(r"^  (\w+) ", group, re.M) for group in (start, also)] == [["init", "import", "sync"], ["check", "watch", "add", "update", "approve", "upgrade"]]
     assert "On Windows, give the command that does" in also  # upgrade changes nothing there
     assert all(len(line) <= 80 for line in out.splitlines())
     assert "install" not in out  # installing is for asink itself: uv tool install asink-cli

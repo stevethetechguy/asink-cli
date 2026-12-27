@@ -369,13 +369,19 @@ def _section(agent: Agent) -> str:
     return "\n".join([*lines, "instructions = " + (f"'''\n{text}'''" if plain else _block(text))]) + "\n"
 
 
-def added_text(root: Path, text: str, agents: list[Agent]) -> str:
-    """agents.toml, given as it is, with sections for these agents at its end, or an error if it would then say anything but that."""
+def with_sections(text: str, sections: list[str]) -> str:
+    """agents.toml, given as it is, with these sections at its end, and line ends as it has them."""
     newline = "\r\n" if "\r\n" in text else "\n"
-    added = "".join(f"\n{_section(agent)}" for agent in agents).replace("\n", newline)
+    added = "".join(f"\n{section}" for section in sections).replace("\n", newline)
     new = f"{text}{'' if text.endswith(chr(10)) or not text else newline}{added}"
     if len(new.encode("utf-8", "surrogateescape")) > MOST_SOURCE:
         raise ValueError(f"{SOURCE} would be over 1 MiB, more than asink reads. Choose fewer agents.")
+    return new
+
+
+def added_text(root: Path, text: str, agents: list[Agent]) -> str:
+    """agents.toml, given as it is, with sections for these agents at its end, or an error if it would then say anything but that."""
+    new = with_sections(text, [_section(agent) for agent in agents])
     read = lambda text: parse_agents(text.removeprefix("\ufeff"), SOURCE, home=is_home(root))
     old = read(text)
     try:
