@@ -188,8 +188,9 @@ def test_a_packages_agents_are_synced_from_the_project_alone(dev, capsys):
 def test_the_hash_is_the_same_with_the_line_ends_git_gives_on_windows(dev):
     root = copied(dev / "shop")
     sync(root)
-    (root / TEXT).write_bytes((root / TEXT).read_bytes().replace(b"\n", b"\r\n"))
-    assert sync(root) == []
+    for end in ("\r\n", "\n"):
+        (root / TEXT).write_bytes((root / TEXT).read_text(encoding="utf-8").replace("\n", end).encode())
+        assert sync(root) == []
 
 
 @pytest.mark.parametrize("section, said", [
@@ -775,8 +776,7 @@ def test_a_network_path_is_never_opened(dev, asked, run, home, away, monkeypatch
     make(home, "claude-code")
     if path.startswith("../"):
         plain_link(dev / "link", away, folder=True)
-        plain_link(package(dev / "files") / "x", "y")
-        (dev / "files/agents.toml").unlink()
+        (package(dev / "files") / "agents.toml").unlink()
         plain_link(dev / "files/agents.toml", away)
         (package(dev / "settings") / "config.toml").unlink()
         plain_link(dev / "settings/config.toml", away)
