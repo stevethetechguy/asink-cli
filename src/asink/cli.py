@@ -549,7 +549,7 @@ def report(root: Path) -> tuple[list[str], bool]:
     lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
     if loose := sorted(agent.name for agent in agents if loose_in_grok(agent, load_config(root))):
         copies = "copy" if len(loose) == 1 else "copies"
-        lines.append(f"note   {_and(loose)} may have no limits in Grok Build, which also reads Claude Code's {copies}. {unless_used(root)}")
+        lines.append(f"note   {_and(loose, len(loose))} may have no limits in Grok Build, which also reads Claude Code's {copies}. {unless_used(root)}")
     lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)

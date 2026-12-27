@@ -1307,6 +1307,18 @@ def test_an_older_folder_is_said_first_if_it_leads_to_a_problem(dev, asked, run,
     assert snapshot(dev) == before and asked["question"] is None
 
 
+def test_an_older_folder_isnt_said_without_a_problem_to_go_with_it(two, asked, run):
+    # Both folders are older, and have the same problem, which is said once, with the first.
+    for version in ("1.1.0", "1.0.0"):
+        for name, agent in (("my-agents", REVIEWER), ("more", PLANNER)):
+            package(two / name, agent, about=ABOUT.replace("my-agents", name).replace("1.0.0", version))
+        if version == "1.1.0":
+            assert run("update")[0] == 0
+    write(two / "shop/asink.cmd", "")
+    err = run("update")[2]
+    assert err.count("asink.cmd is in the project.") == 1 and err.count("which is older than") == 1
+
+
 def test_the_summary_keeps_what_matters_most(dev, asked, run):
     few = [agent_with("readonly = true", f"a{number}") for number in range(30)]
     package(dev / "my-agents", *few)
@@ -1731,6 +1743,18 @@ def test_add_and_update_say_which_tools_an_agent_isnt_in(dev, asked, run):
     assert rows(run("update")[1]) == ["GONE         tester"]
 
 
+@pytest.mark.parametrize("before, after", [
+    ("", "readonly = true"), ("can = ['read', 'edit']", "can = ['read']"),
+    ("readonly = true\ntools = ['claude-code']", "readonly = true\ntools = ['claude-code', 'codex']"),
+])
+def test_an_update_says_which_tools_an_agent_isnt_in_after_any_change_that_decides_it(dev, asked, run, before, after):
+    make(dev / "shop", "claude-code", "codex")
+    package(dev / "my-agents", agent_with(before))
+    run("add", "../my-agents")
+    package(dev / "my-agents", agent_with(after))
+    assert "x isn't in Codex, which can't keep an agent" in run("update")[1]
+
+
 def test_update_with_nothing_to_update(dev, asked, run):
     assert run("update") == (0, "There are no packages in .asink/agents.toml, so there's nothing to update. To upgrade asink itself, run asink upgrade.\n", "")
     assert run("update", "x")[::2] == (1, 'asink: .asink/agents.toml has no package named "x". To upgrade asink itself, run asink upgrade.\n')
@@ -1855,6 +1879,13 @@ def test_check_notes_an_agent_that_may_have_no_limits_in_grok_build(dev, asked, 
     run("update")
     several = note.replace("tester", "planner and tester").replace("copy", "copies").format("nobody on this project uses", "")
     assert [line for line in run("check")[1].splitlines() if "Grok" in line] == [several]
+    # And each of them is named.
+    package(dev / "my-agents", *(agent_with("can = ['read']", f"a{number}") for number in range(10, 22)))
+    write(dev / "shop/.asink/agents.toml", "")
+    shutil.rmtree(dev / "shop/.asink/agent-packages")
+    shutil.rmtree(dev / "shop/.claude")
+    run("add", "../my-agents")
+    assert f"note   {', '.join(f'a{number}' for number in range(10, 21))} and a21 may have" in run("check")[1]
     package(dev / "my-agents")
     make(home, *GROK_TOOLS)
     out = run("add", "../my-agents", "--global")[1]
