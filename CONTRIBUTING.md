@@ -34,7 +34,7 @@ A pull request also fails if a package in `uv.lock` has a known vulnerability. O
 
 ## Releasing
 
-1. In the pull request, set the new `version` in `pyproject.toml` and `plugin/.claude-plugin/plugin.json`, and update the version in the pre-commit example in [docs/commands.md](docs/commands.md). In the README, have the `npx skills add` command name this release's tag, as in `npx skills add stevethetechguy/asink-cli#v1.2.3`. It names none for 1.0.0, whose tag doesn't have the skill. The tests fail if these disagree.
+1. In the pull request, set the new `version` in `pyproject.toml` and `plugin/.claude-plugin/plugin.json`, and update the version in the pre-commit example in [docs/commands.md](docs/commands.md). In the README, have the `npx skills add` command name this release's tag, as in `npx skills add stevethetechguy/asink-cli#v1.2.3`. The tests fail if these disagree.
 2. Merge the pull request.
 3. Tag `main` and push the tag:
 

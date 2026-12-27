@@ -193,4 +193,4 @@ def test_the_plugin_holds_only_the_skill():
 
 def test_the_readmes_npx_command_names_this_versions_tag():
     [pinned] = re.findall(r"`npx skills add stevethetechguy/asink-cli(.*?)`", (REPO_ROOT / "README.md").read_text(encoding="utf-8"))
-    assert pinned == ("" if project_version() == "1.0.0" else f"#v{project_version()}")  # the tag for 1.0.0 doesn't have the skill
+    assert pinned == f"#v{project_version()}"
