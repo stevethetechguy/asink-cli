@@ -317,6 +317,38 @@ def test_what_a_merge_conflict_in_the_lock_says_to_do_works(dev):
     assert sync(root) == ["wrote .claude/agents/planner.md"] and copy.read_text() == good
 
 
+@pytest.mark.parametrize("updates", [False, True])
+def test_a_merge_of_two_branches_works_once_only_gits_lines_are_gone(dev, asked, run, updates):
+    # Each branch added a package, or updated one the other didn't, and with all five tools each agent needs a section with tools.
+    root, git = make(dev / "shop", *cli.TOOLS), ["git", "-C", str(dev / "shop"), "-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "core.autocrlf=false"]
+
+    def go(*words, code=0):
+        assert subprocess.run([*git, *words], capture_output=True).returncode == code
+
+    def commit():
+        go("add", "-A"), go("commit", "-qm", "x")
+
+    needs = {name: agent_with("can = ['read']", name) for name in ("api", "docs")}
+    for name in needs:
+        package(dev / f"{name}-agents", *([agent_with("", f"{name}-free")] if updates else [needs[name]]), about=None)
+        if updates:
+            assert run("add", f"../{name}-agents")[0] == 0
+    go("init", "-q", "-b", "main"), commit()
+    for name in needs:
+        go("checkout", "-qb", name, "main")
+        if updates:
+            package(dev / f"{name}-agents", agent_with("", f"{name}-free"), needs[name], about=None)
+        assert run("update", f"{name}-agents")[0] == 0 if updates else run("add", f"../{name}-agents")[0] == 0
+        commit()
+    go("merge", "-q", "api", code=1)
+    for rel in (".asink/agents.toml", LOCK):
+        write(root / rel, re.sub(r"(?m)^(<<<<<<<|=======|>>>>>>>).*\n", "", (root / rel).read_text(encoding="utf-8")))
+    for name in needs:
+        shutil.rmtree(dev / f"{name}-agents")  # as for a teammate
+    assert run("sync")[0] == 0 and run("check")[0] == 0
+    assert all((root / f".claude/agents/{name}.md").exists() for name in needs)
+
+
 @pytest.mark.parametrize("edit, said", [
     (lambda root: add_to(root / TEXT, "# x\n"), f"{TEXT} isn't as asink copied it. Put it back with git, or run asink update, which shows all of it as new."),
     (lambda root: (root / TEXT).unlink(), f"{TEXT} isn't there. Put it back with git, or run asink update, which shows all of it as new."),
@@ -577,7 +609,7 @@ def test_an_agent_grok_build_reads_without_its_limits_waits_for_your_own_tools(d
     root = copied(make(dev / "shop", *GROK_TOOLS), TESTER.replace("can =", f"{theirs}can ="))
     assert error_of(sync, root) == UNSETTLED
     assert not (root / ".claude").exists()
-    add_to(root / ".asink/agents.toml", '[agents.tester]\nfrom = "my-agents"\ntools = ["claude-code", "gemini-cli"]\n')
+    add_to(root / ".asink/agents.toml", '[agents.tester]\ntools = ["claude-code", "gemini-cli"]\nfrom = "my-agents"\n')
     assert sync(root) == ["wrote .claude/agents/tester.md", "wrote .gemini/agents/tester.md"]
 
 
@@ -712,12 +744,12 @@ def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     ]
     # The rest of the page: what it says to write, in its order.
     own = root / ".asink/agents.toml"
-    assert all(f'\n[agents.{name}]\nfrom = "my-agents"\ntools = ["claude-code", "gemini-cli"]\n' in own.read_text() for name in ("tester", "planner")) and check(root) == []
+    assert all(f'\n[agents.{name}]\ntools = ["claude-code", "gemini-cli"]\nfrom = "my-agents"\n' in own.read_text() for name in ("tester", "planner")) and check(root) == []
     add_to(own, '\n[agents.reviewer]\nfrom = "my-agents"\nmodel = { claude-code = "opus" }\n')
     assert run("sync")[0] == 0 and 'model: "opus"' in (root / ".claude/agents/reviewer.md").read_text()
     # Your own agent, from the package's.
     copied = (root / TEXT).read_text().partition("[agents.tester]")[2].partition("\n[agents.")[0]
-    swap(own, '[agents.tester]\nfrom = "my-agents"\n', f"[agents.tester]{copied.replace('then run', 'and run')}")
+    swap(own, 'from = "my-agents"\n\n[agents.planner]', f"{copied.lstrip().replace('then run', 'and run')}\n[agents.planner]")
     swap(own, 'path = "../my-agents"', 'path = "../my-agents"\nagents = ["reviewer", "planner"]')
     assert run("sync")[0] == 0 and "change, and run them" in (root / ".claude/agents/tester.md").read_text()
     # And then the package goes.
@@ -1548,7 +1580,7 @@ def test_a_moved_package_is_settled_by_update(dev, asked, run, monkeypatch):
 LOOSE = "; may have NO LIMITS in Grok Build"
 ABOUT_GROK = "Grok Build also reads Claude Code's copies, and may ignore their limits. If nobody on this project uses it, take it out with asink init."
 WILL_SAY = ".asink/agents.toml will say that tester goes only to Claude Code and Gemini CLI."
-TESTERS = '\n[agents.tester]\nfrom = "my-agents"\ntools = ["claude-code", "gemini-cli"]\n'
+TESTERS = '\n[agents.tester]\ntools = ["claude-code", "gemini-cli"]\nfrom = "my-agents"\n'
 
 
 @pytest.mark.parametrize("theirs", ["", "tools = ['claude-code', 'gemini-cli']\n"])

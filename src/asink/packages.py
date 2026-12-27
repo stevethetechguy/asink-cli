@@ -439,8 +439,9 @@ def _with_package(source: str, package: Package) -> str:
 
 
 def _with_changes(source: str, changes: dict[str, dict], *sections: str) -> str:
-    """agents.toml with the sections given at its end, then those of _settled."""
-    text = with_sections(source, [*sections, *(f'[agents.{name}]\nfrom = "{fields["from"]}"\ntools = {json.dumps(fields["tools"])}\n' for name, fields in changes.items())])
+    """agents.toml with the sections given at its end, then those of _settled. from is the last line, as it differs between packages: of two sections
+    that end with the same line, a merge in git keeps that line once."""
+    text = with_sections(source, [*sections, *(f'[agents.{name}]\ntools = {json.dumps(fields["tools"])}\nfrom = "{fields["from"]}"\n' for name, fields in changes.items())])
     try:
         parse_sections(text.removeprefix("\ufeff"), SOURCE)
     except ValueError:

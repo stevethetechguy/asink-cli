@@ -161,8 +161,8 @@ For an agent that may have no limits in Grok Build, asink also adds a section wi
 
 ```toml
 [agents.tester]
-from = "my-agents"
 tools = ["claude-code", "gemini-cli"]
+from = "my-agents"
 ```
 
 **To choose other agents,** change the `agents` line, or add one. Then run `asink update`. Without the line, you get all of them, new ones too. If you leave out an agent that has a section with `from`, delete that section as well.
