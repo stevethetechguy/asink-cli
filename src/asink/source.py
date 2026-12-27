@@ -84,8 +84,6 @@ KEY = re.compile(
 # long as a key with no break in it.
 KEY_OR_WORD = re.compile(r"(?<![A-Za-z0-9])(?:sk|npm|hf|gsk|pypi|xai|xapp|tvly|figd|ntn|glsa|dop_v1|lin_api|whsec|[srp]k_(?:live|test))[_-]([\w-]+)")
 _LONG = re.compile(r"(?=[A-Za-z]{0,23}\d)[A-Za-z0-9]{24}")
-KEY_NOTE = "not shown, in case it's a key"
-KEY_REST, MOST_KEY = re.compile(r"[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*"), 200  # what a key can hold, but no space, or letter of another script
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -105,27 +103,11 @@ def has_key(text: str) -> bool:
     return bool(KEY.search(text)) or any(random_looking(rest, 16) or _LONG.search(rest) for rest in KEY_OR_WORD.findall(text))
 
 
-def masked(text: str) -> str | None:
-    """text with each key in it replaced by how long it is. None if asink can't tell where one ends, or it's so long that it could hide words from you."""
-    starts = [found.start() for found in KEY.finditer(text)]
-    starts += [found.start() for found in KEY_OR_WORD.finditer(text) if has_key(found.group())]
-    parts, done = [], 0
-    for start in sorted(starts):
-        if start < done:
-            continue
-        end = KEY_REST.match(text, start).end()
-        if text.startswith("-----BEGIN", start) or end - start > MOST_KEY:
-            return None
-        parts += [text[done:start], f"({end - start} characters {KEY_NOTE})"]
-        done = end
-    return "".join([*parts, text[done:]])
-
-
 def _safe(name: str, quote: str = "") -> str:
     """A name from asink's own files, for a message, as _named gives it, unless it could be a key. Hiding a name costs less than
     refusing one, so any long run of letters and digits counts."""
     hidden = has_key(name) or UUID.search(name) or re.search(r"(?=[A-Za-z]{0,15}\d)[A-Za-z0-9]{16}", name)
-    return f"({KEY_NOTE})" if hidden else _named(name, quote)
+    return "(not shown, in case it's a key)" if hidden else _named(name, quote)
 
 
 def named_character(char: str) -> str:

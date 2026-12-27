@@ -149,7 +149,7 @@ Don't edit the files in `.asink/agent-packages/`, or `.asink/agent-packages/lock
 - **A name is used once.** If you have an agent with the same name, `asink add` leaves the package's out and says so.
 - **Some tools can't hold an agent to its limits.** asink leaves a package's agent out of those, and says so. Grok Build also reads Claude Code's copies, without all their limits. So if you use both, such an agent starts unchecked in `asink add`. If you check it, asink adds a section with `tools` that says it's fine with you.
 - **A package brings only agents.** asink leaves out its skills, and agents it has from another package. If it has MCP servers, hooks or permissions, asink takes nothing from it. It opens only the package's `agents.toml` and `config.toml`.
-- **What looks like a key isn't shown,** only how long it is. But it's copied with the rest, so take it out of the package.
+- **A package can't have what looks like a key,** in an agent or in its description. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
 - **Your home folder, `~/.asink/` and the project itself** can't be packages. Nor can a network folder, unless on Windows it has a drive letter.
 - **Links aren't supported yet.** For a package on GitHub, clone it next to your project with git, then add its folder.
 - **asink doesn't judge the text.** Add only packages from people you trust, and read what `asink add` and `asink update` show.

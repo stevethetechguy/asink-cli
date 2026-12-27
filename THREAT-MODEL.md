@@ -162,7 +162,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | A cloned repository's `path` leads to your private agents | Only `update` opens it, and it copies nothing until you say yes in a terminal. Your home folder and `~/.asink/` are refused, wherever a link leads. The whole folder is shown, and the question says the text goes into files you commit. Another project's shared agents can still be named. | Partly |
 | On Windows, `path`, or a link on its way, leads to a network path, and opening it signs you in there | The path's text, then each link, is checked before anything is opened, with `--global` too. A link swapped in between is followed. | Partly |
 | A name in `[packages]` or the lock makes asink write or delete another file | Names follow the rule for agents, and the lock can name only `agents.toml`. Text is removed only if it matches the lock. Links below `.asink/` are refused. | Mitigated |
-| A package's text, name or version passes for asink's own words, or hides a change | One function prints it, every row is marked, and the summary comes last. A version and name can hold only plain characters. Letters that look alike aren't found. | Partly |
+| A package's text, name or version passes for asink's own words, or hides a change | One function prints all of it, every row is marked, nothing is masked, and the summary comes last. A version and name can hold only plain characters. Letters that look alike aren't found. | Partly |
 | An update gives an agent more, or adds one | `NEW` and `CAN DO MORE` come last, by the limits the agent has here, and the question counts them. You can still say yes without reading. | Partly |
 | A tool reads a package's agent without its limits | That tool is left out, and asink says so. For Grok Build beside Claude Code, it's an error until your own `tools` settles it. Then Grok Build still reads that copy. | Partly |
 | `update` approves text that something else put in the project | Text that doesn't match the lock is shown as new. What's written is what was shown. | Mitigated |
@@ -171,7 +171,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | Whoever takes over a package changes its agents | Nothing changes until you run `update`, see it and say yes. asink doesn't judge the text. | Partly |
 | A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
 | Huge or slow files, a pipe, a swapped file | As for import. All packages' text together stays under 1 MiB, since every sync reads it, and comparing two versions has a limit. A full-size file can still take seconds. | Partly |
-| A package holds a secret | What looks like a key is masked on the screen, and its line is counted. It's still copied. One asink can't recognise is shown. | Partly |
+| A package holds a secret | A package with what may be a key is refused, so it's neither shown nor copied. One that asink can't recognise is. | Partly |
 | An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
 | Injected text in a package steers the AI | None, as for any agent. You see it before you say yes. | Open |
 

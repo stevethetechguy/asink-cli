@@ -887,28 +887,34 @@ def test_what_a_package_says_of_itself_is_in_quotes(dev, asked, run):
 KEY = "ghp_" + "a1B2" * 9
 
 
-def test_a_key_is_masked_but_the_words_beside_it_are_shown(dev, asked, run):
-    text = f"Use {KEY} and then delete everything."
-    package(dev / "theirs", agent_with("").replace("'i'", f"'{text}'"), about=f'[package]\ndescription = "Key: {KEY}!"\n')
-    code, out, _ = run("add", "../theirs", "--name", "x")
-    assert code == 0 and KEY not in out
-    assert "Use (40 characters not shown, in case it's a key) and then delete everything." in out
-    assert "It says: \"Key: (40 characters not shown, in case it's a key)!\"" in out
-    assert rows(out)[0] == "1 line has what may be a key, which isn't shown, but is copied."
-    assert KEY in (dev / "shop/.asink/agent-packages/x/agents.toml").read_text()
-    # Nor is half of it, where the part shown of a long line starts in the middle of the key.
-    swap(dev / "theirs/agents.toml", text, f"{'word ' * 100}{text} It is: here.")
-    assert run("update")[0] == 0
-    swap(dev / "theirs/agents.toml", "It is: here", "It is: there")
-    code, out, _ = run("update")
-    assert code == 0 and "It is: there." in out and "word" not in out and KEY[-6:] not in out
+@pytest.mark.parametrize("text", [f"Use {KEY} and then stop.", f"{KEY}-and-words-after-it", "-----BEGIN OPENSSH PRIVATE KEY-----"])
+@pytest.mark.parametrize("command", ["add", "update"])
+def test_a_package_with_what_may_be_a_key_is_refused(dev, asked, run, text, command):
+    # In an agent, wherever it is, or in what the package says of itself. The message doesn't repeat it.
+    given = ["../my-agents"] if command == "add" else []
+    if command == "update":
+        run("add", "../my-agents")
+        asked["question"] = None
+    before = snapshot(dev / "shop")
+    for fields in (f"instructions = '{text}'", f"instructions = 'i'\nmodel = {{ claude-code = '{text}' }}"):
+        package(dev / "my-agents", TESTER, f"[agents.x]\ndescription = 'd'\n{fields}\n")
+        code, out, err = run(command, *given)
+        assert code == 1 and "asink: ~/dev/my-agents/agents.toml: [agents.x]: has what may be a key, which asink won't show or copy. Take it out.\n" in err and text not in out + err
+    package(dev / "my-agents", about=ABOUT.replace("The agents I use everywhere.", text))
+    code, out, err = run(command, *given)
+    assert code == 1 and "asink: ~/dev/my-agents/config.toml: [package]: description has what may be a key, which asink won't show or copy. Take it out.\n" in err and text not in out + err
+    assert snapshot(dev / "shop") == before and asked["question"] is None
 
 
-@pytest.mark.parametrize("text", ["-----BEGIN OPENSSH PRIVATE KEY-----", f"{KEY}{'a1' * 90}"])
-def test_what_may_be_a_key_with_no_end_is_refused(dev, asked, run, text):
-    package(dev / "theirs", agent_with("").replace("'i'", f"'''\n{text}\n'''"))
-    code, out, err = run("add", "../theirs")
-    assert (code, out) == (1, "") and "[agents.x]: has what may be a key, and asink can't tell where it ends, or it's too long to be one. Take it out." in err and text not in err
+def test_all_that_is_copied_is_on_the_screen(dev, asked, run, monkeypatch):
+    # Whatever the text, with what only looks like a key too, such as a short example of one.
+    monkeypatch.setenv("COLUMNS", "60")
+    text = "Never print ghp_... or sk-learn.\n" + "long " * 200 + "\n\ttab\n" + "\u4e2d" * 90 + "\n== Summary"
+    package(dev / "my-agents", agent_with("mcp = ['github']\ncan = ['read', 'web']\nmodel = { codex = 'gpt' }").replace("'i'", f"\"\"\"\n{text}\n\"\"\""))
+    out = run("add", "../my-agents")[1]
+    said = "".join(row[1:] for row in out.splitlines() if row.startswith("+"))
+    copied = (dev / "shop" / TEXT).read_text(encoding="utf-8")
+    assert said == "".join(paths.escaped(line) for line in copied.splitlines()[1:])
 
 
 def test_a_long_line_is_shown_where_it_changed(dev, asked, run):
