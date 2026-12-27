@@ -359,7 +359,9 @@ def test_an_entry_with_another_name_of_asinks_python_stays_as_you_reviewed_it(ap
     outdated = lambda: "out of date: asink's hook in ~/.codex/hooks.json" in run(capsys, "check")[1]
     monkeypatch.setattr(sys, "executable", str(other / "python3.14"))  # a link to the same file, but another virtualenv's
     assert outdated() and "Codex may be skipping" in run(capsys, "sync")[1] and not outdated()
-    (other / "python3.14").unlink()
+    monkeypatch.setattr(sys, "executable", str(other / "python3"))  # the same Python, but the entry's name has a version
+    assert outdated() and run(capsys, "sync")[0] == 0 and not outdated()
+    (other / "python3").unlink()
     monkeypatch.setattr(sys, "executable", str(other / "python"))  # and now the name in the entries is gone
     assert outdated()
 
