@@ -48,7 +48,7 @@ Or with pipx:
 pipx install --python 3.14 asink-cli
 ```
 
-Keep `--python 3.14`: without it, you can get an old asink and no warning. If the user has neither uv nor pipx, ask which they want. Then start again at step 1.
+Keep `--python 3.14`: without it, you can get an old asink and no warning. If the user has neither uv nor pipx, ask which they want. Then start again at step 1. If it still isn't found, stop and tell the user.
 
 ## 3. Set up the project, once the user says yes
 
