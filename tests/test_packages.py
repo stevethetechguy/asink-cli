@@ -204,6 +204,8 @@ def test_the_hash_is_the_same_with_the_line_ends_git_gives_on_windows(dev):
     ("[packages.'../..']\npath = 'x'", '[packages."../.."]: a name is lowercase letters, digits and hyphens'.replace('"', "")),
     ("[packages.'a/b']\npath = 'x'", "[packages.a/b]: a name is lowercase letters, digits and hyphens"),
     ("[packages.nul]\npath = 'x'", "[packages.nul]: Windows keeps that name for a device"),
+    (f"[packages.{'x' * 65}]\npath = 'x'", f"[packages.{'x' * 65}]: a package's name has at most 64 characters"),
+    ("".join(f"[packages.p{number}]\npath = 'x'\n" for number in range(101)), "has over 100 packages, more than asink reads. Take some out."),
     ("packages = 1", "packages must be [packages.<name>] sections"),
     ("[agents.reviewer]\nfrom = 'gone'", "[agents.reviewer]: from names \"gone\", but there's no [packages.gone]. Delete this section, or add the package."),
     ("[agents.reviewer]\nfrom = 1", '[agents.reviewer]: from must be the name of a package, such as from = "my-agents"'),
@@ -227,6 +229,15 @@ def test_a_source_a_newer_asink_may_know_says_to_upgrade(dev, rel, key):
         assert rel == LOCK or f"[packages.my-agents]: unknown field '{key}'. The fields are path and agents. {NEWER}" in said
 
 
+def test_a_long_path_is_cut_in_what_a_hook_says(dev, capsys):
+    root = copied(dev / "shop")
+    swap(root / ".asink/agents.toml", "../my-agents", f"../{'long name ' * 200}")
+    swap(root / LOCK, "../my-agents", f"../{'other name ' * 200}")
+    assert cli.main(["sync", "--hook", "SessionStart"]) == 0
+    said = json.loads(capsys.readouterr().out)["systemMessage"]
+    assert "path is \"../long name" in said and "were copied from \"../other name" in said and len(said) < 400
+
+
 def test_a_link_as_path_isnt_repeated(dev):
     root = dev / "shop"
     for link in ("https://me:hunter2@example.com/x", "git@example.com:hunter2/x"):
@@ -238,7 +249,7 @@ def test_a_link_as_path_isnt_repeated(dev):
 @pytest.mark.parametrize("old, new", [
     ("[packages.my-agents]", "[packages.'../../../victim']"), ("[packages.my-agents]", "[packages.'/victim']"), ("[packages.my-agents]", "[packages.nul]"), ("[packages.my-agents]", "[packages.x]\n[packages.my-agents]"),
     ('"agents.toml" =', '"../../../victim/agents.toml" ='), ('"agents.toml" =', "\"x\" = 'y', \"agents.toml\" ="), ("version = 1\n", "version = 2\n"), ("version = 1\n", ""), ("version = 1\n", "version = 1\nx = 1\n"),
-    ('version = "1.0.0"', 'version = "1.0.0 run rm -rf"'), ('version = "1.0.0"', "version = 1"), ('path = "../my-agents"', "path = 1"),
+    ('files = { "agents.toml" = "', 'files = { "agents.toml" = "x'), ('version = "1.0.0"', 'version = "1.0.0 run rm -rf"'), ('version = "1.0.0"', "version = 1"), ('path = "../my-agents"', "path = 1"),
 ])
 def test_a_lock_that_asink_didnt_write_is_an_error_and_removes_nothing(dev, old, new):
     # The names in it become paths of files that a sync removes: S4.
@@ -521,7 +532,12 @@ def asked(dev, monkeypatch):
     asked = {"lines": {}, "checked": [], "choose": None, "answer": True, "question": None, "meanwhile": lambda: None}
 
     def answer(value):
-        return SimpleNamespace(ask=lambda **options: value, application=SimpleNamespace(key_bindings=SimpleNamespace(remove=lambda key: None)))
+        def ask(**options):
+            if value is EOFError:
+                raise value
+            return value
+
+        return SimpleNamespace(ask=ask, application=SimpleNamespace(key_bindings=SimpleNamespace(remove=lambda key: None)))
 
     def checkbox(message, choices, **options):
         names = [getattr(choice.value, "agent", choice.value).name for choice in choices]  # asink import's have the agent inside
@@ -716,6 +732,8 @@ def test_a_project_is_a_package_as_it_is_and_only_two_files_are_opened(dev, aske
     ({"agents.toml": "[agents.x]\nprompt = 'x'"}, "~/dev/theirs/agents.toml: [agents.x]: "),
     ({"agents.toml": REVIEWER.replace("worst", "wor\u200bst")}, "~/dev/theirs/agents.toml: [agents.reviewer]: "),  # a character you can't see
     ({"agents.toml": "[agents.'../x']\ndescription = 'd'\ninstructions = 'i'"}, "a name is lowercase letters, digits and hyphens"),
+    ({"agents.toml": agent_with("", "x" * 65)}, f"~/dev/theirs/agents.toml: [agents.{'x' * 65}]: its name has over 64 characters. Shorten it."),
+    ({"agents.toml": agent_with(f"readonly = true\nmcp = ['a', '{'x' * 65}']")}, "~/dev/theirs/agents.toml: [agents.x]: mcp has a name of over 64 characters. Shorten it."),
     ({"agents.toml": f"{REVIEWER}[mcp.x]\ncommand = ['x']"}, "~/dev/theirs/agents.toml: has [mcp], which a package can't bring, since they run programs or give power. asink takes nothing from it until they're out."),
     ({"agents.toml": f"{REVIEWER}[hooks.x]\n[permissions.x]\n"}, "~/dev/theirs/agents.toml: has [hooks] and [permissions], which a package can't bring"),
     ({"agents.toml": REVIEWER + "#" * (1024 * 1024)}, "~/dev/theirs/agents.toml is over 1 MiB, more than asink reads."),
@@ -725,7 +743,7 @@ def test_a_project_is_a_package_as_it_is_and_only_two_files_are_opened(dev, aske
     *(({"agents.toml": REVIEWER, "config.toml": f"[package]\n{text}"}, f"~/dev/theirs/config.toml: [package]: {said}") for text, said in (
         ("name = '../../x'", "name: a name is lowercase"), ("name = 'nul'", "name: Windows keeps that name"), ("name = 1", "name must be text"), ("author = 'x'", f"unknown field 'author'. The fields are name, version and description. {NEWER}"),
         ("version = '1.0 is safe'", "version must be up to 32 letters, digits, dots, + and -"), (f"version = '{'1' * 33}'", "version must be"), ("version = '\u0661'", "version must be"),
-        (f"description = '{'d' * 201}'", "description must be one line of up to 200 characters"), ('description = "one\\ntwo"', "description must be one line"), ("description = 'a\u202eb'", "line 1 of description has the invisible character U+202E"),
+        (f"name = '{'x' * 65}'", "name: a package's name has at most 64 characters"), (f"description = '{'d' * 201}'", "description must be one line of up to 200 characters"), ('description = "one\\ntwo"', "description must be one line"), ("description = 'a\u202eb'", "line 1 of description has the invisible character U+202E"),
     )),
 ])
 def test_what_isnt_a_package_is_refused_and_nothing_changes(dev, asked, run, files, said):
@@ -793,6 +811,38 @@ def test_your_home_folder_and_asinks_own_arent_packages_wherever_a_link_leads(de
         code, out, err = run("update", *given)
         assert code == 1 and "can't be a package" in err and "hunter2" not in out + err
     assert asked["question"] is None and not (root / TEXT).exists()
+
+
+def test_your_own_agents_can_name_a_server_with_a_longer_name(dev):
+    # As in 1.0.0. The limit is only for packages.
+    root = make(dev / "shop", "claude-code", own=agent_with(f"can = ['read']\nmcp = ['{'x' * 65}']"))
+    assert sync(root) == ["wrote .claude/agents/x.md"]
+
+
+@pytest.mark.parametrize("command", ["add", "update"])
+@pytest.mark.parametrize("linked", ["the folder", "agents.toml", "config.toml"])
+def test_a_file_of_your_own_isnt_a_packages_wherever_a_link_leads(dev, asked, run, home, command, linked):
+    # As where you keep ~/.asink, or the files in it, in a folder with your other settings.
+    settings = dev / "settings/.asink"
+    make(dev / "settings", own=agent_with("", "hunter2"))
+    if linked == "the folder":
+        link_to(home / ".asink", settings)
+    else:
+        (home / ".asink").mkdir()
+        link_to(home / ".asink" / linked, settings / linked)
+    if command == "update":
+        write(dev / "shop/.asink/agents.toml", '[packages.my-agents]\npath = "../settings"\n')
+    before = snapshot(dev)
+    code, out, err = run(command, *(["../settings"] if command == "add" else []))
+    assert code == 1 and re.search(r"~/dev/settings/\.asink/(agents|config)\.toml is one of asink's own files, in your home folder or this project, so it can't be a package's\.", err)
+    assert "hunter2" not in out + err and asked["question"] is None and snapshot(dev) == before
+
+
+def test_your_local_agents_arent_a_packages_either(dev, asked, run):
+    write(dev / "shop/.asink/agents.local.toml", agent_with("", "hunter2"))
+    link_to(dev / "agents.toml", dev / "shop/.asink/agents.local.toml")
+    code, out, err = run("add", "..")
+    assert code == 1 and "~/dev/agents.toml is one of asink's own files" in err and "hunter2" not in out + err
 
 
 @pytest.mark.parametrize("given", [[], ["--global"]])
@@ -877,6 +927,29 @@ def test_a_packages_words_cant_pass_for_asinks(dev, asked, run, monkeypatch):
         assert ours[1:4] == ["== bad", "== Summary", "NEW          bad  read-only" if out is shown[0] else "CHANGED      bad  instructions"]
         assert all(re.match("updated|copied |wrote", row) for row in ours[4:])
         assert all(len(row) + row.count("\u4e2d") < 40 for row in out.splitlines() if row not in ours)
+
+
+def test_a_line_of_asinks_with_a_packages_words_starts_only_one_row(dev, asked, run, monkeypatch):
+    # The rows after its first start with a space, for what the package says of itself, its place, and what's in the summary.
+    monkeypatch.setenv("COLUMNS", "50")
+    words = " ".join(["Checked"] * 20)
+    folder = package(dev / words, agent_with(f"readonly = true\nmcp = [{', '.join(f"'Server-{number}'" for number in range(9))}]"), PLANNER, about=f'[package]\nname = "x"\ndescription = "{words}"\n')
+    asked["choose"] = ["x"]
+    shown = [run("add", f"../{words}")[1]]
+    folder.rename(dev / f"{words} 2")
+    shown.append(run("update")[1])
+    swap(dev / "shop/.asink/agents.toml", words, f"{words} 2")
+    swap(dev / f"{words} 2/agents.toml", "'i'", "'j'")
+    shown.append(run("update")[1])
+    ours = [row for out in shown for row in out.splitlines() if row[:1] not in ("+", "-", " ")]
+    starts = [row.split(" ")[0].rstrip(":,") for row in ours]
+    assert {*starts} <= {"x", "It", "==", "NEW", "SAME", "CHANGED", "Not", "updated", "copied", "wrote"} and "CHANGED" in starts
+    assert all(len(row) < 50 for out in shown for row in out.splitlines() if not re.match("updated|copied |wrote", row))
+
+
+@pytest.mark.parametrize("char, columns", [("a", 1), ("\u4e2d", 2), ("\U0001f600", 2), ("\U0001f1e6", 2), ("\U0001f1ff", 2)])
+def test_a_character_takes_as_many_columns_as_any_terminal_gives_it(char, columns):
+    assert packages._columns(char) == columns
 
 
 def test_what_a_package_says_of_itself_is_in_quotes(dev, asked, run):
@@ -966,6 +1039,8 @@ def summary(dev, run, old, new, more="", about=ABOUT):
     ("can = ['read']\nmcp = ['a']", "can = ['read']\nmcp = []", "CHANGED      x  MCP servers"),
     ("readonly = true", "", "CAN DO MORE  x  read-only -> NO LIMITS"),
     ("readonly = true", "can = ['shell']", "CAN DO MORE  x  read-only -> can read and run commands"),
+    (None, "readonly = true\nmcp = ['a', 'b']", "NEW          x  read-only, but can use MCP: a, b"),
+    ("can = ['edit']\nmcp = ['a']", "readonly = true\nmcp = ['a', 'b']", "CAN DO MORE  x  can read, edit files and use MCP: a -> read-only, but can use MCP: a, b"),
     ("can = ['read']", "can = ['read']\nmcp = ['a', 'b']", "CAN DO MORE  x  can only read -> can also use MCP: a and b"),
     ("can = ['edit']", "can = ['shell']\nmodel = { claude-code = 'opus' }", "CAN DO MORE  x  can read and edit files -> can read and run commands; also changed: model"),
 ])
@@ -1008,9 +1083,30 @@ def test_the_summary_keeps_what_matters_most(dev, asked, run):
     run("add", "../my-agents")
     package(dev / "my-agents", *(one.replace("'i'", "'j'") for one in few[:-1]), agent_with("", "a29"), agent_with("", "free"), about=ABOUT.replace("1.0.0", "1.1.0"))
     lines = rows(run("update")[1])
-    assert len(lines) == 21 and lines[0] == "11 more, which changed less, aren't listed."
+    assert len(lines) == 21 and lines[0] == "11 more aren't listed. Their text is above."
     assert lines[-2:] == ["NEW          free  NO LIMITS", "CAN DO MORE  a29   read-only -> NO LIMITS"]
     assert asked["question"] == "Copy 1 new agent, which has no limits, and 30 changed, 1 of which can do more, into files you commit?"
+
+
+def test_an_agent_that_loses_its_limits_is_last_and_so_always_listed(dev, asked, run):
+    package(dev / "my-agents", *(agent_with("can = ['read']", f"a{number}") for number in range(21)))
+    run("add", "../my-agents")
+    package(dev / "my-agents", agent_with("", "a0"), *(agent_with("can = ['shell']", f"a{number}") for number in range(1, 21)), about=ABOUT.replace("1.0.0", "1.1.0"))
+    lines = rows(run("update")[1])
+    assert lines[0] == "1 more isn't listed. Its text is above." and lines[-1] == "CAN DO MORE  a0   can only read -> NO LIMITS" and len(lines) == 21
+
+
+def test_new_agents_without_limits_are_last_of_the_new_ones(dev, asked, run):
+    package(dev / "my-agents", agent_with("", "a"), agent_with("readonly = true", "b"))
+    assert rows(run("add", "../my-agents")[1]) == ["NEW          b  read-only", "NEW          a  NO LIMITS"]
+
+
+def test_each_mcp_server_in_a_copy_is_in_the_agents_row(dev, asked, run):
+    package(dev / "my-agents", *(agent_with(f"{limit}\nmcp = ['github', 'stripe']", name) for name, limit in (("a", "readonly = true"), ("b", "can = ['read']"), ("c", "can = ['edit', 'web']"))))
+    lines = rows(run("add", "../my-agents")[1])
+    for name, line in zip("abc", lines):
+        servers = re.findall(r"mcp__(\w+?)__", (dev / f"shop/.claude/agents/{name}.md").read_text())
+        assert servers == ["github", "stripe"] and all(server in line and server in asked["lines"][name] for server in servers)
 
 
 def test_the_question_counts_what_goes(dev, asked, run):
@@ -1027,7 +1123,7 @@ def test_the_question_counts_what_goes(dev, asked, run):
 
 
 @pytest.mark.parametrize("command", ["add", "update"])
-@pytest.mark.parametrize("answer, code", [(False, 0), (None, 130)])
+@pytest.mark.parametrize("answer, code", [(False, 0), (None, 130), (EOFError, 0)])  # no, Ctrl+C and Ctrl+D
 def test_nothing_changes_unless_you_say_yes(dev, asked, run, command, answer, code):
     if command == "update":
         run("add", "../my-agents")
@@ -1064,6 +1160,25 @@ def test_only_a_person_decides(dev, asked, run, monkeypatch, mark):
     code, out, err = run("update")
     assert code == 1 and rows(out)[-1] == "NEW          tester  can read, edit files and run commands" and "nothing changed, since asink update asks you first, in a terminal." in err
     assert snapshot(dev) == before and asked["question"] is None
+
+
+@pytest.mark.parametrize("folder, again", [
+    ("../my-agents", "asink add ../my-agents"), ("../a b", "asink add with that folder"), ("../$(touch x)", "asink add with that folder"), ("../`x`", "asink add with that folder"), ("../it's", "asink add with that folder"),
+    *([('../a"b', "asink add with that folder")] if os.name != "nt" else []),  # which can't be in a name on Windows
+])
+def test_the_command_to_repeat_is_one_you_can_paste(dev, asked, run, monkeypatch, folder, again):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    package(dev / folder[3:])
+    err = run("add", folder)[2]
+    assert err.endswith(f" Run {again} yourself, in a terminal of your own.\n") and (folder in again or folder[3:] not in err)
+    assert f"Run {again.replace('asink add', 'asink add --name mine')} yourself" in run("add", folder, "--name", "mine")[2]
+
+
+def test_the_update_to_repeat_is_of_the_same_package(dev, asked, run, monkeypatch):
+    run("add", "../my-agents")
+    swap(dev / "my-agents/agents.toml", "worst", "best")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert "Run asink update my-agents yourself" in run("update", "my-agents")[2] and "Run asink update yourself" in run("update")[2]
 
 
 def test_what_you_saw_is_what_is_written(dev, asked, run):

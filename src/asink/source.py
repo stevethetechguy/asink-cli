@@ -49,6 +49,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # the whole name, with fullmatch: $ wo
 WINDOWS_DEVICE = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]")
 VERSION = re.compile(r"[A-Za-z0-9.+-]{1,32}")  # a package's
 MOST_ABOUT = 200  # characters in a package's description
+MOST_NAME = 64  # in its name, and in those of its agents and the MCP servers they use
+MOST_PACKAGES = 100  # in a project, since every sync reads each one's text
 # An MCP server's name. "__" ends the server's name in Claude Code's names for its tools, so a _ is only ever
 # between other characters: github_ would give mcp__github___*, which could match the server github's too.
 SERVER = re.compile(r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*")
@@ -371,6 +373,11 @@ def name_problem(name: str) -> str | None:
     return "Windows keeps that name for a device, so its copies can't be files there" if WINDOWS_DEVICE.fullmatch(name) else None
 
 
+def package_name_problem(name: str) -> str | None:
+    """What's wrong with a package's name, which also has a limit, since a folder has it."""
+    return name_problem(name) or (f"a package's name has at most {MOST_NAME} characters" if len(name) > MOST_NAME else None)
+
+
 def _check_from(fields: dict, where: str, packages: object, local: bool) -> Iterator[str]:
     """What's wrong with a section that changes a package's agent, as far as it says itself. changed_agents checks it against the agent."""
     if local:
@@ -401,9 +408,12 @@ def _check_packages(packages: object, filename: str, local: bool) -> Iterator[st
     if not isinstance(packages, dict):
         yield f"{filename}: packages must be [packages.<name>] sections"
         return
+    if len(packages) > MOST_PACKAGES:
+        yield f"{filename}: has over {MOST_PACKAGES} packages, more than asink reads. Take some out."
+        return
     for name, fields in packages.items():
         where = f"{filename}: [packages.{_safe(_short(name))}]"
-        if problem := name_problem(name):
+        if problem := package_name_problem(name):
             yield f"{where}: {problem}"
         fields = fields if isinstance(fields, dict) else {}
         for key in fields.keys() - {"path", "agents"}:
@@ -614,7 +624,7 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
     try:
         lock = {name: Locked(entry["path"], entry.get("version", ""), entry["files"]["agents.toml"]) for name, entry in data["packages"].items()}
         good = all(not name_problem(name) and isinstance(entry.path, str) and VERSION.fullmatch(entry.version or "0") for name, entry in lock.items())
-        good = good and load_toml(lock_text(lock) or "") == data
+        good = good and all(re.fullmatch("[0-9a-f]{64}", entry.sum) for entry in lock.values()) and load_toml(lock_text(lock) or "") == data
     except (AttributeError, KeyError, TypeError):
         good = False
     if not good:
@@ -646,7 +656,7 @@ def _package_agents(root: Path, package: Package, entry: Locked | None, text: st
     if entry is None:
         raise ValueError(f"{where}: its agents haven't been copied yet. Run {update}.")
     if entry.path != package.path:
-        raise ValueError(f"{where}: path is {_named(package.path)} here, but its agents were copied from {_named(entry.path)}. Run {update}, or put it back.")
+        raise ValueError(f"{where}: path is {_named(_short(package.path))} here, but its agents were copied from {_named(_short(entry.path))}. Run {update}, or put it back.")
     if text is None or text_sum(text) != entry.sum:
         raise ValueError(f"{rel} isn't {'there' if text is None else 'as asink copied it'}. Put it back with git, or run {update}, which shows all of it as new.")
     return changed_agents(package, parse_agents(text, rel), f"isn't among those asink copied. Run {update}, or")
@@ -783,7 +793,7 @@ def _check_about(about: object, where: str) -> Iterator[str]:
             yield f"{where}: unknown field {_safe(key, "'")}. The fields are name, version and description. {NEWER}"
         elif not isinstance(value, str):
             yield f"{where}: {key} must be text"
-        elif key == "name" and (problem := name_problem(value)):
+        elif key == "name" and (problem := package_name_problem(value)):
             yield f"{where}: name: {problem}"
         elif key == "version" and not VERSION.fullmatch(value):
             yield f"{where}: version must be up to 32 letters, digits, dots, + and -"

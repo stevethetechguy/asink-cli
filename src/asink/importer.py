@@ -206,7 +206,7 @@ def _offer(
 def _may(agent: Agent) -> str:
     """What an agent with limits can do, in words."""
     if agent.readonly:
-        return "read-only"
+        return f"read-only, but can use MCP: {', '.join(agent.mcp)}" if agent.mcp else "read-only"
     does = ["read", *(DOES[word] for word in WORDS if word in agent.can), *([f"use MCP: {', '.join(agent.mcp)}"] if agent.mcp else [])]
     return f"can {', '.join(does[:-1])} and {does[-1]}" if len(does) > 1 else "can only read"
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import difflib
 import json
 import os
+import re
 import shutil
 import sys
 import unicodedata
@@ -15,11 +16,11 @@ from pathlib import Path
 
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
-from .paths import _command, _contents, _from_home, _inside, _named, _real, _write, check_links_outside, escaped, folder_outside, is_home, shown
+from .paths import _command, _contents, _from_home, _inside, _named, _real, _short, _write, check_links_outside, escaped, folder_outside, is_home, shown
 from .skills import make_changes
 from .source import (
-    LOCK, MOST_SOURCE, SOURCE, Agent, Locked, Package, _and, _safe, _string, changed_agents, check_tools, decoded, gains, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text,
-    name_problem, own_agents, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages, refuse, text_sum,
+    LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, _and, _safe, _string, changed_agents, check_tools, decoded, gains, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text,
+    own_agents, package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages, refuse, text_sum,
 )
 
 FILES = ("agents.toml", "config.toml", ".asink/agents.toml", ".asink/config.toml")  # all that asink opens in a package
@@ -30,7 +31,8 @@ MOST_ROWS = 20  # in the summary
 FIELD_NAMES = {"instructions": "instructions", "description": "description", "model": "model", "tools": "tools", "mcp": "MCP servers", "readonly": "limits", "can": "limits"}
 NO_LIMITS = "NO LIMITS"
 HAS_KEY = "has what may be a key, which asink won't show or copy. Take it out."  # so all that's copied is on the screen
-KINDS = ("SAME VERSION", "CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows, in this order, so what matters most is last
+KINDS = ("CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows for agents, in this order, so what matters most is last
+TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes as it is
 
 
 class NotHere(ValueError):
@@ -46,6 +48,15 @@ class Offer:
     about: str
     agents: list[Agent]
     left: list[str]  # what asink leaves out of it, a line for each
+
+
+@dataclass(frozen=True)
+class Row:
+    """A row of the summary."""
+    kind: str
+    name: str  # the agent's, or for one that isn't in KINDS, the package's
+    says: str = ""
+    free: bool = False  # whether the agent has no limits now
 
 
 # Reading a package.
@@ -74,6 +85,8 @@ def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
             place = None
         if place is None or not place.is_file():
             raise ValueError(f"{_named(_from_home(real / rel))} isn't a file in the package's folder, or is a link out of it, so asink won't open it.")
+        if any(_same(place, own / name) for own in private for name in ("agents.toml", "config.toml", Path(LOCAL_SOURCE).name)):
+            raise ValueError(f"{_named(_from_home(real / rel))} is one of asink's own files, in your home folder or this project, so it can't be a package's.")
         files[rel] = _contents(place, MOST_SOURCE)[0]
     return _from_home(real), files, folder.name
 
@@ -98,6 +111,8 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     agents = parse_agents(text, where)
     if not agents:
         raise ValueError(f"{where}: has no agents of its own.")
+    refuse(f"{where}: [agents.{_short(agent.name)}]: its name has over {MOST_NAME} characters. Shorten it." for agent in agents if len(agent.name) > MOST_NAME)
+    refuse(f"{where}: [agents.{agent.name}]: mcp has a name of over {MOST_NAME} characters. Shorten it." for agent in agents if any(len(server) > MOST_NAME for server in agent.mcp or ()))
     refuse(f"{where}: [agents.{agent.name}]: {HAS_KEY}" for agent in agents if any(map(has_key, _lines(agent))))
     borrowed = [name for name, fields in data["agents"].items() if "from" in fields]
     left = []
@@ -128,10 +143,14 @@ def _lines(agent: Agent | None) -> list[str]:
 
 def show_text(name: str, old: Agent | None, new: Agent | None, compare: bool = True) -> None:
     """Print what changed in an agent's text, or all of it if it's new. Without compare, all the old text is shown, then all the new."""
-    columns = max(shutil.get_terminal_size().columns - 1, 20)
     print(f"== {name}")
     for sign, line in _changes(_lines(old), _lines(new), compare):
-        print(*_rows(sign, line, columns) if sign else [line], sep="\n")
+        print(*_rows(sign, line) if sign else [line], sep="\n")
+
+
+def _say(line: str) -> None:
+    """Print a line of asink's own that has some of a package's words in it, or a path. Each row after its first starts with a space, so it can't pass for one of asink's."""
+    print("\n".join(_rows(" ", line))[1:])
 
 
 def _changes(old: list[str], new: list[str], compare: bool) -> Iterator[tuple[str, str]]:
@@ -165,9 +184,9 @@ def _changed_part(old: str, new: str) -> Iterator[tuple[str, str]]:
     yield "+", new[begin:len(new) - max(same - AROUND, 0)]
 
 
-def _rows(sign: str, line: str, columns: int) -> Iterator[str]:
+def _rows(sign: str, line: str) -> Iterator[str]:
     """A line on as many rows as it needs, each with its sign, so that no terminal has to make a row of its own, without one."""
-    row, width = sign, 1
+    row, width, columns = sign, 1, max(shutil.get_terminal_size().columns - 1, 20)
     for char in escaped(line):
         if width + _columns(char) > columns:
             cut = row.rfind(" ", len(row) // 2) + 1 or len(row)  # between words, if there's a space
@@ -181,7 +200,7 @@ def _rows(sign: str, line: str, columns: int) -> Iterator[str]:
 
 def _columns(char: str) -> int:
     """How many columns a character takes, at most. Terminals differ on some, and those count as two."""
-    return 2 if unicodedata.east_asian_width(char) in "WFA" else 1
+    return 2 if unicodedata.east_asian_width(char) in "WFA" or "\U0001f1e6" <= char <= "\U0001f1ff" else 1  # the last are the letters that make flags
 
 
 # The summary, and the question.
@@ -195,12 +214,12 @@ def _limits(agent: Agent) -> str:
     return _may(replace(agent, mcp=servers)) if agent.limited else NO_LIMITS
 
 
-def _row(old: Agent | None, new: Agent | None, was: Agent | None, now: Agent | None) -> tuple[str, str, str]:
-    """An agent's row in the summary: its kind, the agent's name, and what to say. old and new are as the package has it, and was and now as it is here, with your changes."""
+def _row(old: Agent | None, new: Agent | None, was: Agent | None, now: Agent | None) -> Row:
+    """An agent's row in the summary. old and new are as the package has it, and was and now as it is here, with your changes."""
     if not old:
-        return "NEW", new.name, _limits(now)
+        return Row("NEW", new.name, _limits(now), not now.limited)
     if not new:
-        return "GONE", old.name, ""
+        return Row("GONE", old.name)
     changed = [*dict.fromkeys(label for key, label in FIELD_NAMES.items() if getattr(old, key) != getattr(new, key))]
     more, less = gains(now, was), gains(was, now)
     if was.limited and now.limited:  # or it had every server, or has every one now
@@ -208,30 +227,30 @@ def _row(old: Agent | None, new: Agent | None, was: Agent | None, now: Agent | N
         more += [f"use MCP: {_and(added)}"] if (added := [server for server in after if server not in before]) else []
         less += [server for server in before if server not in after]
     if not more:
-        return "CHANGED", new.name, ", ".join(changed)
+        return Row("CHANGED", new.name, ", ".join(changed), not now.limited)
     can = f"can also {_and(more)}" if now.limited and not less else _limits(now)
     rest = [label for label in changed if label not in ("limits", "MCP servers")]
-    return "CAN DO MORE", new.name, f"{_limits(was)} -> {can}{f'; also changed: {', '.join(rest)}' if rest else ''}"
+    return Row("CAN DO MORE", new.name, f"{_limits(was)} -> {can}{f'; also changed: {', '.join(rest)}' if rest else ''}", not now.limited)
 
 
-def _summary(rows: list[tuple[str, str, str]], notes: list[str]) -> None:
-    """Print the summary, with what matters most at its end. Past MOST_ROWS, the others are only counted."""
-    rows.sort(key=lambda row: (KINDS.index(row[0]), row[2] == NO_LIMITS))
+def _summary(rows: list[Row], notes: list[str]) -> None:
+    """Print the summary, with what matters most at its end. Of the agents, it lists the last MOST_ROWS."""
     print("== Summary")
     for note in notes:
-        print(note)
-    if len(rows) > MOST_ROWS:
-        print(f"{len(rows) - MOST_ROWS} more, which changed less, aren't listed.")
-        rows = rows[-MOST_ROWS:]
-    width = min(max((len(row[1]) for row in rows), default=0), 30)
-    for kind, name, said in rows:
-        print(f"{kind:<12} {name:<{width}}  {said}".rstrip())
+        _say(note)
+    agents = sorted((row for row in rows if row.kind in KINDS), key=lambda row: (KINDS.index(row.kind), row.free))
+    more, rows = agents[:-MOST_ROWS], [row for row in rows if row.kind not in KINDS] + agents[-MOST_ROWS:]
+    if more:
+        print("1 more isn't listed. Its text is above." if len(more) == 1 else f"{len(more)} more aren't listed. Their text is above.")
+    width = min(max((len(row.name) for row in rows), default=0), 30)
+    for row in rows:
+        _say(f"{row.kind:<12} {row.name:<{width}}  {row.says}".rstrip())
 
 
-def _question(root: Path, rows: list[tuple[str, str, str]]) -> str:
+def _question(root: Path, rows: list[Row]) -> str:
     """What you say yes to, with the counts."""
-    count = {kind: sum(row[0] == kind for row in rows) for kind in KINDS}
-    free, more, changed = sum(row[0] == "NEW" and row[2] == NO_LIMITS for row in rows), count["CAN DO MORE"], count["CHANGED"] + count["CAN DO MORE"]
+    count = {kind: sum(row.kind == kind for row in rows) for kind in KINDS}
+    free, more, changed = sum(row.kind == "NEW" and row.free for row in rows), count["CAN DO MORE"], count["CHANGED"] + count["CAN DO MORE"]
     copied = []
     if count["NEW"]:
         copied.append(f"{_some(count['NEW'], 'new agent')}{_of_which(free, count['NEW'], 'has no limits', 'have no limits')}")
@@ -257,7 +276,10 @@ def _of_which(part: int, count: int, one: str, several: str) -> str:
 def _agreed(question: str) -> bool:
     import questionary  # only here, as it's slow to load
 
-    answer = questionary.confirm(question, default=False).ask(kbi_msg="Cancelled. Nothing changed.")
+    try:
+        answer = questionary.confirm(question, default=False).ask(kbi_msg="Cancelled. Nothing changed.")
+    except EOFError:  # Ctrl+D
+        answer = False
     if answer is None:  # Ctrl+C
         raise KeyboardInterrupt
     if not answer:
@@ -305,26 +327,26 @@ def typed_path(root: Path, folder: str) -> str:
     return _from_home(path) if os.path.isabs(folder) or folder.startswith("~") or is_home(root) else Path(os.path.relpath(path, root.resolve())).as_posix()
 
 
-def add_package(root: Path, folder: str, name: str | None, plan: Callable, choose: Callable) -> None:
-    """asink add: show the agents in a folder, ask which you want, show their text, ask once more, then copy them."""
+def add_package(root: Path, folder: str, given: str | None, plan: Callable, choose: Callable) -> None:
+    """asink add: show the agents in a folder, ask which you want, show their text, ask once more, then copy them. given is the name to use here, in place of the package's own."""
     path = typed_path(root, folder)
     before = {rel: _there(root, rel) for rel in (SOURCE, LOCK)}
     taken, packages, lock, tools = {agent.name: agent for agent in load_agents(root)}, read_packages(root), read_lock(root), load_config(root)
     offer = read_package(*read_files(root, path))
-    name = name or offer.name
-    if problem := name_problem(name):
+    name = given or offer.name
+    if problem := package_name_problem(name):
         raise ValueError(f"the package's name can't be {_named(name, chr(34))}: {problem}. Give it one with --name.")
     if other := next((package for package in packages if package.name == name), None):
         update = _command(root, "update")
-        raise ValueError(f"{SOURCE} has a package named {name} already, from {_named(other.path)}. For its changes, run {update}. To add this one too, give it a name with --name.")
-    print(shown(f"{_titled(name, offer.version)}, from {offer.where}", root))
+        raise ValueError(f"{SOURCE} has a package named {name} already, from {_named(_short(other.path))}. For its changes, run {update}. To add this one too, give it a name with --name.")
+    _say(shown(f"{_titled(name, offer.version)}, from {offer.where}", root))
     if offer.about:
-        print(escaped(f"It says: {json.dumps(offer.about, ensure_ascii=False)}"))
+        _say(f"It says: {json.dumps(offer.about, ensure_ascii=False)}")
     for line in offer.left:
-        print(f"left out  {line}")
+        _say(f"left out  {line}")
     for agent in offer.agents:
         if other := taken.get(agent.name):
-            print(f"left out  {agent.name}, since you have an agent with that name{f', from {other.package}' if other.package else ''}")
+            _say(f"left out  {agent.name}, since you have an agent with that name{f', from {other.package}' if other.package else ''}")
     offered = [agent for agent in offer.agents if agent.name not in taken]
     if not offered:
         raise ValueError("there's nothing to add: you have an agent with each of these names.")
@@ -335,8 +357,9 @@ def add_package(root: Path, folder: str, name: str | None, plan: Callable, choos
     mark = ai_mark()
     if mark or not by_hand():
         for line, _, checked in choices:
-            print(escaped(f"[{'x' if checked else ' '}] {line}"))
-        raise ValueError(f"nothing changed, since asink add asks you first, in a terminal. {own_terminal(mark, f'{_command(root, 'add')} {_named(folder)}')}")
+            _say(f"[{'x' if checked else ' '}] {line}")
+        again = f"{_command(root, 'add')}{f' --name {given}' if given else ''} {folder if TO_PASTE.fullmatch(folder) else 'with that folder'}"
+        raise ValueError(f"nothing changed, since asink add asks you first, in a terminal. {own_terminal(mark, again)}")
     names = {agent.name for agent in choose("Which agents do you want?", choices)}
     if not names:
         print("Nothing changed.")
@@ -402,7 +425,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             text = package_text(root, package.name)
             old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
             if moved:  # said before anything there is opened
-                print(shown(f"{package.name}: NEW SOURCE: {_named(entry.path)} -> {_named(package.path)}", root))
+                _say(shown(f"{package.name}: NEW SOURCE: {_named(entry.path)} -> {_named(package.path)}", root))
             offer = read_package(*read_files(root, package.path))
             here = changed_agents(package, offer.agents, "isn't in the package now, so")
             new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
@@ -418,7 +441,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             so = "it stays as it is." + (" The agents copied from it still work." if old is not None else "")
             if moved:
                 so = f"nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}."
-            print(shown(f"{package.name}: {error}, so {so}", root))
+            _say(shown(f"{package.name}: {error}, so {so}", root))
             code = 1
             continue
         except (OSError, ValueError) as error:
@@ -434,14 +457,14 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         title = _titled(package.name, offer.version)
         if entry and not same_version:
             title = f"{package.name} {entry.version or 'without a version'} -> {offer.version or 'without a version'}"
-        print(shown(f"{title}, from {offer.where}", root))
+        _say(shown(f"{title}, from {offer.where}", root))
         if old is None:
             print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{rel} isn't as asink copied it, so all of it is shown as new.", root))
         changed = _show_changes(package, old or [], new, here)
         rows += changed
-        if offer.version and same_version and any(kind in ("CHANGED", "CAN DO MORE") for kind, *_ in changed):  # not if you only chose others
-            rows.append(("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
-        if others := sorted(agent.name for agent in offer.agents if agent not in new):
+        if offer.version and same_version and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
+            rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
+        if others := sorted({agent.name for agent in offer.agents} - {agent.name for agent in new}):
             notes.append(f"Not chosen here: {', '.join(others[:10])}{f' and {len(others) - 10} more' if len(others) > 10 else ''}")
         notes += [f"{line}." for line in left_out(here, tools)]
     if not files:
@@ -451,13 +474,13 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         _summary(rows, [shown(note, root) for note in notes])
     mark = ai_mark()
     if mark or not by_hand():
-        raise ValueError(f"nothing changed, since asink update asks you first, in a terminal. {own_terminal(mark, _command(root, 'update'))}")
+        raise ValueError(f"nothing changed, since asink update asks you first, in a terminal. {own_terminal(mark, f'{_command(root, "update")}{f" {name}" if name else ""}')}")
     if _agreed(shown(_question(root, rows), root)):
         _write_all(root, before, files, plan)
     return code
 
 
-def _show_changes(package: Package, old: list[Agent], new: list[Agent], here: list[Agent]) -> list[tuple[str, str, str]]:
+def _show_changes(package: Package, old: list[Agent], new: list[Agent], here: list[Agent]) -> list[Row]:
     """Print what changed in a package's agents, and give their rows for the summary. here is new, with your changes."""
     was, rows = _by_name(old), []
     compare = sum(len(_lines(was.get(agent.name))) * len(_lines(agent)) for agent in new) <= MOST_COMPARED
