@@ -2186,27 +2186,30 @@ It gives two places, since there are two readers. Whoever owns the package goes 
 **The error after a hand edit** says what to do in each. It's one problem for each package, apart from the one for your own agents:
 
 ```text
-asink: .claude/agents/tester.md was edited after asink wrote it. It's from the package my-agents. To keep the change, make it in ../my-agents, delete the copy and run asink update. If that package isn't yours, make tester your own agent: put its section from .asink/agent-packages/my-agents/agents.toml in .asink/agents.toml, in place of any [agents.tester] there. Make the change in it, and give it tools = ["claude-code", "gemini-cli"]. In [packages.my-agents], list the other agents you want, as agents = [...]. Then delete the copy and run asink sync.
+asink: .claude/agents/tester.md was edited after asink wrote it. It's from the package my-agents. To keep the change, make it in ../my-agents, delete the copy and run asink update. If that package isn't yours, make tester your own agent: https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own
 ```
 
-For copies of several agents:
-
-```text
-asink: .claude/agents/reviewer.md, .claude/agents/tester.md were edited after asink wrote them. They're from the package my-agents. To keep the changes, make them in ../my-agents, delete those copies and run asink update. If that package isn't yours, make each agent your own: put its section from .asink/agent-packages/my-agents/agents.toml in .asink/agents.toml, in place of any with its name there, and make the change in it. In [packages.my-agents], list the other agents you want, as agents = [...]. Then delete those copies and run asink sync.
-```
-
-- **One way that's right for any edit.** A section with `from` can change the model, tools or limits, but not the text, and asink doesn't look at what the edit was. Cost: whoever changed only the model gets no more updates for that agent. The docs have the shorter way for that.
-- **`tools`** are those the agent goes to now. That part is left out if it goes to all of yours. Without it, the next sync would stop, since your own agent has to say so itself. For several agents, that next error gives each one's `tools`.
-- **If the package has no other agent here,** `Delete [packages.my-agents].` takes the place of the sentence with `agents = [...]`, since that list can't be empty.
-- **Tried by hand** with all five tools: a limited agent, a read-only one, and one that's alone. Each time, the next sync worked.
+- **For more files:** `were edited after asink wrote them. They're from the package my-agents. To keep the changes, make them in ../my-agents, delete those copies and run asink update.` If they're copies of several agents, it ends with `make them your own agents:` and the same link.
 - **`../my-agents`** is `path` as `agents.toml` has it. From a link, it's the address.
 - **If the agent isn't used here any more,** such as one that left the package, the words are today's: make the change in `.asink/agents.toml`, since it can only stay as your own agent.
 
-**With `from`, you can't change the text.** So the error for that has to say the whole way at once:
+**With `from`, you can't change the text.** The error for `instructions` or `description` there leads to the same place:
 
 ```text
-asink: .asink/agents.toml: [agents.tester]: instructions comes from the package. To write your own, copy the whole section from .asink/agent-packages/my-agents/agents.toml in place of this one, and list the agents you want from my-agents in its agents, without tester.
+asink: .asink/agents.toml: [agents.tester]: instructions comes from the package my-agents. To write your own, make tester your own agent: https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own
 ```
+
+**The steps are only in the guide,** in [docs/packages.md](docs/packages.md) under `### Make an agent your own`. They're right for any edit, and too long for an error that people meet often:
+1. Copy the agent's whole section from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If there's an `[agents.tester]` there, put it in place of that one, but keep its `tools` line.
+2. If it has no `tools` line, and `asink check` says the agent isn't in some of your tools, add one with the others.
+3. In `[packages.my-agents]`, list the other agents you want, such as `agents = ["reviewer"]`. If there are none, delete that section.
+4. Make your change. If you edited a copy by hand, delete that copy. Then run `asink sync`.
+
+Tried by hand with all five tools: a limited agent, a read-only one, and one that's alone. Without `tools`, the next sync stops, and one of the ways out it gives is to delete the agent's limits.
+
+- **asink never cuts its own link.** `add` and `update` wrap long lines themselves, and cut a link of this length in two at 80 columns, also where there's no terminal. So it gets a row of its own, whole. That row is always the same, so nothing a package says can be in it.
+- **A test** that the guide has that heading, since the link needs it.
+- **Cost:** the steps need a browser. Whoever changed only the model or limits has a shorter way, a section with `from`, which the guide gives as well.
 
 **Cost:** asink 1.0.0 doesn't know this header. It never gets that far in a project with packages, since it stops at `[packages]`. After going back to 1.0.0 without the section, such copies look like files of yours, and you delete them by hand.
 
