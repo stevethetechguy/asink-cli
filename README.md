@@ -8,7 +8,7 @@
 [![python](https://img.shields.io/pypi/pyversions/asink-cli?label=python)](https://pypi.org/project/asink-cli/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE)
 
-Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity.
+Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity. asink syncs subagents, skills, MCP servers, hooks and permissions across those tools, where each tool supports them.
 
 An agent is a set of instructions you save under a name, such as a code reviewer, so your AI tool can hand work to it. Each tool wants its agents in its own folder and format. You keep yours in one file, and asink writes each tool's copy.
 
@@ -117,4 +117,4 @@ Issues and pull requests are welcome: see [CONTRIBUTING.md](https://github.com/s
 
 ## License
 
-[MIT](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE)
+The code is [MIT](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE), but the asink name and logo aren't covered by it.
