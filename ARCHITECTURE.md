@@ -15,6 +15,7 @@ It describes:
 - Permission rules for each tool's main AI, **approved on 2026-12-23. Step 1, command rules at home, is built, on 2026-12-23, and the rest isn't**. The owner decided P1 to P9, each as recommended. It's all in one section, [Permissions](#permissions). PT1 to PT4 are answered, and PT5 to PT7 are open.
 - MCP servers you define once for every tool, **approved on 2026-12-23, and built** in [#46](https://github.com/stevethetechguy/asink-cli/pull/46), with a follow-up in [#49](https://github.com/stevethetechguy/asink-cli/pull/49). The owner decided M1 to M8, each as recommended. It's all in one section, [MCP servers](#mcp-servers). MT1 and MT3 are answered, and MT4 in part. MT2, MT5, MT6 and MT7 are still open.
 - What else the tools share, **approved on 2026-12-23**. Skills are built, in [#47](https://github.com/stevethetechguy/asink-cli/pull/47). It covers skills, slash commands, ignore files, project instructions, and the rules every synced thing must keep. It's all in one section, [Skills and the rest](#skills-and-the-rest). The owner decided S1 to S6, each as recommended. ST1 is answered, and ST2 to ST4 are still open.
+- Agent packages, which share agents between projects. **From a folder: approved on 2026-12-26, PK1 to PK12, and built for 1.1.0, not merged yet. From a link: approved the same day, LK1 to LK7, for 1.2.0, and not built.** It's all in one section, [Agent packages](#agent-packages).
 - Importing the agents you already have, **approved and built on 2026-12-23**. The owner decided IM1 to IM9. It's all in one section, [Importing agents](#importing-agents).
 - 1.0.0: agents that start agents, **decided by the coordinator under the owner's rule of 2026-12-25, and released in 1.0.0**, and which open-source tools come after it, **decided the same way, not built**. The owner accepted the risk of agents that start agents on 2026-12-26. What 1.0.0 promises is **approved by the owner on 2026-12-26**. All of it is in [1.0.0](#100).
 
@@ -31,6 +32,8 @@ The diagrams are in [`diagrams/`](diagrams), in PlantUML. Render them with `plan
 | `04-hook-sequence.puml` | **Hooks:** a hook that can block a tool call, with every error branch |
 | `05-mcp-sequence.puml` | **MCP servers:** a global sync, with its error branches |
 | `06-import-sequence.puml` | **Import:** what it writes and in what order, with its error branches |
+| `07-packages-sequence.puml` | **Packages:** adding from a folder, updating and syncing, with their error branches |
+| `08-links-sequence.puml` | **Packages from a link (approved, not built):** how git reads one, with its error branches |
 
 ## Where to start
 
@@ -49,7 +52,8 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | Agents that start agents | Built, released in 1.0.0 | [Agents that start agents](#agents-that-start-agents) | Nothing more |
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
-| | Packages | For 1.1. Their design is on another branch. | "Packages" in [Open questions](#open-questions) | |
+| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built on the branch `packages`, and not merged. | [Agent packages](#agent-packages) | Three of its [four risks](#threats-to-packages) are still proposed. |
+| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged. Three of its [seven risks](#threats-to-links) are still proposed. |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
 - **Before adding anything new,** read [What every synced thing must keep](#what-every-synced-thing-must-keep).
@@ -92,7 +96,7 @@ It also adds one rule: if a tool can't enforce a limit an agent sets, the sync s
 | Scale | ASSUMED: up to about 50 agents per file, and one project per run. A sync runs at every session start and after every AI edit, in every project with asink's hooks. **Hooks:** ASSUMED up to about 20 hooks per file. A hook before a tool runs on every tool call it matches. |
 | Latency | ASSUMED: a hook sync stays well under 100 ms. questionary is imported only for `init`'s checkboxes. **Hooks:** ASSUMED asink adds at most 100 ms before your script starts. `asink --version` takes 68 ms (median of 15 runs, 0.15.0, Python 3.14, on the owner's Mac), and its imports without `urllib.request` take 48 ms against 23 ms for Python alone. So the budget holds if `asink hook` imports no `urllib` or questionary and reads only `agents.toml` and `.asink/hooks/`. |
 | Durability | The source is `agents.toml`, in git. The copies are derived from it and committed. A failed sync writes nothing. Each file is written whole (a temp file, then a replace). Nothing of yours is ever lost: asink changes only its own copies, its hook entries, its `.gitignore` lines and `config.toml`. **Hooks:** and its `.gitattributes` line. **Hooks:** `asink hook` writes no file in the project or your home folder. |
-| Constraints | Python 3.12.11+, not 3.13.0 to 3.13.3 (see [Drift](#drift)). Standard library plus questionary (CONTRIBUTING.md). Nine modules, with imports in one direction only. macOS, Linux and Windows. No network access except `asink upgrade`. Small: 668 non-blank, non-comment lines in 0.15.0 (`df419a8`), 995 in 0.15.1 (`cf87f89`), and 1,268 with 0.16.0 (`cc92b00`). Hooks phase 1 was estimated to add about 270 more: see [Open questions](#open-questions) on the module's size. The README makes no line-count claim. |
+| Constraints | Python 3.12.11+, not 3.13.0 to 3.13.3 (see [Drift](#drift)). Standard library plus questionary (CONTRIBUTING.md). Nine modules, and ten with packages (1.1.0), with imports in one direction only. macOS, Linux and Windows. No network access except `asink upgrade`. Small: 668 non-blank, non-comment lines in 0.15.0 (`df419a8`), 995 in 0.15.1 (`cf87f89`), and 1,268 with 0.16.0 (`cc92b00`). Hooks phase 1 was estimated to add about 270 more: see [Open questions](#open-questions) on the module's size. The README makes no line-count claim. |
 
 ## Style
 
@@ -123,9 +127,9 @@ The code is in `src/asink/`. Each module imports only from those above it in thi
 | `entries.py` | Global entry command, the Hook installer's settings code, Hook entries, and the note when a project switches your hooks off |
 | `cli.py` | The rest: Command line, Planner, Renderers, Ownership check, Hook installer, Reporter, Watcher, Upgrader, Stand-in check, Limits check, Link check |
 
-Three more: `mcp.py` for [MCP servers](#mcp-servers), below `entries.py`, `skills.py` for [Skills](#skills), below `source.py`, and `importer.py` for [Importing agents](#importing-agents), below `skills.py`. `permissions.py`, for [Permissions](#permissions), comes after `mcp.py`.
+Four more: `mcp.py` for [MCP servers](#mcp-servers), below `entries.py`, `skills.py` for [Skills](#skills), below `source.py`, `importer.py` for [Importing agents](#importing-agents), below `skills.py`, and `packages.py` (1.1.0) for [Agent packages](#agent-packages), below `importer.py`. `permissions.py`, for [Permissions](#permissions), comes after `mcp.py`.
 
-In `02-components.puml`, the 0.15.1 parts are green, the 0.16.0 parts grey, and the hooks parts blue.
+In `02-components.puml`, the 0.15.1 parts are green, the 0.16.0 parts grey, the hooks parts blue, and packages yellow.
 
 | Component | Responsibility (one sentence) | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
@@ -1748,6 +1752,1068 @@ Run on 2026-12-23 in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25.
 
 **Sources:** code.claude.com/docs/en/sub-agents; learn.chatgpt.com/docs/agent-configuration/subagents; geminicli.com/docs/core/subagents, and `agentLoader.ts` on Gemini CLI's `main`; docs.grok.com/build/features/subagents and /build/agents-window/subagents, and the user guide that ships with Grok Build; antigravity.google/docs/subagents. All read on 2026-12-23. The samples: `VoltAgent/awesome-claude-code-subagents` at `bb1ae62`, `VoltAgent/awesome-codex-subagents` at `89cb1ca`, `contains-studio/agents` at `a5a480c` and `wshobson/agents` at `dcc9d91`.
 
+## Agent packages
+
+It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10), in two steps.
+
+| Step | State |
+|---|---|
+| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built on the branch `packages`, at `62259fc`, for 1.1.0. Not merged. The owner accepted the first of its [four risks](#threats-to-packages). The other three are still proposed. |
+| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built: it starts once step 1 is merged. Of its [seven risks](#threats-to-links), the owner accepted 1, 2, 3 and 5. Designed in [Step 2: links](#step-2-links). |
+| Later: another source, such as a website | Not designed. The owner wants its own architecture first: [Room for a third source](#room-for-a-third-source). |
+
+**Six changes to step 1, decided by the coordinator on 2026-12-26 under the owner's rule of 2026-12-25.** Step 2's design turned them up while step 1 was being built, and they're in the text below. The `security-engineer` approved the first two the same day:
+1. [`asink add` knows a folder by how it starts](#the-commands), such as `./` or `../`.
+2. [A source that differs from the lock is an error](#in-the-project) in `sync` and `check`. It was a `note` (S8), and an error is stricter.
+3. Reading a package's bytes is [apart from checking them](#its-size), so a link only adds another way to read.
+4. [Each package has exactly one source key](#in-the-project), and `version` isn't one of the section's keys.
+5. [Given a link](#in-the-project), 1.1.0 says to clone the repository and add its folder.
+6. The function that checks a package's bytes is [given the name to use](#its-size) if `[package]` has none.
+
+**One more, decided by the coordinator the same day, once step 1 was built:** [a copy of a package's agent names the package](#what-a-copy-of-a-packages-agent-says), in its header and in the error after a hand edit. It was built after `62259fc`.
+
+**Four more, from trying step 1 as a newcomer with the five default tools,** decided the same day under the owner's rule, and built after `62259fc` too:
+1. [An agent that may have no limits in Grok Build](#changing-a-packages-agent) is shown and asked about like one with `NO LIMITS`. No box starts unchecked, and `update` asks where it stopped. The `security-engineer` confirmed it the same day, with clearer words.
+2. [An agent that none of your tools can take](#changing-a-packages-agent) is left out by `add`, and `update` says so.
+3. [A merge conflict in the lock](#when-somethings-wrong) gets advice that's right for two new packages as well.
+4. [The folder is `.asink/agent-packages/`, with the lock in it](#in-the-project). It was `.asink/packages/` and `.asink/packages.lock`, which common `.gitignore` files leave out.
+
+**From the `security-engineer`'s review of the code,** the same day. These complete S2, S5 and S6, and were built after `62259fc` too:
+1. [A package with what may be a key](#what-a-package-looks-like) is refused, so no part of its text is ever hidden from you.
+2. [`read-only` names the MCP servers](#what-you-see-before-you-say-yes) an agent can use as well.
+3. [The summary's order](#what-you-see-before-you-say-yes) puts agents without limits last of their kind.
+4. [No package can be made of your own private agent files](#what-a-package-looks-like), whatever links lead to them.
+5. [A project has at most 100 packages](#in-the-project), and in a package, an agent's name and an MCP server's have at most 64 characters.
+6. [`config.toml` can't change](#what-you-see-before-you-say-yes) between what you see and what's written.
+
+**Final words for four messages,** from the last reviews: [a copy edited by hand](#what-a-copy-of-a-packages-agent-says), [an older package, and a lock that's gone](#when-somethings-wrong), and [Grok Build in `asink update`](#changing-a-packages-agent).
+
+**Decided by the owner before that, on 2026-12-25:** a package is a folder with one `agents.toml` and one `config.toml`, much like a project's `.asink/` today. The project's `agents.toml` says where it comes from, and it stays linked, so it can be updated. One file per agent, and skills in packages, come later. The rest is in [PK1 to PK12](#decisions-pk1-to-pk12).
+
+**The `security-engineer` reviewed the first draft (`20f5263`) on 2026-12-25:** the foundation is approved, with changes needed in the text, S1 to S8. This text has them, marked where they apply. A second review the same day added some smaller edits, which are in too, and approved it for the owner's decision.
+
+A throwaway prototype of the first draft ran the walk-through in an empty home folder, and was then deleted. It settled the files, the order of work and the hash. The screens below are from the built version, at `62259fc`, run in throwaway folders. What was decided after that is in them too.
+
+### What a package looks like
+
+```text
+my-agents/
+├── agents.toml
+└── config.toml
+```
+
+```toml
+# my-agents/agents.toml: the format you know
+[agents.reviewer]
+description = "Reviews code for bugs. Use after making changes."
+readonly = true
+instructions = '''
+Review the changes for bugs and missing tests.
+List the worst first.
+'''
+
+[agents.tester]
+description = "Writes and runs tests. Use when code has no tests."
+can = ["read", "edit", "shell"]
+instructions = '''
+Write tests for the change, then run them.
+'''
+```
+
+```toml
+# my-agents/config.toml: optional, and so is each line in it
+tools = ["claude-code", "codex"]   # for whoever reads it. asink only checks it for mistakes.
+
+[package]
+name = "my-agents"
+version = "1.0.0"
+description = "The agents I use everywhere."
+```
+
+- **Only the project's own `config.toml` says which tools get copies.** A package never adds one. asink checks its `tools` for mistakes, and neither uses nor shows them. A project that works as a package has that line anyway.
+- **`config.toml` is optional** (PK2). Without a `name`, the folder's name is used. asink checks the file if it's there: a mistake in it is an error.
+- **`version` is for people.** asink shows it and records it, but compares the text itself. So a change with a forgotten version bump is still found, and a bump alone is reported as one.
+- **What `[package]` can hold** (S2): `name` follows the rule for agents' names, Windows' device names included. `version` is up to 32 letters, digits, `.`, `+` and `-`. `description` is one line of up to 200 characters, always shown in quotes, and never next to a question. All three get the check for characters you can't see.
+- **asink opens it only if there's an `agents.toml` beside it, and looks at what it says only once that file is accepted** (S5). Both are read before either is checked, since [reading is apart from checking](#its-size).
+- **`[package]` is a table of its own,** so `tools` keeps its meaning, and a project's `.asink/config.toml` can hold it too. `asink init` keeps it when it writes that file again.
+
+**A project works as a package as it is** (PK1). asink looks for `agents.toml` in the folder you name, then in its `.asink/`. So `asink add ../shop` takes the agents from `../shop/.asink/agents.toml`. If both exist, it's an error that asks which one you mean. Otherwise you could read one and add the other.
+
+**What a package can't bring:**
+
+| In the package | What asink does | Why |
+|---|---|---|
+| `[mcp]`, `[hooks]` or `[permissions]` sections | An error. Nothing is added. | They run programs or give power, and stay in your home folder only, for `--global` too. Dropping them quietly could make you think a guard is there. |
+| `[skills]`, `[packages]`, or agents with `from` | Leaves them out, and says so | A project may have them. Its packages aren't its own to pass on, so packages never nest. |
+| `agents.local.toml` | Never opens it | It's private |
+| Any other file | Never opens it | Nothing in a package runs, ever |
+| What may be a key, in an agent or in `[package]`, its `name` too | An error. Nothing is added. | None of the text that's copied is hidden from you, and no key asink recognises gets into files you commit (S2) |
+| A name of over 64 characters, of an agent or an MCP server | An error. Nothing is added. | The summary has room for it. Your own agents keep today's rule, as [1.0.0 promises](docs/stability.md). |
+
+```text
+asink: ~/dev/my-agents/agents.toml: [agents.tester]: has what may be a key, which asink won't show or copy. Take it out.
+```
+
+**So an author can't write a full example token.** A short one, such as `ghp_...`, is fine. This should be rare: of 1,170 `.md` and `.toml` files in four public collections of agents, one has what may be a key, and it isn't an agent (tried on 2026-12-26).
+
+**What can't be a package** (S5): your home folder, `~/.asink/`, and the project itself. Otherwise a cloned project with `path = "~"` could copy your private agents into files you commit. asink compares where the folders really are, once links are followed, and after the check for network paths. **It then compares the file it would open** with your own private agent files, and refuses the package if it's one of them, whatever links lead to it. Both hold for `--global` too.
+
+### In the project
+
+`asink add` writes three things. You commit them with the copies.
+
+**1. The link, at the end of `.asink/agents.toml`:**
+
+```toml
+[packages.my-agents]
+path = "../my-agents"
+agents = ["tester"]        # only if you left some out. No line means all of them.
+```
+
+Later, from a link, only the source changes:
+
+```toml
+[packages.my-agents]
+git = "https://github.com/you/my-agents"
+rev = "v1.1.0"
+```
+
+**2. The text of the agents you chose, in `.asink/agent-packages/my-agents/agents.toml`.** It has asink's own format, so `can` always lists `read`, and none of the package's comments, which nobody checked.
+
+**Why `agent-packages`, and why the lock is in it.** Git has to take all of these files, or teammates get an error. Of GitHub's 317 `.gitignore` templates, those for Visual Studio and Flax Engine ignore a folder named `packages`, and those for Flutter and Lasal ignore `*.lock`. Tested with git's own `check-ignore` on 2026-12-26: only the two templates that ignore nearly everything leave the new names out. A line in `.gitignore` works too, but it has to stay below the others, and changes a file of yours. A `.gitignore` in the folder itself doesn't help if the folder is ignored whole. Everything in this folder is asink's, so there's one thing not to edit.
+
+**3. What was copied, in `.asink/agent-packages/lock.toml`:**
+
+```toml
+# Written by asink add and asink update. Don't edit it. In a merge, keep every package once.
+version = 1
+
+[packages.my-agents]
+path = "../my-agents"
+version = "1.0.0"
+files = { "agents.toml" = "175f6d10e403a0900cb9590989fd94738ec77441dfe3e4c1914982b5d7243e00" }
+```
+
+- **`path`** is as `agents.toml` had it when the text was copied (S8). If the two differ, `sync` and `check` stop, and `update` says `NEW SOURCE: ../my-agents -> ../other` before it opens anything. [Step 2](#step-2-links) records a link's source instead.
+
+  ```text
+  asink: .asink/agents.toml: [packages.my-agents]: path is ../other here, but its agents were copied from ../my-agents. Run asink update, or put it back.
+  ```
+
+  It's the same rule as for a section that was never copied. Otherwise you could change the source, sync, see `ok`, and think you had the new agents. A pull request that changes only the source now fails `check`.
+- **One source key,** in the section and in the lock's entry alike. Step 1 knows only `path`. `git`, `rev`, `commit`, `builtin` or any other key it doesn't know is an error that ends with `NEWER`, the sentence about a newer asink. `version` isn't a key of `[packages.<name>]`, and stays free.
+- **At most 100 packages** in a project, or with `--global`, and as many in the lock. More is an error, since every sync reads all their text.
+- **The hash** is taken with `\n` line ends, since git on Windows may change them (tested with `core.autocrlf`).
+- **A project's files choose these names, so they're checked before any becomes a path** (S4). A package's name follows the rule for agents' names, here and in `[packages]`, so `[packages."../.."]` is an error. `agents.toml` is the only key `files` can have. It's a table so that skills fit later.
+- **asink removes a package's text only if it still matches the lock.** Otherwise it's an error, and the file stays. A link anywhere below `.asink/` on the way is an error too.
+
+**`asink sync`, its hooks, `check` and `watch` read only these three.** They never open the package's folder or use the network. So **a teammate without that folder sees nothing unusual**: a fresh clone syncs and checks, with `ok`. Only `asink update` needs the folder:
+
+```console
+$ asink update
+my-agents: ../my-agents isn't on this computer, so it stays as it is. The agents copied from it still work.
+```
+
+It exits with 1, and other packages are still updated.
+
+**The path.** It's relative to the folder that holds `.asink/`, with `/` on every system. It starts with `../` or `./`, so it can't be taken for a link. One you type in full is written from `~/` if it's in your home folder, so your user name isn't committed. `--global` always writes it that way. On Windows, one on another drive keeps its drive letter.
+
+**A network path is refused, before anything opens it** (S3). On Windows, just opening one can sign you in to another computer. `_check_way` isn't enough here: it opens the project's folder first, and skips your home folder. So a new check comes before anything else, even before asink looks whether the folder is there, and with `--global` too:
+1. **The path's text,** once `~` is replaced: with either kind of slash, no `\\server`, `\\?\`, `\\.\` or `\??\`, and no drive without a slash, such as `C:name`.
+2. **Every link** from the drive down to each of the two files, read without following it, by the same rule.
+
+A mapped drive works. An argument with `://`, or like `git@host:`, is a link. Step 1 says what works today, and doesn't print the address back, since people paste ones with a token in them: `asink: links aren't supported yet. Clone the repository next to this project with git, then add its folder: asink add ../my-agents`.
+
+### The walk-through
+
+Two projects, `shop` and `blog`, both with Claude Code and Gemini CLI, next to `my-agents`.
+
+**Add it to shop, all of it.** You choose, then see the text, then say yes (PK12):
+
+```console
+~/dev/shop $ asink add ../my-agents
+my-agents 1.0.0, from ~/dev/my-agents/agents.toml
+It says: "The agents I use everywhere."
+? Which agents do you want? (space to check, enter to confirm)
+   [x] reviewer  read-only
+   [x] tester    can read, edit files and run commands
+== reviewer
++description = "Reviews code for bugs. Use after making changes."
++readonly = true
++instructions = '''
++Review the changes for bugs and missing tests.
++List the worst first.
++'''
+== tester
++description = "Writes and runs tests. Use when code has no tests."
++can = ["read", "edit", "shell"]
++instructions = '''
++Write tests for the change, then run them.
++'''
+== Summary
+NEW          reviewer  read-only
+NEW          tester    can read, edit files and run commands
+? Copy 2 new agents into files you commit? (y/N) y
+updated .asink/agents.toml
+copied  .asink/agent-packages/my-agents/agents.toml
+wrote .asink/agent-packages/lock.toml
+wrote .claude/agents/reviewer.md
+wrote .gemini/agents/reviewer.md
+wrote .claude/agents/tester.md
+wrote .gemini/agents/tester.md
+```
+
+**Add it to blog, only the tester.** The same command, with `reviewer` unchecked. The section gets `agents = ["tester"]`.
+
+**Give shop's reviewer another model.** By hand, in shop's `.asink/agents.toml`, then `asink sync`:
+
+```toml
+[agents.reviewer]
+from = "my-agents"
+model = { claude-code = "opus" }
+```
+
+**Change the package.** You edit `my-agents/agents.toml`: the reviewer's text, `web` for the tester, a new `planner`, and version 1.1.0. Nothing happens in either project, however often it syncs. Then:
+
+```console
+~/dev/shop $ asink update
+my-agents 1.0.0 -> 1.1.0, from ~/dev/my-agents/agents.toml
+== reviewer
+ Review the changes for bugs and missing tests.
+-List the worst first.
++List the worst first, each with its file and line.
+ '''
+== tester
+ description = "Writes and runs tests. Use when code has no tests."
+-can = ["read", "edit", "shell"]
++can = ["read", "edit", "shell", "web"]
+ instructions = '''
+== planner
++description = "Plans a change before it's made."
++can = ["read"]
++instructions = '''
++Write the plan. Change nothing.
++'''
+== Summary
+CHANGED      reviewer  instructions
+NEW          planner   can only read
+CAN DO MORE  tester    can read, edit files and run commands -> can also use the web
+? Copy 1 new agent and 2 changed, 1 of which can do more, into files you commit? (y/N) y
+copied  .asink/agent-packages/my-agents/agents.toml
+updated .asink/agent-packages/lock.toml
+wrote .claude/agents/reviewer.md
+...
+
+~/dev/blog $ asink update
+my-agents 1.0.0 -> 1.1.0, from ~/dev/my-agents/agents.toml
+== tester
+ description = "Writes and runs tests. Use when code has no tests."
+-can = ["read", "edit", "shell"]
++can = ["read", "edit", "shell", "web"]
+ instructions = '''
+== Summary
+Not chosen here: planner, reviewer
+CAN DO MORE  tester  can read, edit files and run commands -> can also use the web
+? Copy 1 changed agent, which can do more, into files you commit? (y/N) y
+```
+
+Shop keeps `opus` for its reviewer. Then you commit in each project, and the diff shows the same changes to whoever reviews it.
+
+### The commands
+
+| Command | Does | Exit |
+|---|---|---|
+| `asink add <folder> [--name <name>] [--global]` | Shows the agents and their limits, asks which you want, shows their text, asks once more, writes the three things above, then syncs. `--name` is for when the name is taken. | 0. 1 on an error, or if it can't ask. 130 for Ctrl+C. |
+| `asink update [<name>] [--global]` | For one package or all: shows every change and a summary, asks once, and syncs. Says so if there's nothing new. | 0. 1 on an error, if a folder is missing, or if there's a change and it can't ask. |
+
+**Why not `asink import ../my-agents`?** (PK3) `import` takes over agents you wrote in a tool's folder: they become yours, once, and the originals are replaced. A package stays linked, and you go back for more. One word for both would leave you unsure which you have. `add` and `update` are also npm's words. A one-time import could still come later: `asink import ../my-agents` would put the sections in your `agents.toml` as your own agents, with no link.
+
+**A folder starts with `./`, `../`, `/` or `~/`,** or a drive on Windows, where `.\` and `..\` work too. `.` and `..` alone count as well. Anything else is an error that names the fix: `asink: Give the folder's path: ../my-agents if it's next to this project, ./my-agents if it's inside it.` So `asink add acme/reviewer` keeps no meaning for now, and a later source can use that form without being mistaken for a folder of the same name. `path` in `agents.toml` needs no such rule, since the key says what it is.
+
+**`update` or `upgrade`?** `asink upgrade` upgrades asink itself. With no packages, `asink update` says so and names `asink upgrade`.
+
+**Only a person decides,** as with `asink import`. Outside a terminal, or where an AI tool's variable is set, both commands read the package and print what they would do, change nothing and exit 1. They use the same `by_hand()` and `ai_mark()`. There's no `--yes`.
+
+**Boxes start checked.** Each line says what the agent can do, `NO LIMITS` and [`may have NO LIMITS in Grok Build`](#changing-a-packages-agent) included.
+
+**Removing.** Delete the `[packages.<name>]` section, and any `from` sections for it. The next sync removes the text, the lock's entry and the copies, as it does for an agent (PK9). To choose other agents, edit `agents`, then run `asink update`. One you take off the list is gone at the next sync.
+
+**Moving.** If the folder moved, change `path` and run `asink update`. If it's gone for good, everything still works. To keep the agents without the package, copy the sections from `.asink/agent-packages/<name>/agents.toml` into your `agents.toml`, and delete the package's section. Copy, not move: asink removes that file itself, and stops if it has been changed.
+
+### What you see before you say yes
+
+**The text (S2).** One function prints all of a package's text, for `add` and `update` alike, so nothing a package says can pass for asink's own words:
+- **It's what will be copied,** in asink's own format, not the package's file. It's grouped under each agent's name.
+- **Every row of it starts with `+`, `-` or a space.** asink wraps long lines itself, so each row they take does too. asink's own rows never start with those.
+- **A change is shown with one line around it,** above and below.
+- **A changed line of over 300 characters** says where in it the change is, with the words around it.
+- **Nothing in it is masked.** A package with [what may be a key](#what-a-package-looks-like) is refused before any of it is shown.
+- **Above a set number of lines,** asink shows all the old text, then all the new, since comparing them could take minutes.
+
+**The summary (S6)** comes last, right above the question, with what matters most at its end:
+
+| Row | Says |
+|---|---|
+| `SAME VERSION` | An agent you already have changed, but the version didn't. Not if you only chose others. |
+| `OLDER` | `1.1.0 -> 1.0.0`: the package has an older version than you do. Only for versions made of numbers and dots. |
+| `CHANGED`, `GONE` | Which of these changed: instructions, description, model, tools, MCP servers, limits |
+| `NEW` | Its limits, or `NO LIMITS` |
+| `CAN DO MORE` | Its limits before and after, then what else changed |
+
+- **The limits are those the agent has here,** with your changes to it, not those in the package.
+- **A read-only agent with MCP servers** says so: `read-only, but can use MCP: github, stripe`.
+- **Within a kind,** agents with `NO LIMITS` come last, and so do those that `may have NO LIMITS in Grok Build`. It's what the agent has now that counts, after any `->`.
+- **An agent that only gets stricter is never `CAN DO MORE`.** Grok Build leaves a read-only agent the web, so that counts only if the agent goes to Grok Build.
+- **At most 20 rows for agents.** Past that, the first ones are left out, and counted: `1 more isn't listed. Its text is above.` `SAME VERSION` and `OLDER` rows are about the package, so they're always shown, above those 20.
+- **A row can end with** `; may have NO LIMITS in Grok Build` or `; in none of your tools`.
+- **The question** has the counts, and says where the text goes: "into files you commit", or with `--global`, "into every project". The question counts new agents with no limits. `Not chosen here` names at most 10, and it's there too if nothing else is new: `my-agents 1.0.0: nothing new. Not chosen here: planner`.
+- **The folder read** is shown in full, from `~/`, even where `agents.toml` has `../my-agents`.
+
+**What you saw is what's written (S7).**
+- asink reads the package once, and writes that. A later edit to the package waits for the next `update`.
+- If the project's text doesn't match the lock, or has no entry there, `update` says so and shows all of it as new. Otherwise it would show only the lines that differ from text nobody approved.
+- Just before writing, `agents.toml`, `config.toml`, the lock and the package's text here must be as they were when asink read them. If not, it stops, and nothing changes. `config.toml` counts since the `tools` that asink may write for you come from it.
+
+### Names that clash
+
+A name can be used once in a project: by your own agents, your local ones or one package. A second one is an error that names both and the fix (PK5):
+
+```text
+asink: .asink/agents.toml: [packages.my-agents]: tester is in your own agents too. List the agents you want from my-agents in its agents, without tester.
+```
+
+`add` leaves out a name you already have, says so, and writes the `agents` list for you. If an update brings one, that package stays as it is, or [the whole update stops](#what-stops-all-of-asink-update).
+
+asink doesn't put the package's name in front, as Claude Code's plugins do (`my-agents:reviewer`). Agents mention each other by name, so a new name could break a text. `:` can't be in a file's name on Windows either.
+
+### Changing a package's agent
+
+An ordinary `[agents.<name>]` section with `from`, as in the walk-through (PK4). It can set `model`, `tools`, `readonly`, `can` and `mcp`. Each replaces the package's own value, and `readonly` and `can` replace each other. To change the text, make the agent your own. `from` works only in `agents.toml`. In `agents.local.toml` it's an error, since the copies are committed.
+
+**A change can only be stricter** (PK6):
+
+| The package says | You can say |
+|---|---|
+| No limits | Anything |
+| `can = [...]` | `can` with some of its words. `readonly = true` only if it lists `web`, since Grok Build leaves the web on for a read-only agent. |
+| `readonly = true` | `readonly = true`, or `can = []` under the rule for Grok Build below, which can't hold it |
+
+Anything looser is an error, also when it only becomes looser because an update made the package stricter:
+
+```text
+asink: .asink/agents.toml: [agents.reviewer]: would let reviewer run commands, which my-agents doesn't. A change can only be stricter. To allow more, make it your own agent.
+```
+
+**The exception is `mcp`,** which can name servers the package doesn't. A package can't know what your servers are called, and a server's name can't be mistaken for a limit. `asink check` prints a `note` for each one it adds.
+
+**A tool that can't hold a limit.** For your own agent, that's an error that says which `tools` to write. You can't edit a package's agent, so asink leaves such a tool out for it (PK7). `add`, `update` and `check` say so: `reviewer isn't in Codex, which can't keep an agent from editing files`. It's never written with fewer limits. If your own `tools` names that tool, it's an error as today.
+
+**Grok Build is the exception, if the agent also goes to Claude Code** (S1). It reads Claude Code's copy too, so leaving it out isn't enough. Its Agents Window ignores the list of tools there ([docs/agents.md](docs/agents.md)), so the agent may have no limits at all. So it needs your word, in `tools` in a `from` section. Without that, it's an error in `sync` and `check`, as for your own agent:
+
+```toml
+[agents.tester]
+tools = ["claude-code", "gemini-cli"]   # Grok Build can still read Claude Code's copy
+from = "my-agents"
+```
+
+Only your own `tools` settles it. If the package's `tools` leaves Grok Build out, that's the same error, since its author can't choose this for you.
+
+**`add` and `update` ask you, and write that section** once you say yes. asink treats such an agent as one with no limits: its box starts checked, its row says so, and the question counts it. One yes covers it all, as for an agent that can do more. asink writes `tools` before `from`, so that the section [survives a merge](#when-somethings-wrong). In one you write yourself, any order works.
+
+```console
+$ asink add ../my-agents
+my-agents 1.0.0, from ~/dev/my-agents/agents.toml
+Grok Build also reads Claude Code's copies, and may ignore their limits. If nobody on this project uses it, take it out with asink init.
+? Which agents do you want? (space to check, enter to confirm)
+   [x] reviewer  read-only
+   [x] tester    can read, edit files and run commands; may have NO LIMITS in Grok Build
+...
+== Summary
+reviewer isn't in Codex, which can't keep an agent from editing files.
+reviewer isn't in Antigravity, which can't keep an agent off your MCP servers.
+.asink/agents.toml will say that tester goes only to Claude Code and Gemini CLI.
+NEW          reviewer  read-only
+NEW          tester    can read, edit files and run commands; may have NO LIMITS in Grok Build
+? 1 agent may have no limits in Grok Build. Copy 2 new agents into files you commit? (y/N)
+```
+
+- **The line about Grok Build** is there only if it's needed. `asink init` starts with all five tools checked, so a project can have Grok Build without anyone using it. Then taking it out is the real answer. The project's tools are shared, so the line says "nobody on this project". With `--global`, it ends with `If you don't use it, take it out with asink init --global.`
+- **In `update`, that line is shorter,** since the screen has more on it. It's the first line of the summary: `Grok Build may ignore some agents' limits. If nobody on this project uses it, take it out with asink init.` The rows say which agents.
+- **The lines about other tools,** such as `reviewer isn't in Codex, ...`, are there in `update` only for agents that are new or whose limits changed.
+- **The row's ending and the question's count** are for every new or changed agent that they're true for, also if your own `tools` settled it before. The line on what `.asink/agents.toml` will say is only there if asink writes a section.
+- **In `update`,** a changed agent that gets this ending is `CAN DO MORE`, if Grok Build had its limits until now. The notes about other tools are for the agents as they will be, so none says that such an agent isn't in Grok Build.
+- **asink never edits a section of yours.** If you have one for that agent already, or an agent that didn't change needs this, as after you add Grok Build to your tools, it's an error in `update`, `sync` and `check`:
+
+```text
+asink: .asink/agents.toml: Grok Build would read Claude Code's copy of tester, from my-agents, and may ignore its limits. If nobody on this project uses Grok Build, take it out with asink init. If somebody does, and that's fine, put tools = ["claude-code", "gemini-cli"] in [agents.tester], with from = "my-agents". If it isn't, list the agents you want in [packages.my-agents]'s agents, without tester.
+```
+
+- **`asink check` prints one note** for all such agents together, since teammates are never asked:
+
+```text
+note   planner and tester may have no limits in Grok Build, which also reads Claude Code's copies. If nobody on this project uses it, take it out with asink init.
+```
+
+**S1 still holds:** no such agent reaches Claude Code's folder without `tools` of your own. You write that, or asink does after your yes in a terminal.
+
+**An agent that would go to none of your tools** isn't offered by `add`, as one whose name you have isn't:
+
+```text
+left out  reviewer, since none of your tools can keep its limits
+left out  helper, which is only for Gemini CLI
+```
+
+If that's all of them, `add` stops: `asink: there's nothing to add: every agent is left out.` That's also what it says if you have all the names. In `update`, such an agent is copied into `.asink/` with the others, and its row ends with `; in none of your tools`.
+
+These screens are from a trial of the rules in a throwaway copy of the code, with all five tools. Their words were made clearer after it.
+
+**A test for each:** the page's walk-through with all five tools; no to the question, which writes no section; `update` with such an agent new, changed from read-only to `can = ["read"]`, and changed from no limits; one that your own `tools` settled before; `config.toml` changed during the question; the note in `check`; a section of yours for it already; Grok Build added later; an agent for none of your tools, alone, beside others, and arriving in `update`.
+
+The prototype did none of this: it stopped with an error for each agent.
+
+### What a copy of a package's agent says
+
+**Decided by the coordinator on 2026-12-26.** Your own agents' copies say they're from `.asink/agents.toml`, but a package's text isn't there.
+
+**The header,** in every tool's copy, with `--global` too. The rest of the line stays as for your own agents:
+
+```text
+# Generated by asink from the package my-agents. Edit it there or in .asink/agents.toml instead. Fingerprint: 0123456789ab
+```
+
+It gives two places, since there are two readers. Whoever owns the package goes there. Whoever only uses it goes to `.asink/agents.toml`, which also says where the package is.
+
+**The error after a hand edit** says what to do in each. It's one problem for each package, apart from the one for your own agents:
+
+```text
+asink: .claude/agents/tester.md was edited after asink wrote it. It's from the package my-agents. To keep the change, make it in ../my-agents, delete the copy and run asink update. If that package isn't yours, make tester your own agent: https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own
+```
+
+- **For more files:** `were edited after asink wrote them. They're from the package my-agents. To keep the changes, make them in ../my-agents, delete those copies and run asink update.` If they're copies of several agents, it ends with `make them your own agents:` and the same link.
+- **`../my-agents`** is `path` as `agents.toml` has it. From a link, it's the address.
+- **If the agent isn't used here any more,** such as one that left the package, the words are today's: make the change in `.asink/agents.toml`, since it can only stay as your own agent.
+
+**With `from`, you can't change the text.** The error for `instructions` or `description` there leads to the same place:
+
+```text
+asink: .asink/agents.toml: [agents.tester]: instructions comes from the package my-agents. To write your own, make tester your own agent: https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own
+```
+
+**The steps are only in the guide,** in [docs/packages.md](docs/packages.md) under `### Make an agent your own`. They're right for any edit, and too long for an error that people meet often:
+1. Copy the agent's whole section from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If there's an `[agents.tester]` there, put it in place of that one, but keep its `tools` line.
+2. If it has no `tools` line, and `asink check` says the agent isn't in some of your tools, add one with the others.
+3. In `[packages.my-agents]`, list the other agents you want, such as `agents = ["reviewer"]`. If there are none, delete that section.
+4. Make your change. If you edited a copy by hand, delete that copy. Then run `asink sync`.
+
+Tried by hand with all five tools: a limited agent, a read-only one, and one that's alone. Without `tools`, the next sync stops, and one of the ways out it gives is to delete the agent's limits.
+
+- **asink never cuts its own link.** `add` and `update` wrap long lines themselves, and cut a link of this length in two at 80 columns, also where there's no terminal. So it gets a row of its own, whole. That row is always the same, so nothing a package says can be in it.
+- **A test** that the guide has that heading, since the link needs it.
+- **Cost:** the steps need a browser. Whoever changed only the model or limits has a shorter way, a section with `from`, which the guide gives as well.
+
+**Cost:** asink 1.0.0 doesn't know this header. It never gets that far in a project with packages, since it stops at `[packages]`. After going back to 1.0.0 without the section, such copies look like files of yours, and you delete them by hand.
+
+### When something's wrong
+
+| What | What happens |
+|---|---|
+| Someone edited `.asink/agent-packages/my-agents/agents.toml` | `sync` and `check` stop: it isn't as asink copied it. Put it back with git, or run `asink update`, which shows all of it as new. |
+| You wrote the section by hand, or `add` was stopped halfway | `sync` stops: it hasn't been copied yet. `asink update` finishes it. So `agents.toml` is written first. |
+| The lock or the package's text is gone, and its folder isn't on this computer | `sync` says to run `asink update`, which says to put that file back with git, as below |
+| The package's folder is older than what's here, and that leads to a problem | `update` says first that it's older, as below. That package stays as it is. |
+| `path` in `agents.toml` isn't the lock's | `sync` and `check` stop, with the error [above](#in-the-project). `asink update` reads the new place, or put `path` back. |
+| An agent you chose is gone from the package | `update` names it, and that package stays as it is: take it off `agents`. With no `agents` line, it's `gone` in the summary. |
+| Two branches each added a package, or changed the same one | Git's conflict markers are found, as in `agents.toml`. Keep every package once: both new ones, or for the same one, the side you keep of its text. Then run `asink sync`. |
+| One of several packages has any of these | `sync` and `check` stop. `asink update` goes on with the others, or [stops too](#what-stops-all-of-asink-update). |
+| A teammate's asink is older | It stops at `unknown section 'packages'`, and writes nothing |
+
+**The error for a conflict in the lock.** Its first line says the same to whoever has the file open:
+
+```text
+asink: .asink/agent-packages/lock.toml: has merge conflict markers. Keep every package once. If both sides changed the same one, keep the side you keep of its text. Then run asink sync.
+```
+
+Tried with real merges: with two new packages, deleting only the marker lines is right, even without either folder. In `agents.toml`, that needs `from` as the last line of [a section asink adds](#changing-a-packages-agent), since it names the package. Git keeps a last line that both sides share only once, so with `tools` there, one section lost it. With one package that both changed, one side of both files is right. `sync` then also puts right the tools' copies that git marked, which `update` doesn't. If the two sides are mixed up, `sync` says that the text isn't as asink copied it.
+
+**A lock that's gone, and the folder too.** With the package's text still here, asink knows it was copied before, so it never says to delete the package:
+
+```text
+my-agents: ../my-agents isn't on this computer, so asink can't copy it again. Put .asink/agent-packages/lock.toml back with git, or put the folder there.
+```
+
+If the text is what's gone or changed, it names that file, in the same words. If neither the text nor a lock entry is here, it can't tell, and says that nothing was copied.
+
+**An older package that leads to a problem.** The usual cause is a folder that nobody brought up to date, so asink says that first. The problems follow, for whoever means to go back:
+
+```text
+asink: ../my-agents has my-agents 1.0.0, which is older than the 1.1.0 here. Bring that folder up to date, such as with git pull. If you do want the older one, here's what to fix first:
+asink: .asink/agents.toml: [agents.planner]: my-agents's planner isn't in the package now, so delete this section.
+```
+
+It's there for any problem that `update` finds in that package once it has read it, by the same rule as the `OLDER` row. Without a problem, there's only that row.
+
+`add` and `update` run `plan()` on the result before they write anything, as import does. The prototype didn't, and a clash was then found only after the text was copied.
+
+[`07-packages-sequence.puml`](diagrams/07-packages-sequence.puml) shows all three commands.
+
+#### What stops all of `asink update`
+
+**A package with a problem of its own doesn't stop the others.** Its folder isn't there, it has something a package can't bring, an agent you chose is gone from it, or it brings a name that your own agents or an updated package above it have. asink says so, that package stays as it is, and `update` exits with 1.
+
+**What `sync` would stop at too stops all of it, and nothing changes.** Then you fix it, and run `update` again. That's the known limit: four things in one package stop every other one, also with `asink update <name>` for another (tried at `62259fc`):
+- Its text or source isn't the lock's, and this update can't put that right, since its folder isn't there or you named another package.
+- A copy of one of its agents was edited by hand.
+- It was taken out of `agents.toml`, and its text was edited.
+- It stays as it is, and another package brings a name it has.
+
+**Why:** `update` ends with a sync, and `plan()` checks all of that before anything is written. To go on, it would leave a project half updated, with copies that are neither written nor removed. One error that says what to fix is easier to understand. The coordinator decided that on 2026-12-26.
+
+**The last line.** None of these errors says that nothing was updated, and you may have read the other packages' changes first. So if there was an error and nothing was written, the last line is:
+
+```text
+Nothing changed. Fix this, then run asink update again.
+```
+
+The same problem is said only once, not once for each package.
+
+### Threats to packages
+
+Two boundaries are new. **On the branch `packages`, these rows are in [THREAT-MODEL.md](THREAT-MODEL.md),** which counts from the merge on. The owner accepted the first of the four risks on 2026-12-26. The other three are still proposed.
+
+| Boundary | What crosses it |
+|---|---|
+| B11: a package's files to your project | Agents' text and limits, a name, a version |
+| B12: a project's `path` to your disk | Which folder `asink update` reads |
+
+| Threat | Mitigation | Status |
+|---|---|---|
+| A link in a package leads out of it, so your private file is copied and committed | `_inside`, with the package's folder as the root (tested), and only files named `agents.toml` and `config.toml` are opened | Mitigated |
+| A cloned repository's `path` leads to your private agents | Only `update` opens it, and it copies nothing until you say yes in a terminal. Your home folder and `~/.asink/` are refused, and so is a file that's one of your own private agent files, whatever links lead there. The whole folder is shown, and the question says the text goes into files you commit. Another project's shared agents can still be named. | Partly |
+| On Windows, `path`, or a link on its way, leads to a network path, and opening it signs you in there | The path's text, then each link, is checked before anything is opened, with `--global` too. A link swapped in between is followed. | Partly |
+| A name in `[packages]` or the lock makes asink write or delete another file | Names follow the rule for agents, and the lock can name only `agents.toml`. Text is removed only if it matches the lock. Links below `.asink/` are refused. | Mitigated |
+| A package's text, name or version passes for asink's own words, or hides a change | One function prints all of it, every row is marked, nothing is masked, and the summary comes last. A version and name can hold only plain characters. Letters that look alike aren't found. | Partly |
+| An update gives an agent more, or adds one | `NEW` and `CAN DO MORE` come last, by the limits the agent has here, with those without limits at the end of each. An agent's limits name its MCP servers, and the question counts the agents. You can still say yes without reading. | Partly |
+| A tool reads a package's agent without its limits | That tool is left out, and asink says so. For Grok Build beside Claude Code, it's an error until your own `tools` settles it. `add` and `update` write that once you've seen `may have NO LIMITS in Grok Build` and said yes, and `check` notes it. Then Grok Build still reads that copy. | Partly |
+| `update` approves text that something else put in the project | Text that doesn't match the lock is shown as new. What's written is what was shown. | Mitigated |
+| Someone changes the project's text and the lock together | None in asink: `sync` and `check` take it. The pull request shows it, and so does the next `update` if the package's text differs. | Open |
+| A changed `path` makes the next `update` read from somewhere else | The lock records the source. If the two differ, `sync` and `check` stop, and `update` says `NEW SOURCE` before it opens it. Not if the lock was changed too, but the folder is always shown. | Partly |
+| Whoever takes over a package changes its agents | Nothing changes until you run `update`, see it and say yes. asink doesn't judge the text. | Partly |
+| A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
+| Huge or slow files, a pipe, a swapped file | As for import. All packages' text together stays under 1 MiB, since every sync reads it. A project has at most 100 packages, and comparing two versions has a limit. A full-size file can still take seconds. | Partly |
+| A package holds a secret | A package with what may be a key is refused, so it's neither shown nor copied. One that asink can't recognise is. | Partly |
+| An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
+| **Injected text in a package steers the AI** | **None,** as for any agent. You see it before you say yes. | Open |
+
+**Risks to accept.** The three marked "Proposed" are for the owner, before 1.1.0:
+
+| Risk | Why | Accepted | Revisit when |
+|---|---|---|---|
+| You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26, with [the same risk for links](#threats-to-links) | Links are added, or people report it |
+| A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Proposed | `check` can compare with a commit |
+| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Proposed | Links are added |
+| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Proposed | A tool offers a way to tell them apart |
+
+**What the lock proves:** the text in the project is what `add` or `update` wrote, so a slip, a bad merge or a stray edit is found.
+**What it doesn't prove:** who wrote the package, that anyone read it, that it matches the folder now, or that nobody changed both files on purpose.
+
+**For the code review,** a test for each: every form of network path, on Windows, in `path` and in a link, seen not to be opened; hostile names in both files; a package that writes rows like asink's; an update over tampered text; a `path` that isn't the lock's, in `sync` and `check`; each row of the summary; an agent beside Grok Build, also one with the package's own `tools`; what may be a key, in an agent and in the `description`, and that all copied text is on the screen; a read-only agent with MCP servers; a summary of 21 rows; 101 packages; a server's name of 65 characters; a link to `~/.asink/` as `path`, and a folder whose file is one of your own private ones; `update` with a `from` section for a new agent; and a file made to be slow to compare.
+
+### What others do
+
+| | Where it comes from | What pins it | To borrow | To avoid |
+|---|---|---|---|---|
+| **npm** | A registry, git or a folder. A folder is linked, not copied. | `package-lock.json` | `add` and `update`, a lock you commit | Install scripts. From version 12, they and git dependencies are off unless you allow them. Also nested dependencies, and a link to a live folder. |
+| **NuGet** | Feeds. One can be a plain folder. | `packages.lock.json`, if you turn it on | A folder first, then the same package from elsewhere | Version ranges, which can pick another version than the one you named |
+| **Go modules** | Any git repository, through a proxy by default | `go.sum`, SHA-256 | No upload step. `go mod vendor`, which puts the text in your project, as asink does here. | A proxy and a checksum database: more than asink needs |
+| **pre-commit** | `git clone` of any URL | `rev`, a tag or commit | The section's shape: a URL and a `rev`. `autoupdate --freeze` writes the commit in place of the tag. | Trusting a tag not to move. There's no lock. |
+| **Claude Code's plugins** | Marketplaces, git, npm or a folder | `sha`, if the author sets it | Ignoring `hooks`, `mcpServers` and `permissionMode` in a plugin's agent. Refusing paths out of the plugin. | Updates in the background, and a local folder whose edits take effect at the next session with nobody asked |
+
+### Starter agents
+
+`asink init` could offer a small package that ships inside asink, with exactly this mechanism: `builtin = "starter"` in place of `path`. A new version of asink may bring new text, and `asink update` shows it. The code is about 15 lines. The real work is the agents: they need writing, testing in five tools and looking after.
+
+Recommended as the step after this one (PK10). `init` would print a note that names the command, as it does for import, and ask nothing.
+
+### Its size
+
+| Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
+|---|---|---|---|---|---|
+| Path guard, more of it (`paths.py`) | Refuses a network path before anything opens it, for a folder outside the project. | A new check, beside `_check_way` | none | none | An error. Nothing was opened. |
+| Source reader, more of it (`source.py`) | Reads the packages' text from the project, checks it against the lock and applies your changes. | `load_agents(root)`, which returns their agents too, `read_packages`, `read_lock` | Path guard | The rules for `packages`, `from` and the lock | An error with every problem. Nothing is written. |
+| Packages (`packages.py`, below `cli.py`) | Reads a package's files, shows its text and what changes, and writes it once you agree. | `add_package(root, folder, name, plan, choose)`, `update_packages(root, name, plan)` | Source reader, Importer's `_section`, the terminal check in `hooks.py`, Planner and the checkboxes (passed in), Writer, questionary | `.asink/agent-packages/` | One message, exit 1. Stopped halfway, `update` finishes. |
+| Planner | Also removes the text and lock entries of packages no longer in `agents.toml`. | `plan()`, as now | as now | none | as now |
+| Ownership check | Also knows a copy of a package's agent. | As now | as now | The second header | As now: without its header, a copy counts as yours |
+
+- **Reading is apart from checking.** One function gets the bytes of up to four names from a place: `agents.toml`, `config.toml`, and both in `.asink/`. A second takes those bytes, the place's name as shown, and the name to use if `[package]` has none, and does the rest: which pair counts, hidden characters, refused sections, limits and names.
+- **786 lines of code and 1,029 of tests,** at `62259fc`, against an estimate of 600 and 900. As for import, that's without blanks and comments, docstrings included. Without blanks only, it's 792 and 1,063. `packages.py` has 425 of them, and `source.py` got 286. Most of the extra went to checks, errors and showing text safely. No new dependency. What was built after `62259fc` isn't counted here.
+- **A sync is about as fast:** 50 agents took 89 ms from a package, and 100 ms in `agents.toml` itself. That difference is noise.
+- **Later, if people ask:** starter agents, a one-time import, `asink remove`, renaming an agent as it comes in, more folders in one package, one file per agent, skills. The last two have room: `.asink/agent-packages/<name>/` is a folder, and the lock lists files.
+
+**First thing to break:** nothing under load. The weak point is people: a long diff that gets a `y` without being read.
+
+### In 1.0.0, or after
+
+**1.1.0** (PK11, approved). Every part of it is an addition, and [docs/stability.md](docs/stability.md) says that a later 1.x can add sections, fields and commands. An older asink stops at `[packages]`, `from` or `[package]` and writes nothing, so there's no way for it to be half understood. Since 1.0.0, that error also says that a [newer asink may know the name](#two-clearer-errors).
+
+**From 1.1.0 on, step 1's own format is a promise too.** That's why the six changes above were made while it was being built.
+
+### Decisions PK1 to PK12
+
+**Approved by the owner on 2026-12-26, all twelve as recommended.** PK11 was settled the day before, when 1.0.0 was planned without packages.
+
+| # | Decision | Options | Recommended |
+|---|---|---|---|
+| PK1 | Where are a package's two files? | (a) In the folder itself, or in its `.asink/`. (b) Only in the folder. (c) Only in `.asink/`. | **(a).** A package has no hidden folder, and any project works as one. Cost: two places to look, and an error if both have one. |
+| PK2 | Is its `config.toml` required? | (a) No. (b) Yes, with a name and version. | **(a).** One file is enough to start. Cost: some packages show no version. |
+| PK3 | What's the command? | (a) `asink add`. (b) `asink import <folder>`. | **(a).** `import` makes agents yours, and `add` keeps a link. Cost: two more commands, with `update`. |
+| PK4 | How do you change a package's agent in one project? | (a) `[agents.<name>]` with `from`. (b) A section under the package's. (c) Not at all: copy it. | **(a).** It's where you'd look first. Cost: such a section isn't a whole agent. |
+| PK5 | Two agents with one name? | (a) An error that names the fix. (b) The package's name in front. (c) Yours wins. | **(a).** Nothing is replaced or renamed behind your back. Cost: you can't have both. |
+| PK6 | Can your change loosen a limit? | (a) Never, but for naming MCP servers, which `check` notes. (b) Yes, with a note. (c) Never. | **(a).** An update can't turn an old change into a hole. Cost: to allow more, you own the agent and its updates. |
+| PK7 | A package's agent that a tool can't limit? | (a) Leave that tool out, and say so. (b) An error, as for yours. | **(a),** but (b) for Grok Build when the agent also goes to Claude Code (S1). Otherwise most limited packages fail where Codex or Antigravity is used. Cost: an agent you expect may not be in every tool, and Grok Build needs a section of its own. |
+| PK8 | Where does the text live? | (a) In the project, committed. (b) Only in the package's folder, read at each sync. (c) In a cache on each computer. | **(a).** Clones, teammates and CI need nothing else. Cost: each agent is in the diff once more. |
+| PK9 | How do you remove one? | (a) Delete its section, then sync. (b) `asink remove` too. | **(a)** first. It's how everything else in asink goes. Cost: people will try `remove`, which can then name the steps. |
+| PK10 | Starter agents? | (a) Right after this, as a package inside asink. (b) In the first version. (c) No. | **(a).** Cost: agents to maintain, and new users of 1.0 don't get them. |
+| PK11 | When? | (a) 1.1.0, with 1.0.0 ready for it. (b) In 1.0.0. | **(a).** Cost: the announcement of 1.0.0 can't mention packages, except as next. |
+| PK12 | Does `add` show the agents' text? | (a) Yes, once you've chosen, then it asks once. (b) It names the file to read. | **(a).** You approve what you saw, and it works for links as it is. Cost: a second question, and a long screen for a big package. |
+
+**Sources,** read on 2026-12-24: docs.npmjs.com/cli/v11/commands/npm-install, and the npm 12 changes on github.blog/changelog/2026-06-24-upcoming-breaking-changes-for-npm-v12; learn.microsoft.com/nuget, "PackageReference in project files" and "Local feeds"; go.dev/ref/mod; pre-commit.com; code.claude.com/docs/en/plugins/loading, /components and /marketplace-reference.
+
+### Step 2: links
+
+**Approved by the owner on 2026-12-26, and not built.** It's for 1.2.0, right after folders in 1.1.0: macOS and Linux first, and Windows once its [six tests](#links-on-windows) pass on a real machine. The choices are [LK1 to LK7](#decisions-lk1-to-lk7), and the order of work is in [Building step 2](#building-step-2). The `security-engineer` reviewed the first version the same day and asked for changes. They're in this text, and it approved them before the owner decided.
+
+A link is the address of a git repository that holds a package. **Any git repository works as it is:** no account with asink, no upload, no list of packages. Only where the package comes from is new. The agents' text is shown, asked about, copied and committed as in step 1, so clones, teammates and CI still need nothing.
+
+#### The walk-through for links
+
+**Share your agents.** Put `my-agents` in a repository and push it, as you would any folder.
+
+**Add them to a project.** Paste the repository's address:
+
+```console
+~/dev/shop $ asink add https://github.com/you/my-agents
+Reading https://github.com/you/my-agents
+my-agents 1.0.0, from https://github.com/you/my-agents at 3f9c2ab04d1c
+It says: "The agents I use everywhere."
+? Which agents do you want? (space to check, enter to confirm)
+   [x] reviewer  read-only
+   [x] tester    can read, edit files and run commands
+== reviewer
++description = "Reviews code for bugs. Use after making changes."
+...
+== Summary
+NEW          reviewer  read-only
+NEW          tester    can read, edit files and run commands
+? Copy 2 new agents into files you commit? (y/N) y
+updated .asink/agents.toml
+copied  .asink/agent-packages/my-agents/agents.toml
+wrote .asink/agent-packages/lock.toml
+wrote .claude/agents/reviewer.md
+...
+```
+
+You commit. **Your teammates pull, and do nothing else.**
+
+**Get what's new,** whenever you want it:
+
+```console
+~/dev/shop $ asink update
+Reading https://github.com/you/my-agents
+my-agents 1.0.0 -> 1.1.0, from https://github.com/you/my-agents at 81d0e4c2b7f3
+== reviewer
+ Review the changes for bugs and missing tests.
+-List the worst first.
++List the worst first, each with its file and line.
+ '''
+== Summary
+CHANGED      reviewer  instructions
+? Copy 1 changed agent into files you commit? (y/N) y
+```
+
+If there's nothing new, it says `my-agents: nothing new.`
+
+**Stay on one version,** if you'd rather. Put it after an `@`:
+
+```console
+~/dev/shop $ asink add https://github.com/you/my-agents@v1.0.0
+```
+
+`asink update` then says `my-agents: nothing new. It stays at v1.0.0. For another version, change its rev in .asink/agents.toml, then run asink update.`
+
+**You had it from a folder?** Put `git` in place of `path` in its section, and run `asink update`. The name, `agents` and your changes stay.
+
+#### What's written for a link
+
+In `.asink/agents.toml`. `rev` is there only if you gave one:
+
+```toml
+[packages.my-agents]
+git = "https://github.com/you/my-agents"
+rev = "v1.0.0"
+```
+
+In `.asink/agent-packages/lock.toml`:
+
+```toml
+[packages.my-agents]
+git = "https://github.com/you/my-agents"
+rev = "refs/tags/v1.0.0"
+commit = "3f9c2ab04d1c5b7e9a6f8d2b3c4e5f60718293a4"
+version = "1.0.0"
+files = { "agents.toml" = "175f6d10e403a0900cb9590989fd94738ec77441dfe3e4c1914982b5d7243e00" }
+```
+
+- **In the lock, `rev` has git's full name for it** (F6), so a branch can't take a tag's place. It's `refs/tags/...`, `refs/heads/...` or a full commit id, and it's left out if you gave none.
+- **If `git` or `rev` isn't the lock's,** `sync` and `check` stop, by [the rule from step 1](#in-the-project). The error names the address that `asink update` will visit:
+
+  ```text
+  asink: .asink/agents.toml: [packages.my-agents]: its source is https://github.com/you/my-agents@v1.1.0 here, but its agents were copied from https://github.com/you/my-agents@v1.0.0. Run asink update to read the new one, or put it back.
+  ```
+
+  `update` says `NEW SOURCE`, with the same two addresses, before it visits the new one. `update` always shows an address whole. This error cuts each after 100 characters, since a hook passes it on to the AI.
+- **`commit`** is the full id, 40 or 64 characters. It says where the text came from, and how `update` knows that a tag moved.
+- **A section has `path` or `git`, never both.** `rev` goes only with `git`.
+- **The lock's `version` stays 1.** An asink that has only step 1 stops at `git`, and says that a newer one may know it.
+
+**What `rev` can be:**
+
+| `rev` | What `asink update` does |
+|---|---|
+| None | Brings the newest from the repository's default branch (LK1) |
+| A branch | Brings the newest from that branch |
+| A tag, such as `v1.0.0` | Stays there. If the tag has moved, it says [`MOVED`](#when-something-is-wrong-with-a-link). |
+| A full commit id | Stays there. Nobody can change what it means. |
+
+A short commit id can't be looked up, so the error asks for all of it. If a tag and a branch have the same name when you first give it, the tag wins, as in git. After that, `update` asks for exactly what the lock names.
+
+**asink says when `rev` is a branch,** at a first `add` and after `rev` changes, since a branch called `v1.0.0` looks like a version that stays: `my-agents 1.0.0, from https://github.com/you/my-agents, branch v1.0.0 at 3f9c2ab04d1c`.
+
+#### The address
+
+| You give | What happens |
+|---|---|
+| `https://github.com/you/my-agents`, with or without `.git` | Works |
+| `git@github.com:you/my-agents.git`, or `ssh://...` | Works |
+| The same with `?tab=readme` or `#install`, copied from a browser | `add` drops that part, and a `/` at the end |
+| `https://github.com/you/my-agents/tree/main` | An error that gives the repository's own address |
+| `https://name:password@...`, or anything before an `@` in an `https` address | An error: it would be committed. asink doesn't print it back. |
+| `http://`, `git://`, `file://`, `ext::` | An error. The first two can be changed on the way, and `ext::` runs a command. |
+| `you/my-agents`, or `github.com/you/my-agents` | An error that asks for the whole address (LK4). For the first, it also gives `../you/my-agents` and `./you/my-agents`, in case you meant a folder. |
+
+**A closed form, checked first of all** (F5): before git sees it, before any message repeats it, and in `agents.toml` and the lock too:
+
+| Part | Rule |
+|---|---|
+| All of it | Up to 200 characters |
+| Host | Letters, digits, `.` and `-`, not starting with `-`. asink writes and shows it in lowercase, since `gitIab.com` can pass for `gitlab.com`. |
+| Port | `:` and up to five digits, in an `https://` or `ssh://` address |
+| User name | Only for `ssh`: letters, digits, `.`, `_` and `-`, not starting with `-`. Never a password. |
+| Path | Letters, digits, `/ . _ - ~ +` and `%20`. No part of it is empty, `.` or `..`, which could lead to another repository than the one you see. |
+| `rev` | Up to 100 letters, digits, `. _ - + / @`. It doesn't start with `-` or `refs/`. In `asink add`, it's what follows the first `@` in the path. |
+
+So letters from other alphabets that look like Latin ones can't be there.
+
+- **The package's name** is the one in `[package]`, or else the end of the address without `.git`.
+- **GitLab** sends an address without `.git` to the one with it, and asink follows no redirect. So `add` tries once more with `.git`, and writes the address that worked.
+- **Up to 20 packages from links** in a project (F9), of its [100 in all](#in-the-project), so a cloned one can't keep you waiting for hundreds.
+
+#### How asink reads a repository
+
+asink runs the git you have. [`08-links-sequence.puml`](diagrams/08-links-sequence.puml) shows it with each error.
+
+1. **Find git.** asink takes the project's folders, the active virtual environment's and relative ones off the PATH. It looks for git in what's left, and gives git the same PATH (F2). So neither git nor the `ssh` or login helper that git starts can come from a cloned project. "The project" is the one you're in, with `--global` too, and never your whole home folder. asink finds `ps` on that PATH too. If it's missing, fails or gives no usable answer, links are an error. Small Linux containers often lack it, so the error names what to install: `asink: links need ps, to limit how much memory git uses. Install it first: the package is often called procps.`
+2. **Make an empty repository** in a temporary folder. Every command below runs there with `--git-dir`, never in your project. A project's own `.git/config` can name a program to run, and in a test it ran.
+3. **Check your settings for one mistake** (F3): `git config -z --get-regexp '^(url\..*\.insteadof|core\.sshcommand)$'`. A `url.<...>.insteadOf` that ends inside the address's host name can add your login for one host to another: `https://github.com` with no `/` also matches `https://github.com.evil.example`. asink stops, and names that setting without the login. It also stops if git gives any error here, and never takes one as "none found". The message: `git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = https://github.com`.
+4. **Ask which commit:** `git ls-remote -- <address>`, with `HEAD`, or with `refs/tags/<rev>`, `refs/tags/<rev>^{}` and `refs/heads/<rev>`. Only a line with exactly that name counts: asked for `HEAD`, Codeberg also lists `refs/pull/4320/HEAD`. A full commit id skips this step.
+5. **Fetch that one commit without the files' contents:** `git fetch --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head --filter=blob:none -- <address> <commit>`.
+6. **List the four names a package can have:** `git ls-tree`. Each must be a plain file. A link, a folder or a submodule is an error.
+7. **Fetch those files alone:** `git fetch` again, with the files' ids. Then ask for each one's size with `git cat-file -s`, and read it with `git cat-file blob` only if it's under 1 MiB (F9).
+8. **Delete the temporary folder,** also after an error, Ctrl+C, a closed terminal or `SIGTERM`.
+
+**`update` does all of it each time, even if the commit is the locked one** (F4), and compares the text. It takes about a second for each package. So it also finds text in the project that never came from the package, even if someone changed the lock to match:
+
+```text
+my-agents: still at 3f9c2ab04d1c, but the text in this project isn't what's there. Someone changed it here.
+```
+
+Then come the differences and the question, as for any update. asink says this only if an agent in the project's text isn't exactly so in that commit. If you only chose other agents in `agents`, nobody changed anything. With this line, there's no `SAME VERSION` row, since the package is the same.
+
+Nothing is ever checked out, so nothing in the package runs: no hook, filter, submodule or link.
+
+**What asink sets for git,** each time:
+
+| Set | Why |
+|---|---|
+| `GIT_ALLOW_PROTOCOL=https:ssh` | No other kind of address, wherever it comes from |
+| `http.followRedirects=false` | asink visits only the address you see |
+| `transfer.bundleURI=false`, `fetch.uriProtocols=`, `promisor.acceptFromServer=none` | No download from a second address |
+| `GIT_TERMINAL_PROMPT=0`, `core.askPass=`, `credential.interactive=false`, `GCM_INTERACTIVE=0` | No question about an `https` login (LK2). The first alone still runs an "askpass" program. |
+| `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no` | No question from `ssh`, and nothing of yours to a server it doesn't know, whatever your own settings say (F7). By OpenSSH's source, `VerifyHostKeyDNS yes` in your settings would accept a new server that signed DNS vouches for, even with the option before it. That wasn't tested. |
+| `http.extraHeader=` | A header you set for every host, which may hold a login, isn't sent (F8). One set for a single host still is. |
+| `http.emptyAuth=false`, `http.allowNTLMAuth=false` | On Windows, a server can otherwise get a form of your password that can be cracked (CVE-2025-66413) |
+| `http.sslVerify=true` | No unchecked certificate |
+| `LC_ALL=C`, and no `LANGUAGE` | git doesn't tell the server your language. With `LANGUAGE` set, it did, even with `LC_ALL=C`. |
+| `core.hooksPath` to nothing, `--template=`, `maintenance.auto=false`, `gc.auto=0` | Fewer surprises, and nothing left running. A hook set in git's own settings can still run: it's yours, as for any git command. |
+| `GIT_DEFAULT_HASH`, by the commit id's length | If your git makes SHA-256 repositories, a fetch from a usual one fails, and the other way round |
+
+- **Your own `ssh` command stays,** from `GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`. If its program is `ssh`, the four options go right after the program's name, since `ssh` takes the first value it's given. Another program, such as PuTTY's, is left as it is.
+- **Your git settings are read,** since that's where your logins are. A setting for one host only, such as `http.https://git.example.com.sslVerify`, wins over these.
+- **Of the other `GIT_*` variables, only `GIT_SSH_VARIANT`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH` are passed on.** An inherited `GIT_DIR` points git at another repository.
+- **If your settings send the address elsewhere,** such as from `https` to `ssh` or to a company's copy, the first line says so: `Reading https://github.com/you/my-agents (your git settings: git@github.com:you/my-agents)`. `git ls-remote --get-url` tells asink, and contacts nobody. A login in it isn't shown.
+
+**The limits, for each package** (F9):
+
+| Limit | How |
+|---|---|
+| 60 seconds | asink stops git and everything it started |
+| 300 MB of memory, for git and what it started | Looked up with `ps` every 0.2 seconds, which takes 20 ms. macOS has no limit that works. A quick answer can go somewhat over it. |
+| 20 MB for any file git writes, its messages too | A limit that git inherits, so it holds even if asink is gone. `fetch.unpackLimit=1` keeps each fetch in one file: without it, git wrote 30 MB as separate ones. |
+| 1 MiB for each of the package's files | Its size is asked first, since 400 KB on the way can be 400 MB |
+
+git and all it starts run apart from your terminal, as one group, so asink can stop all of it. What git prints goes to files, so a process that's left can't keep asink waiting.
+
+**While git runs, two keys need care:**
+- **Ctrl+C stops all packages,** not only the current one.
+- **Ctrl+Z is ignored.** It would pause asink and its limits, but not git.
+
+**No git?** `asink: links need git, and it isn't installed. See https://git-scm.com.` Folders still work.
+
+#### Private repositories
+
+**If git can already read it, so can asink.** asink runs git with your settings, so the login you use every day works: `gh`, the Mac's keychain, Git Credential Manager or an `ssh` key. asink never sees it, asks for it or keeps it.
+
+If git has no login for it, asink says so and names the one test that counts: `git ls-remote <address>` has to work without asking you anything.
+
+The agents' text goes into files you commit, as the question says. So agents from a private repository become public if your project is.
+
+#### When something is wrong with a link
+
+`sync`, `check`, `watch` and the hooks never notice any of this, since they never use the network.
+
+| What | What happens |
+|---|---|
+| You're offline, or the server is down | `add` stops. `update` says so, leaves that package as it is, goes on with the others, and exits with 1. |
+| The repository is gone, private or misspelled | The same. GitHub gives one answer for all three, so asink names all three. |
+| It was renamed | **GitHub** still answers at the old address, with no sign of it, until someone else takes the name. **GitLab** redirects, so asink stops: put the new address in `git`, then run `asink update`. |
+| A tag moved | `MOVED`, below |
+| The tag or branch isn't there any more | An error that names it, also if a branch now has the tag's name: `v1.0.0 isn't a tag there any more. Set rev to another version, then run asink update.` The agents copied from it still work. |
+| You changed `git` or `rev` and forgot `update` | `sync` and `check` stop, as above |
+| `ssh` doesn't know the server yet | It stops before it offers your key. Connect once with `ssh`, or use the `https` address. |
+| Your `ssh` key has a passphrase | It stops, since nothing can ask. Run `ssh-add` first. |
+| It has both `agents.toml` and `.asink/agents.toml` | An error, as for a folder. A link can't say which one you mean, so clone the repository and add the folder you want. |
+| It's too big or too slow | It stops at the limit, and says which |
+| It has something [a package can't bring](#what-a-package-looks-like), such as what may be a key | An error, as for a folder. If the repository isn't yours, ask its author to take it out, or clone it, take it out and add your copy as a folder. |
+| Your git settings could send your login to this address by mistake | It stops, and says [what to add](#how-asink-reads-a-repository). Only for an address that starts like another one. |
+| Outside a terminal, or run by an AI | It says to run it yourself, and **contacts nothing**. `update` still shows what changed in folders. Exit 1. |
+
+One message covers the first three:
+
+```text
+asink: my-agents: can't read https://github.com/you/my-agents, so it stays as it is. The agents copied from it still work.
+  Git or the server said: could not read Username for 'https://github.com': terminal prompts disabled
+  You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:
+  git ls-remote https://github.com/you/my-agents
+```
+
+`Git or the server said` is git's last line, escaped, up to 200 characters. A server can put any words there (F10). If it has what may be a key, asink shows none of it: `What git or the server said isn't shown, in case it has a key.` The command below it shows you the rest.
+
+If the lock or the package's text here is gone as well, the first line says to put that file back with git, [as for a folder](#when-somethings-wrong).
+
+**A tag that moved** gets a line of its own, above the changes and again in the summary. It has the full ids, since two commits with the same first letters can be made on purpose. Elsewhere, asink shows 12 characters.
+
+```text
+my-agents: v1.0.0 MOVED. A version isn't meant to change, so find out why before you say yes.
+  It was at 3f9c2ab04d1c5b7e9a6f8d2b3c4e5f60718293a4
+  Now it's at 81d0e4c2b7f3a9d6581e0c4f7b2a8d3e96f1c5b0
+```
+
+Then come the changes and the question, as always. If the agents' text is the same, those lines are all, and nothing is written.
+
+**asink never shows the default branch's name.** It comes from the server, and in a test it could hold characters that change how a line looks.
+
+#### Links on Windows
+
+**Links don't ship for Windows until six tests pass there.** Nothing of this has run on Windows yet. The first release has them for macOS and Linux only, as [hooks](#a-smaller-phase-1) did. Until then, a Windows user sees:
+
+```text
+asink: links don't work on Windows yet. Clone the repository with git, then add its folder: asink add ..\my-agents
+```
+
+**A Windows teammate is hardly touched:** the agents are in the project, so `sync` and `check` work. `asink update` leaves a package from a link as it is, says `asink can't read links on Windows yet, so update it on a Mac or Linux`, goes on with the others, and exits with 1.
+
+**What Windows needs besides the above:**
+- **A Job Object, not `taskkill`** (F1). It's a Windows feature that holds git and everything it starts. It stops them all at once, also if asink or the window is closed, and it limits their memory. `taskkill` by its full path would also be safe from a project's own `taskkill.exe`. But it misses a process whose parent has ended, which is usual with Git for Windows, and it can't limit memory. Cost: about 45 lines that call Windows directly. git starts suspended, and runs only once it's in the job.
+- **A check of the temporary folder's size,** since the file limit above doesn't exist there.
+- **Git for Windows 2.53.0(2) or newer.** An older one ignores `http.allowNTLMAuth` without a word. asink refuses it, and names the version to install.
+- **For Git Credential Manager:** `GCM_ALLOW_WINDOWSAUTH=0`, and `GCM_AUTODETECT_TIMEOUT=0` if saved logins still work with it. Otherwise it may visit the server a second time by itself.
+- **A temporary folder that can be deleted:** git's files there are read-only.
+
+**The six tests, on a real Windows machine:**
+1. A server that asks for NTLM, then Negotiate, then both, with and without Credential Manager. On the network: no sign-in is sent, and no window opens.
+2. The same, with `GCM_INTERACTIVE=1` already set.
+3. A redirect, and a server that offers a bundle on a network path. Nothing else is contacted, and nothing goes to port 445.
+4. An `ssh` server it doesn't know, with Git's own `ssh`, Windows' `ssh` and PuTTY. It stops at once, and offers no key.
+5. A `taskkill.exe`, `git.exe` and `ssh.exe` in the project's folder. None runs.
+6. A slow, a huge and an endless answer, Ctrl+C, and a closed window. Nothing is left running, and the temporary folder is gone.
+
+#### Threats to links
+
+**For [THREAT-MODEL.md](THREAT-MODEL.md), in addition to [step 1's](#threats-to-packages).** They go in with the code. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
+
+| Boundary | What crosses it |
+|---|---|
+| B13: a server to git on your computer | What git downloads, and what the server says |
+| B14: a project's `git` and `rev` to your network | Which server `asink update` visits, and what it learns |
+
+**What a visit tells the server:**
+
+| Server | What it learns |
+|---|---|
+| Any, by `https` | Your internet address, the time, and which git and system you use. If only one project names that address, also which project it was. |
+| By `ssh`, one your computer doesn't know | Your internet address, and which `ssh` you use |
+| By `ssh`, one you already use | Your normal sign-in |
+
+| Threat | Mitigation | Status |
+|---|---|---|
+| A cloned project brings its own `git`, `ssh` or login helper | The project's folders and the active virtual environment's aren't on the PATH that finds git, or on git's own. Tested with `ssh`. | Mitigated |
+| An address or `rev` makes git run a command | The closed form, `--` before both, and `GIT_ALLOW_PROTOCOL`. Tested: without `--`, an address such as `--upload-pack=...` ran one. | Mitigated |
+| A project's own `.git/config`, as in a downloaded archive, runs a program | git never runs in the project. Tested: there, it ran one. | Mitigated |
+| Something in the package runs, or a link in it leads to your files | Nothing is checked out, and only plain files are read. Tested with a link and a folder in their place, and with filters. | Mitigated |
+| An address leads to another repository than the one you see | No `..` in it, a lowercase host, no redirect, no letters from other alphabets. If your own settings send it elsewhere, asink says so. | Mitigated |
+| A hostile `ssh` server gets your key, your account's name or the use of your keys | The four `ssh` options. Tested against settings that would give each, except `VerifyHostKeyDNS`. Not if your own `ssh` command is another program, such as PuTTY's. | Partly |
+| A hostile `https` server gets a login of yours | git gives one only to the host it's for, no redirect is followed, nothing asks you, and headers set for every host aren't sent. A setting that would add a login to a look-alike host is an error. A login you set up for every host in another way still goes there. | Partly |
+| On Windows, a server gets a form of your password | Links don't run there until the six tests pass | Mitigated |
+| A login is written to a file or shown | An address with one is refused and not printed. Git's words aren't shown if they have what may be a key. | Partly |
+| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| Someone changes the project's text and the lock together | The next `update` compares the text with the package's, whatever the lock says. Until then, only the pull request shows it. | Partly |
+| A tag is moved to other text, or replaced by a branch | `MOVED` with both full ids, or an error that the tag is gone. Not if the lock was changed too. | Partly |
+| A name that looks like another's, such as `micros0ft` | The whole address is shown, in plain letters. asink doesn't know who owns it. | Partly |
+| Someone takes over a repository, or its old name | Nothing changes until you see it and say yes. asink checks no signatures. | Partly |
+| A commit id that's only in a stranger's copy (a fork) | GitHub serves it at the original's address too. Tested. `add`, and `update` when `rev` becomes a new commit id, say: `asink can't tell whether that commit is in this repository or in someone's copy of it.` | Partly |
+| A huge or endless answer | The four limits. Memory can go somewhat over before asink sees it. | Partly |
+| A bug in git itself, met by a hostile server | Only a small part of git is used, and nothing is checked out. Keep git up to date. | Partly |
+| A server's words pass for asink's | One line, escaped, up to 200 characters, after `Git or the server said:`. It can still give bad advice. | Partly |
+
+**Risks to accept.** The owner accepted 1, 2, 3 and 5 on 2026-12-26. The other three are still proposed:
+
+| # | Risk | Why | Accepted | Revisit when |
+|---|---|---|---|---|
+| 1 | You say yes to a stranger's text without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
+| 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
+| 3 | A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
+| 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Proposed | People report it |
+| 5 | Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | As for 1 |
+| 6 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Proposed | GitHub stops serving them there |
+| 7 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Proposed | Such a bug is found |
+
+**For the code review,** a test for each: every row of the two address tables; an address and a `rev` that start with `-`; a project with a hostile `.git/config`; a `git` and an `ssh` in the project's active virtual environment; an inherited `GIT_DIR`; a link, folder and submodule in place of each file; a redirect; an `insteadOf` with and without its `/`; a server that asks for a login; a server's last line with what may be a key; a long address in what a hook prints; an `ssh` server it doesn't know, with `accept-new` in the settings and in your own command, and a check that no key was offered; a header for every host; a slow, a big, an endless and a compressed answer, and a closed terminal, each with nothing left running; Ctrl+C with several packages, and Ctrl+Z; no `ps`, and one that fails; an error from git when its settings are read; a branch with a version's name; a moved tag, also with the same text; a tag replaced by a branch; the project's text and the lock changed together; `sync`, `check`, `watch` and the hooks, seen to start no git.
+
+**An empty `HOME` doesn't keep these tests apart from your own logins.** `ssh` still reads the real `~/.ssh`, and Homebrew's git the keychain. Use `ssh -F` with a test key, and `GIT_CONFIG_NOSYSTEM=1`.
+
+#### What the tests changed for links
+
+The first outline was tested on 2026-12-26 with public repositories and local servers. The `security-engineer` then reviewed the design (`bc7b48d`) with tests of its own, and asked for changes, F1 to F10. They're in this text, marked where they apply. It then checked them, asked for three small additions, which are in too, and approved the text. The owner decided after that.
+
+| An earlier version said | What's true |
+|---|---|
+| Ask before a new address, since `ssh` offers it your keys | Not with the `ssh` options asink sets. So `update` needs no extra question (LK3). |
+| Read with `git cat-file`, since `git show` applies filters | `git show` did so only with `--textconv`. `cat-file` is still right: it never does. |
+| Check the size first | Only once the file is there. If contents are left out, asking for the size downloads the file. |
+| One fetch, tested at 760 KB | Without contents it's 28 KB for asink's repository, and 2.3 MB for Rust's, in under a second. GitHub, GitLab, Codeberg and Bitbucket all allow both fetches. A server that can't leave contents out sends them all. |
+| Drop the `GIT_*` variables | Keep those about how you connect, or some people's logins stop working |
+| Stop at the locked commit | Then a changed text with a changed lock got `nothing new` (F4) |
+
+**Where a simpler rule than the review's does the same:**
+- **F6:** `update` asks for the lock's full name, so a tag that became a branch is just gone. There's no second kind of `MOVED`.
+- **F9:** where the system has a file limit that git inherits, it replaces watching the folder.
+- **F10:** the default branch's name isn't shown at all, so it needs no check.
+- **Forks:** the warning is there for every commit id. Leaving it out for the tip of a branch would take one more visit.
+- **Your own git hooks:** the claim that none runs is gone, in place of one more setting.
+
+#### Compared with APM
+
+[Microsoft's APM](https://microsoft.github.io/apm) (Agent Package Manager) already installs agent packages from git with a lock file. It covers much more: skills, instructions, prompts, hooks, MCP servers, plugins, marketplaces, packages that need other packages, and rules for a whole company. It writes for more tools, among them Copilot, OpenCode and Kiro.
+
+| | APM | asink |
+|---|---|---|
+| **To borrow** | A lock with the full commit and a hash. No account, any git host. It never runs a `git` that sits in the project. `update` shows a plan, and no is the default answer. An exact tag stays until you change it. | All of these are here |
+| **To avoid** | Packages that bring others, so text arrives that you never named. `owner/repo` for GitHub. Looking for a GitHub login in six places. A `--force` that goes past a security finding. | One level, whole addresses, git's own login, and no way past |
+| **Before it's written** | It checks for hidden characters and hashes. Its docs say that reviewing a package is your job. | You see the agents' text and each one's limits, then say yes |
+| **One agent in several tools** | Claude Code's copy is the author's file as it is, with a warning for `tools` names that Claude Code doesn't know. For Codex, `tools` is dropped, with a warning that the agent may get more. | One word, such as `can = ["read"]`, becomes each tool's own setting. A tool that can't hold it is left out, or it's an error. |
+| **Your own agents** | A package format, `apm.yml`, and a folder of downloads | The file you already have |
+
+**Use APM** if you need skills, plugins and MCP servers from many places, or rules for a company. **Use asink** if you want the same few agents in every tool, with limits that hold in each, and to read what you add. Using both in one project wasn't tested. Two agents with one name would want the same file, and asink never overwrites one it didn't write.
+
+Its docs and its source on `main` were read on 2026-12-26.
+
+#### Room for a third source
+
+A later source, such as a website where people share agents, isn't designed here. Six things keep its place free:
+- `[packages.<name>]` and its lock entry have exactly one source key. A third is one more key beside `path` and `git`.
+- `version` isn't a key of `[packages.<name>]`. It may be needed where versions are real.
+- `owner/name` in `asink add` means nothing yet, and never a folder or GitHub.
+- `files` and its hashes are the same for every source.
+- Everything after "here are the bytes" is shared: checks, text, question, copies.
+- `[package]` can get more keys, such as a licence. An older asink stops at one it doesn't know.
+
+**That architecture has to answer:** who owns a name, and what happens when it changes hands? Can a published version ever change? What does asink check besides your yes, such as a signature or a hash from the site? What does a project that already has an agent learn when it's taken down? What does the site do with agents that asink refuses in a package, such as those with servers or permissions? And does `sync` stay off the network? It should.
+
+#### The size of step 2
+
+| Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
+|---|---|---|---|---|---|
+| Links (`links.py`, new) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked)` gives the commit, `rev`'s full name and the files' bytes | `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
+| Packages, more of it | Chooses between a folder and a link, and says `MOVED` and `NEW SOURCE`. | As in step 1 | Links | none | As in step 1 |
+| Source reader, more of it | Knows `git`, `rev` and `commit`, and refuses an address that isn't in the closed form. | As in step 1 | none | The address's form. It's here since `sync` and `check` need it, and they never load Links. | As in step 1 |
+
+- **About 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
+- **Windows adds about 100 lines and 150 of tests,** later: the Job Object, the folder's size, git's version and the settings for Credential Manager.
+- **No new Python dependency,** but links need git.
+- **What changes elsewhere:** "No network access except `asink upgrade`" in [Requirements](#requirements-and-assumptions) gets `add` and `update` too, and so does the docs' text. `THREAT-MODEL.md` gets B13 and B14. `02-components.puml` gets Links.
+- **Later, if people ask:** a folder inside a repository, packages in CI that open a pull request, a hint that a newer tag exists, a warning that a GitHub repository was renamed, and checking signatures.
+
+**First thing to break:** the server's limit on visits, if many people in one office run `asink update` at once. The copies in the project still work.
+
+#### Building step 2
+
+It starts once step 1 is merged. It's one pull request with a commit for each part, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
+
+| # | Part | Needs from step 1 | Tests that come with it |
+|---|---|---|---|
+| 1 | **The source,** in `source.py`: `git` and `rev` in a section, `rev` and `commit` in the lock, the address's closed form, at most 20 links | `_check_packages`, `read_packages`, `read_lock`, `lock_text`, and the error for a source that isn't the lock's. `Package` and `Locked` hold a source where they now hold `path`. `is_address` stays: it tells a link from a folder, and then the closed form checks it. | Every row of the two address tables, in `agents.toml` and the lock. An address and a `rev` that start with `-`. `path` beside `git`, and `rev` without `git`. 21 links. A source that isn't the lock's, in `sync` and `check`. A project with only folders keeps its lock byte for byte. |
+| 2 | **Running git,** in `links.py`, new: finding git and `ps`, the PATH, the settings, the four limits, stopping all of it, the temporary folder | Only `_project_code` in `hooks.py`, which knows the project's folders and the active virtual environment's | A `git`, `ssh` and `ps` in the project, and in the active virtual environment. An inherited `GIT_DIR`. No git, no `ps`, and a `ps` that fails. A slow, a big and an endless answer, Ctrl+C, Ctrl+Z and a closed terminal, each with nothing left running and no folder left. |
+| 3 | **Reading a repository,** in `links.py`: your settings, which commit, its files | The four names in `FILES`, and what `read_files` gives: the place as shown, the files' bytes and a name. A link gives the same three, with the commit and `rev`'s full name. | No `rev`, a branch, a tag, a commit id, and a tag and branch with one name. A tag replaced by a branch. A link, folder and submodule in place of each file. A compressed file over 1 MiB. A redirect, a server that asks for a login, an `ssh` server it doesn't know, a header for every host, `insteadOf` with and without its `/`. A hostile `.git/config` in the project. |
+| 4 | **`asink add <address>`,** in `packages.py` | `typed_path`, which now refuses links, and all of `add_package` from `read_package` on | The walk-through. No terminal, and an AI's variable: nothing is contacted. The second try with `.git`. The name from the address. The line for a branch, and the one for a commit id. On Windows, the message. |
+| 5 | **`asink update`,** in `packages.py` | `update_packages`: `NEW SOURCE`, `nothing new`, the lines for a folder that isn't there, going on with the other packages, and [what stops them all](#what-stops-all-of-asink-update). Ctrl+C already does. | The walk-through. A moved tag, also with the same text. The project's text and the lock changed together. Another agent chosen in `agents`. A folder and two links, one of them offline. From a folder to a link, and to another `rev`. |
+| 6 | **What's written about it:** `docs/`, `THREAT-MODEL.md`, `02-components.puml`, the line about the network | `docs/packages.md`, and the test that it shows what asink prints | That test, for links. `sync`, `check`, `watch` and the hooks start no git. |
+
+**Where step 1's code is right for a folder, but not for a link:**
+- **Both commands read the package first, then ask whether you're at a terminal.** For a link, the order is: the address's form, the terminal, the visit. The message for the terminal repeats what you typed, so the form comes before it.
+- **That message repeats a folder only if it's safe to paste.** An address in the closed form always is, with its `@`, `+` and `%` too.
+- **Four messages name a folder:** the one for a package with two `agents.toml` files, `put path back`, `path is a link`, and the one for [an older package](#when-somethings-wrong). That one leaves out its sentence on the folder. `path is a link` becomes `write it as git = "..."`.
+
+**The tests need no internet,** and none of asink's rules has to be off for them. A local `https` server with git's own `http-backend` is enough: git takes its certificate through `GIT_SSL_CAINFO`, which asink passes on. Tried on a Mac with git 2.50 and 2.56: both fetches worked, and without that variable git refused. For `ssh`, a local `sshd` with a test key, as [above](#threats-to-links).
+
+**Nothing here has run on Linux yet.** So run part 2's tests there first. If a limit doesn't hold there, that changes the design, not only the code.
+
+**Before 1.2.0 is released:** the owner decides on [risks 4, 6 and 7](#threats-to-links), the `security-engineer` reviews the code, and someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
+
+#### Decisions LK1 to LK7
+
+**Approved by the owner on 2026-12-26, all seven as recommended.**
+
+| # | Decision | Options | Chosen |
+|---|---|---|---|
+| LK1 | What do you get from an address with no version? | (a) The newest from its default branch, at each `asink update`. (b) The newest version tag, which stays until you change it. (c) An error: name a version. | **(a).** You paste an address, and `update` brings what's new. It's safe, since nothing changes without your yes. Cost: you may be offered work its author hasn't released. |
+| LK2 | Can git ask for your login? | (a) No: asink uses only a login git already has. (b) Yes, as in `git clone`. | **(a).** A cloned project could otherwise bring up a login question for its own server. Cost: without a saved login, you sign in with git first. |
+| LK3 | Does `update` ask before it visits an address? | (a) No, it shows the address and goes. (b) Yes, each time. (c) Once for each address on each computer. | **(a).** One question, about the text. With the settings above, a new server gets no key, and no login you keep for another host. It learns [a few things](#threats-to-links) about you. A second question would help little: a look-alike address would often get a yes. Cost: a cloned project can choose up to 20 addresses that your computer visits. |
+| LK4 | Which addresses can you give? | (a) Whole ones, `https` or `ssh`. (b) Also `you/my-agents`, meaning GitHub. | **(a).** It's what the browser and GitHub's own button give you, and it keeps the short form free for later. Cost: more to type by hand. |
+| LK5 | How many packages can a repository hold? | (a) One, and you choose agents from it. (b) Several, each in its own folder. | **(a)** first. Nothing to explain. Cost: a team that wants separate packages needs a repository for each. |
+| LK6 | A version tag was moved to other text. Then what? | (a) Say `MOVED` with both commits, show the change, and ask. (b) Refuse until you change `rev`. | **(a).** You see all of it, and authors do fix tags. Cost: someone can say yes to a change that should worry them. |
+| LK7 | When? | (a) On its own, in 1.2.0, right after 1.1.0. (b) With folders, in 1.1.0. | **(a).** 1.1.0 needn't wait, and strangers' text and the network get a review of their own. Until then, you can clone a repository and add its folder. macOS and Linux come first, and Windows once its [six tests](#links-on-windows) pass. Cost: two releases, and Windows users wait. |
+
+**Sources for step 2,** read on 2026-12-26: git's own `git-config` page for 2.56.1; Git for Windows' `http.c`, its `http` settings page, and advisory GHSA-hv9c-4jm9-jh3x; CVE-2026-62960, on `transfer.bundleURI`; and, for APM, microsoft.github.io/apm: its pages on security, updating, installing, authentication, the lock file and targets, and `agent_integrator.py`.
+
 ## 1.0.0
 
 **Proposed on 2026-12-24.** Agents that start agents, the clearer errors, the docs page for open models and the line on Goose are built, and released in 1.0.0. The open-source tools aren't built. It holds what 1.0.0 promises and two designs: [agents that start agents](#agents-that-start-agents) ([#65](https://github.com/stevethetechguy/asink-cli/issues/65)) and [open-source tools](#open-source-tools).
@@ -2061,7 +3127,7 @@ With OS3 (b), OpenCode is smaller than the estimate above: about 60 to 90 lines.
 
 ## Decision record
 
-The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by one, each as recommended. The other hooks rows came with the approval of the design. The rows marked P1 to P9, who can loosen a permission rule, `cwd`, F1, M1 to M8, S1 to S6, H1 to H5 and IM1 to IM8 were decided on 2026-12-23, and IM9 on 2026-12-24.
+The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by one, each as recommended. The other hooks rows came with the approval of the design. The rows marked P1 to P9, who can loosen a permission rule, `cwd`, F1, M1 to M8, S1 to S6, H1 to H5 and IM1 to IM8 were decided on 2026-12-23, and IM9 on 2026-12-24. The rows marked PK and LK were decided by the owner on 2026-12-26.
 
 | Decision | Chosen | Alternatives | Rationale | Cost accepted |
 |---|---|---|---|---|
@@ -2145,6 +3211,28 @@ The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by o
 | Reading YAML for import (IM6, decided 2026-12-23) | Only the plain form, with asink's own code | PyYAML | No new dependency, and a limit asink can't read is never guessed at | Some people edit a line first |
 | Private agents in an import (IM8, decided 2026-12-23) | One line before the question, which says the agents go in a file you commit | Ask git which files it ignores; put those in `agents.local.toml`; only say so in the docs | You know which are private, and asink never runs git | Someone can miss the line, and commit a private agent |
 | A Codex agent's `sandbox_mode` in an import (IM9, decided 2026-12-24) | `workspace-write` and `danger-full-access` start checked. `read-only`, and values asink doesn't know, don't. | Start them all unchecked | The field does nothing in Codex 0.180.0 in any session mode, and only `read-only` was plainly meant as a limit | If Codex starts to apply it, an import would drop a limit |
+| What a package is (PK1, PK2, decided 2026-12-26) | A folder with `agents.toml`, or any project with `.asink/`. `config.toml` is optional. | Only one of the two places; a required name and version | Nothing new to learn, and one file is enough | Two places to look. Some packages show no version. |
+| Commands for packages (PK3, PK9, decided 2026-12-26) | `asink add` and `asink update`. Deleting the section removes one. | `asink import <folder>`; `asink remove` too | `import` makes agents yours, and `add` keeps a link | Two more commands, and people will try `remove` |
+| Changing a package's agent (PK4, PK6, decided 2026-12-26) | `[agents.<name>]` with `from`, and only ever stricter, but for naming MCP servers | A section under the package's; looser with a note | An update can't turn an old change into a hole | To allow more, you own the agent and its updates |
+| Two agents with one name (PK5, decided 2026-12-26) | An error that names the fix | The package's name in front; yours wins | Nothing is replaced or renamed unseen | You can't have both |
+| A package's agent that a tool can't limit (PK7, decided 2026-12-26) | That tool is left out, and asink says so. An error for Grok Build beside Claude Code. | An error everywhere | Most limited packages would fail where Codex or Antigravity is used | An agent may not be in every tool |
+| Where a package's text lives (PK8, decided 2026-12-26) | In the project, committed | Only at its source; a cache on each computer | Clones, teammates and CI need nothing else, and the pull request shows the text | Each agent is in the diff once more |
+| Seeing a package's text (PK12, decided 2026-12-26) | `add` and `update` show it, then ask | Name the file to read | You approve what you saw | A second question, and a long screen |
+| Starter agents, and when packages come (PK10, PK11, decided 2026-12-26) | Packages in 1.1.0. Starter agents after them. | Both in 1.0.0; no starter agents | 1.0.0 promises less from its first day | New users of 1.0 get neither |
+| A folder's form in `asink add` (decided by the coordinator, 2026-12-26) | It starts with `./`, `../`, `/`, `~/` or a drive | Any name of a folder that's there | `owner/name` stays free, and can't be mistaken for a folder | `asink add my-agents` is an error that says to write `../my-agents` or `./my-agents` |
+| A package's source that isn't the lock's (decided by the coordinator, 2026-12-26) | An error in `sync` and `check` | A `note` (S8) | `ok` never means "changed, but not fetched" | After changing it, someone must run `asink update` |
+| One package with a problem, in `asink update` (decided by the coordinator, 2026-12-26) | The others go on if the problem is only its own. If `sync` would stop at it too, nothing changes. | Always update the others, and leave that package's copies untouched | One error that says what to fix is easier to understand than a half-updated project | One package can hold up the others until it's fixed |
+| What a copy of a package's agent says (decided by the coordinator, 2026-12-26) | Its header and the error name the package, and `.asink/agents.toml` | The same words as for your own agents | The text isn't in `agents.toml` | A second header to know, which asink 1.0.0 doesn't |
+| A package's agent that may have no limits in Grok Build (decided 2026-12-26, confirmed by the `security-engineer`) | Shown and counted like `NO LIMITS`, in those words. Your yes writes your own `tools` for it, and `check` notes it. | Its box starts unchecked, and `update` stops with lines to paste; `update` leaves it waiting | With the five default tools, nearly every limited agent is one. An agent with no limits starts checked too. If it waited, the text here could be of no version at all. | Who says yes without reading gives Grok Build such an agent |
+| What may be a key in a package (decided 2026-12-26, after the review of the code) | The package is refused | Mask the key, and copy it | None of the text that's copied is hidden from you | An author can't write a full example token, and one false alarm holds up the whole package |
+| Where a package's text and lock are (decided 2026-12-26) | `.asink/agent-packages/`, with `lock.toml` in it | `.asink/packages/` and `packages.lock`, with lines in `.gitignore`; a warning | Common `.gitignore` files leave out the old names | A longer path |
+| What a link with no version brings (LK1, decided 2026-12-26) | The newest from the repository's default branch, at each `asink update` | The newest version tag; an error that asks for a version | You paste an address, and nothing changes without your yes | You may be offered work its author hasn't released |
+| Logins for links (LK2, decided 2026-12-26) | Only one git already has. git never asks. | Let git ask, as in `git clone` | A cloned project can't bring up a login question for its own server | Without a saved login, you sign in with git first |
+| A question before `update` visits an address (LK3, decided 2026-12-26) | None. It shows the address and goes. | Each time; once for each address on each computer | One question, about the text. A look-alike address would often get a yes. | A cloned project can choose up to 20 addresses that your computer visits |
+| What a link looks like (LK4, decided 2026-12-26) | A whole `https` or `ssh` address | Also `you/my-agents`, meaning GitHub | It's what the browser gives you, and the short form stays free | More to type by hand |
+| Packages in one repository (LK5, decided 2026-12-26) | One | Several, each in its own folder | Nothing to explain | Separate packages need separate repositories |
+| A version tag that moved (LK6, decided 2026-12-26) | `MOVED`, with both commits, then the change and the question | Refuse until `rev` changes | You see all of it, and authors do fix tags | Someone can say yes to a change that should worry them |
+| When links come (LK7, decided 2026-12-26) | On their own, in 1.2.0. macOS and Linux first. | With folders, in 1.1.0 | 1.1.0 needn't wait, and the network gets a review of its own | Two releases, and Windows users wait |
 | When import is built (IM7, decided 2026-12-23) | Next, before hooks step 2 | After hooks and permissions | New users meet this first | Hooks steps 2 to 4 wait |
 
 ## Security
@@ -2295,6 +3383,10 @@ The gap: an error in a hook reaches only those the tool shows hook output to. A 
 | Q3 | Rename asink's own `tools` field, since every tool uses `tools` for a tool allowlist? | Answered on 2026-12-25, decided by the coordinator under the owner's rule of 2026-12-25: no. | [A clearer error](#two-clearer-errors) for `tools = ["Read"]` |
 | D1, M1 to M8 | MCP server definitions | Answered on 2026-12-23: the owner approved [M1 to M8](#decisions-m1-to-m8). | Nothing more |
 | MT2, MT4 to MT7 | The [checks in the real tools](#before-mcp-is-built) for MCP servers. MT1 and MT3 were answered on 2026-12-23, and MT4 except for the desktop app. | Before they're released | Which tools take variables, and how each file is changed |
+| PK1 to PK12 | How [agent packages](#agent-packages) from a folder work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
+| Package risks | The three [risks of packages from a folder](#threats-to-packages) that are still proposed. The first was accepted on 2026-12-26. | The owner, before 1.1.0 is released | Whether 1.1.0 goes out as designed |
+| LK1 to LK7 | How packages [from a link](#decisions-lk1-to-lk7) work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
+| Link risks | [Risks 4, 6 and 7](#threats-to-links) of packages from a link. The others were accepted on 2026-12-26. | The owner, with those of packages from a folder | Whether 1.2.0 goes out as designed |
 | PT5 to PT7 | The [checks in the real tools](#before-its-built) for permissions that are still open: the Agents Window, Antigravity's App and what its CLI does when it saves a setting, and Windows | Before permissions are released, PT6 above all | Each tool's row in the rules table, and `partial` |
 | S1 to S6 | Whether and how asink syncs [skills](#skills-and-the-rest) | Answered on 2026-12-23: the owner approved [S1 to S6](#decisions-s1-to-s6). | Nothing more |
 | ST2 to ST4 | The [checks in the real tools](#before-skills-are-built) for skills and `AGENTS.md` | Before skills are released. ST1 was answered on 2026-12-23, and ST3 for two tools. | Where skills reach, and [docs/skills.md](docs/skills.md) |
