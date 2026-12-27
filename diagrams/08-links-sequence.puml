@@ -1,0 +1,58 @@
+@startuml
+title asink add and asink update from a link (proposed): how the package is read, and where it stops
+
+actor "You" as you
+participant "Packages\nadd, update" as pk
+participant "Links\nread" as links
+participant "git" as git
+collections "An empty temporary\nrepository" as temp
+boundary "The address\nhttps or ssh" as host
+collections "The project's .asink/\nagents.toml, packages.lock" as asink
+
+== the address ==
+you -> pk : asink add https://github.com/you/my-agents\nor asink update
+alt no terminal, or an AI tool's variable is set
+  pk --> you : run it yourself, in a terminal.\nThe address isn't contacted. Exit 1.
+else in your terminal
+  pk -> asink : update only: git, rev and the locked commit
+  pk -> links : address, rev, the locked commit
+  links -> links : is it https or ssh, in plain characters,\nwith no password in it?
+  alt it isn't
+    links --> you : what's wrong, and the address to use.\nNothing was contacted. Exit 1.
+  else it is
+    links -> you : Reading https://github.com/you/my-agents
+    links -> temp : make it, outside the project
+
+== which commit ==
+    links -> git : ls-remote: the default branch, or rev.\nNo prompts, no redirects, no terminal, 60 s in all.
+    git -> host : with a login git already has
+    alt offline, gone, moved, private with no login, a computer ssh doesn't know, or too slow
+      links --> you : what git said, and what to try.\nThe agents copied from it still work.\nOther packages go on. Exit 1 at the end.
+    else rev isn't a branch, a tag or a full commit there
+      links --> you : v1.0.0 isn't there. Exit 1.
+    else the locked commit, and the project's text is whole
+      links --> you : nothing new
+    else anything else
+
+== the two files ==
+      links -> git : fetch that commit alone, without the files' contents
+      git -> host
+      git -> temp : names and kinds. Nothing is checked out.
+      alt agents.toml is missing, a link or a folder, or .asink/ has one too
+        links --> you : what's wrong. Nothing changed. Exit 1.
+      else plain files
+        links -> git : fetch and read those files: agents.toml, config.toml
+        git -> host
+        note right of links : Over 1 MiB for a file, or 20 MB in all:\nstop git and what it started.
+        links --> pk : the commit, what rev is, and the files' bytes
+        links -> temp : delete it
+        note over you, asink
+          From here it's as for a folder, in 07-packages-sequence.puml: check the text, show it, ask, write.
+          update also says MOVED if a tag leads to another commit than the lock's.
+          The lock gets git, rev and the full commit.
+        end note
+      end
+    end
+  end
+end
+@enduml
