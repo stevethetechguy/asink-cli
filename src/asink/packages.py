@@ -450,7 +450,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         changed, keys = _show_changes(package, old or [], new, here)
         rows += changed
         hidden += keys
-        if old is not None and offer.version and same_version and changed:
+        if offer.version and same_version and any(kind in ("CHANGED", "CAN DO MORE") for kind, *_ in changed):  # not if you only chose others
             rows.append(("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
         if others := sorted(agent.name for agent in offer.agents if agent not in new):
             notes.append(f"Not chosen here: {', '.join(others[:10])}{f' and {len(others) - 10} more' if len(others) > 10 else ''}")

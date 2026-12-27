@@ -953,6 +953,19 @@ def test_text_that_changed_under_the_same_version_is_said_first(dev, asked, run)
     assert source.read_lock(dev / "shop")["my-agents"].version == "2.0.0"
 
 
+def test_choosing_other_agents_isnt_a_change_to_the_package(dev, asked, run):
+    asked["choose"] = ["tester"]
+    run("add", "../my-agents")
+    swap(dev / "shop/.asink/agents.toml", '["tester"]', '["tester", "reviewer"]')
+    assert rows(run("update")[1]) == ["NEW          reviewer  read-only"]
+    swap(dev / "shop/.asink/agents.toml", '["tester", "reviewer"]', '["reviewer"]')
+    assert rows(run("update")[1]) == ["Not chosen here: tester", "GONE         tester"]
+    # But a change to an agent that's here already is, beside a new one too.
+    swap(dev / "shop/.asink/agents.toml", '["reviewer"]', '["tester", "reviewer"]')
+    swap(dev / "my-agents/agents.toml", "worst", "best")
+    assert [row[:12].rstrip() for row in rows(run("update")[1])] == ["SAME VERSION", "CHANGED", "NEW"]
+
+
 def test_the_summary_keeps_what_matters_most(dev, asked, run):
     few = [agent_with("readonly = true", f"a{number}") for number in range(30)]
     package(dev / "my-agents", *few)
@@ -1013,7 +1026,7 @@ def test_only_a_person_decides(dev, asked, run, monkeypatch, mark):
     sync(dev / "shop")
     before = snapshot(dev)
     code, out, err = run("update")
-    assert code == 1 and rows(out)[-1] == "NEW          tester     can read, edit files and run commands" and "nothing changed, since asink update asks you first, in a terminal." in err
+    assert code == 1 and rows(out)[-1] == "NEW          tester  can read, edit files and run commands" and "nothing changed, since asink update asks you first, in a terminal." in err
     assert snapshot(dev) == before and asked["question"] is None
 
 
