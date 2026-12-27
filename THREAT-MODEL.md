@@ -58,7 +58,7 @@ asink is a command-line program that one person runs on their own computer, with
 | `asink hook --global` | The tool's session | Your own hook scripts |
 | A package's `agents.toml` and `config.toml` | Whoever can change its folder | What `asink add` and `asink update` print, and once you say yes, `.asink/` and the copies |
 | `path` in `[packages.<name>]`, and `.asink/agent-packages/lock.toml` | The project | Which folder `asink update` reads, and which files in `.asink/agent-packages/` a sync removes |
-| `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI. On Windows, it only prints that command. |
+| `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI, then `asink --version` from this asink and the one on your `PATH`. On Windows, it only prints the command that upgrades. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
 | `plugin/skills/asink/SKILL.md`, and the docs it links to | Anyone who can merge to `main` | An AI that can run commands as you |
 
@@ -130,7 +130,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 ### Programs asink runs (B5)
 
-`asink upgrade` runs uv or pipx, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
+`asink upgrade` runs uv or pipx, then the `asink` on your `PATH` for its version, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
 
 | Threat | Mitigation | Status |
 |---|---|---|

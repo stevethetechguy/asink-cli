@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterator
 
 from . import __version__
-from .entries import _check_hook_commands, _check_python, _hook_files, _hook_notice, _hook_problems, _sync_hooks, gate_notice, report_gates, review_codex, switched_off, sync_gates
+from .entries import _check_hook_commands, _check_python, _hook_files, _hook_notice, _hook_problems, _python, _sync_hooks, _version_from, gate_notice, report_gates, review_codex, switched_off, sync_gates
 from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hooks
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
@@ -779,8 +779,9 @@ ISSUES = "https://github.com/stevethetechguy/asink-cli/issues"
 
 def upgrade(version: str | None = None, windows: bool = os.name == "nt") -> int:
     """Install the newest asink, or the version named, and give the exit code. A version PyPI doesn't have is an
-    error, and nothing changes. On Windows, uv and pipx can't replace asink's Python while it runs, and leave asink
-    broken, so there it only says what to run once asink has exited, and gives 1."""
+    error, and nothing changes. So is an upgrade after which asink is still the old one. On Windows, uv and pipx
+    can't replace asink's Python while it runs, and leave asink broken, so there it only says what to run once
+    asink has exited, and gives 1."""
     import urllib.request  # only here, since it takes longer to load than most of asink
 
     try:
@@ -822,7 +823,14 @@ def upgrade(version: str | None = None, windows: bool = os.name == "nt") -> int:
         return 1
     print(f"asink {__version__} -> {target}: {' '.join(command)}", flush=True)
     if program is None or subprocess.run([program, *command[1:]]).returncode:
-        raise ValueError(f"the upgrade didn't finish. Run it yourself: {' '.join(command)}")
+        behind = f" If {command[0]} didn't find {target}, PyPI may need a few minutes to offer it." if program else ""
+        raise ValueError(f"the upgrade didn't finish.{behind} Run it yourself: {' '.join(command)}")
+    # PyPI's list of files can be minutes behind its newest version, and uv then gives 0 with nothing upgraded. A real upgrade can
+    # leave this asink as it was and put the new one in another folder, as when PIPX_HOME changed, so the one on PATH counts too.
+    on_path = _find_program("asink")
+    asinks = [[_python(), "-I", "-m", "asink"], *([[on_path]] if on_path else [])]
+    if all(_version_from(asink) == f"asink {__version__}" for asink in asinks):
+        raise ValueError(f"asink is still {__version__}. PyPI may need a few minutes to offer {target}. Run asink upgrade again soon.")
     return 0
 
 

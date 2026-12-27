@@ -53,6 +53,8 @@ To get the version you name, add it, as in `asink upgrade 0.18.0`. To remove asi
 
 `asink upgrade` uses the tool that installed asink, uv or pipx. It looks for that tool only in the full paths on your PATH, never in the current folder, and on Windows only as `uv.exe` or `pipx.exe`. If it isn't there, asink prints the command for you to run. A version that doesn't exist is an error, and asink stays as it is. Plain `asink upgrade` never moves to an older version.
 
+Right after a release, PyPI can need a few minutes to offer it. From 1.1.0, `asink upgrade` then says that asink is still the old version, and exits with 1. Run it again a few minutes later. In 1.0.0 and earlier, it says nothing of this, so run `asink --version` to see which one you have.
+
 ### On Windows
 
 There, `asink upgrade` changes nothing, since Windows can't replace asink while it runs. It gives you the command to run, and exits with 1 unless you already have that version. Close your AI tools and any `asink watch` first, since they run asink too. If the command fails, close them and run it again. For a version you name, it needs pipx 1.16 or later, if you use pipx: an older one says `unrecognized arguments: --upgrade`, and changes nothing.
