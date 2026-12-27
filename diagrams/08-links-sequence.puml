@@ -7,7 +7,7 @@ participant "Links\nread" as links
 participant "git" as git
 collections "An empty temporary\nrepository" as temp
 boundary "The address\nhttps or ssh" as host
-collections "The project's .asink/\nagents.toml, packages.lock" as asink
+collections "The project's .asink/\nagents.toml, agent-packages/" as asink
 
 == the address ==
 you -> pk : asink add https://github.com/you/my-agents\nor asink update

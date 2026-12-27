@@ -7,7 +7,7 @@ participant "Packages\nadd, update" as pk
 participant "plan()" as plan
 participant "Writer" as writer
 collections "The package's folder\nagents.toml, config.toml" as folder
-collections "The project's .asink/\nagents.toml, packages.lock, packages/" as asink
+collections "The project's .asink/\nagents.toml, agent-packages/" as asink
 collections "Tools' folders" as copies
 
 == asink add ../my-agents ==
@@ -18,7 +18,7 @@ pk -> folder : agents.toml and config.toml, read once:\nup to 1 MiB each, no lin
 alt a path asink refuses, no agents.toml, two of them, a link out,\nhidden characters, or [mcp], [hooks] or [permissions] sections
   pk --> you : what's wrong. Nothing changed. Exit 1.
 else a package asink can take
-  pk -> you : name, version, each agent and its limits,\nand those left out since you have the name
+  pk -> you : name, version, each agent and its limits, and those left out,\nsince you have the name or no tool of yours can take them
   alt no terminal, or an AI tool's variable is set
     pk --> you : the list only. Nothing changed. Exit 1.
   else in your terminal
@@ -33,7 +33,7 @@ else a package asink can take
       pk -> writer : 1. the [packages.my-agents] section
       writer -> asink : agents.toml
       pk -> writer : 2. the chosen agents' text, then its SHA-256
-      writer -> asink : packages/my-agents/agents.toml, packages.lock
+      writer -> asink : agent-packages/my-agents/agents.toml, lock.toml
       pk -> writer : 3. the copies
       writer -> copies : one for each tool
       note over pk, asink : Stopped after 1 or 2, sync says so,\nand asink update finishes.
@@ -65,9 +65,9 @@ else
 end
 
 == asink sync, by hand or from a hook ==
-main -> asink : agents.toml, packages.lock, packages/
+main -> asink : agents.toml, agent-packages/
 note right of asink : Never the package's folder,\nand never the network.
-alt a package's text or source isn't what packages.lock says,\na name is taken twice, or a change of yours loosens a limit
+alt a package's text or source isn't what the lock says,\na name is taken twice, or a change of yours loosens a limit
   main --> you : the error and its fix. Nothing changed.
 else
   main -> plan : your agents, and the packages' with your changes
