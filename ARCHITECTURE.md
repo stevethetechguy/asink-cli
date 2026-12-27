@@ -15,7 +15,7 @@ It describes:
 - Permission rules for each tool's main AI, **approved on 2026-12-23. Step 1, command rules at home, is built, on 2026-12-23, and the rest isn't**. The owner decided P1 to P9, each as recommended. It's all in one section, [Permissions](#permissions). PT1 to PT4 are answered, and PT5 to PT7 are open.
 - MCP servers you define once for every tool, **approved on 2026-12-23, and built** in [#46](https://github.com/stevethetechguy/asink-cli/pull/46), with a follow-up in [#49](https://github.com/stevethetechguy/asink-cli/pull/49). The owner decided M1 to M8, each as recommended. It's all in one section, [MCP servers](#mcp-servers). MT1 and MT3 are answered, and MT4 in part. MT2, MT5, MT6 and MT7 are still open.
 - What else the tools share, **approved on 2026-12-23**. Skills are built, in [#47](https://github.com/stevethetechguy/asink-cli/pull/47). It covers skills, slash commands, ignore files, project instructions, and the rules every synced thing must keep. It's all in one section, [Skills and the rest](#skills-and-the-rest). The owner decided S1 to S6, each as recommended. ST1 is answered, and ST2 to ST4 are still open.
-- Agent packages, which share agents between projects. **From a folder: approved on 2026-12-26, PK1 to PK12, and built for 1.1.0, not merged yet. From a link: approved the same day, LK1 to LK7, for 1.2.0, and not built.** It's all in one section, [Agent packages](#agent-packages).
+- Agent packages, which share agents between projects. **From a folder: approved on 2026-12-26, PK1 to PK12, and built for 1.1.0. From a link: approved the same day, LK1 to LK7, for 1.2.0, and not built.** It's all in one section, [Agent packages](#agent-packages).
 - Importing the agents you already have, **approved and built on 2026-12-23**. The owner decided IM1 to IM9. It's all in one section, [Importing agents](#importing-agents).
 - 1.0.0: agents that start agents, **decided by the coordinator under the owner's rule of 2026-12-25, and released in 1.0.0**, and which open-source tools come after it, **decided the same way, not built**. The owner accepted the risk of agents that start agents on 2026-12-26. What 1.0.0 promises is **approved by the owner on 2026-12-26**. All of it is in [1.0.0](#100).
 
@@ -52,7 +52,7 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | Agents that start agents | Built, released in 1.0.0 | [Agents that start agents](#agents-that-start-agents) | Nothing more |
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
-| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built on the branch `packages`, and not merged. | [Agent packages](#agent-packages) | Three of its [four risks](#threats-to-packages) are still proposed. |
+| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Three of its [four risks](#threats-to-packages) are still proposed. |
 | | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged. Three of its [seven risks](#threats-to-links) are still proposed. |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
@@ -1874,8 +1874,8 @@ Later, from a link, only the source changes:
 
 ```toml
 [packages.my-agents]
-git = "https://github.com/you/my-agents"
 rev = "v1.1.0"
+git = "https://github.com/you/my-agents"
 ```
 
 **2. The text of the agents you chose, in `.asink/agent-packages/my-agents/agents.toml`.** It has asink's own format, so `can` always lists `read`, and none of the package's comments, which nobody checked.
@@ -2200,10 +2200,10 @@ asink: .asink/agents.toml: [agents.tester]: instructions comes from the package 
 ```
 
 **The steps are only in the guide,** in [docs/packages.md](docs/packages.md) under `### Make an agent your own`. They're right for any edit, and too long for an error that people meet often:
-1. Copy the agent's whole section from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If there's an `[agents.tester]` there, put it in place of that one, but keep its `tools` line.
-2. If it has no `tools` line, and `asink check` says the agent isn't in some of your tools, add one with the others.
-3. In `[packages.my-agents]`, list the other agents you want, such as `agents = ["reviewer"]`. If there are none, delete that section.
-4. Make your change. If you edited a copy by hand, delete that copy. Then run `asink sync`.
+1. Copy the agent's whole section from `.asink/agent-packages/my-agents/agents.toml` into `.asink/agents.toml`. If that has an `[agents.tester]` already, put the copy in its place, but keep the lines you had there, apart from `from`: they may be limits you set. If the copy has the same line, delete the copy's. `readonly` and `can` count as the same line.
+2. In `[packages.my-agents]`, list the other agents you want, such as `agents = ["reviewer"]`. If there are none, delete that section.
+3. Make your change. If you edited a copy by hand, delete that copy.
+4. Run `asink sync`. If it says that some of your tools can't keep the agent's limits, add the `tools` line from that error to `[agents.tester]`, and run it again.
 
 Tried by hand with all five tools: a limited agent, a read-only one, and one that's alone. Without `tools`, the next sync stops, and one of the ways out it gives is to delete the agent's limits.
 
@@ -2448,9 +2448,11 @@ In `.asink/agents.toml`. `rev` is there only if you gave one:
 
 ```toml
 [packages.my-agents]
-git = "https://github.com/you/my-agents"
 rev = "v1.0.0"
+git = "https://github.com/you/my-agents"
 ```
+
+asink writes `rev` before `git`, for the same reason as [`tools` before `from`](#when-somethings-wrong): the last line names the package. If two branches each add a link at `v1.0.0`, git keeps a last line that both share only once, so with `rev` there, one package lost it. In a section you write yourself, any order works.
 
 In `.asink/agent-packages/lock.toml`:
 
