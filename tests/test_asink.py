@@ -2990,7 +2990,7 @@ def link_to(link, target):
     """symlink(), with a relative target, as a repository commits one, and which may not exist yet."""
     link.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.symlink(os.path.relpath(target, link.parent), link, target_is_directory=target.suffix != ".md")
+        os.symlink(os.path.relpath(target, link.parent), link, target_is_directory=target.suffix not in (".md", ".toml"))
     except OSError:
         if os.environ.get("CI"):
             raise  # never skipped there, as GitHub's Windows runners can make them
