@@ -1,5 +1,5 @@
 @startuml
-title asink add and asink update from a link (proposed): how the package is read, and where it stops
+title asink add and asink update from a link: how the package is read, and where it stops
 
 actor "You" as you
 participant "Packages\nadd, update" as pk
@@ -11,16 +11,16 @@ collections "The project's .asink/\nagents.toml, packages.lock" as asink
 
 == the address ==
 you -> pk : asink add https://github.com/you/my-agents\nor asink update
-alt no terminal, or an AI tool's variable is set
-  pk --> you : run it yourself, in a terminal.\nThe address isn't contacted. Exit 1.
-else in your terminal
-  pk -> asink : update only: git, rev, and what the lock says.\nOver 20 links is an error.
-  pk -> you : NEW SOURCE, if git or rev isn't the lock's
-  pk -> links : address, rev, the lock's entry
-  links -> links : is it https or ssh, in plain characters,\nwith no login or .. in it?
-  alt it isn't
-    links --> you : what's wrong, and the address to use.\nNothing was contacted. Exit 1.
-  else it is
+pk -> asink : update only: git, rev, and what the lock says.\nOver 20 links is an error.
+pk -> pk : is it https or ssh, in plain characters,\nwith no login or .. in it?
+alt it isn't
+  pk --> you : what's wrong, and the address to use.\nNothing was contacted. Exit 1.
+else it is
+  alt no terminal, or an AI tool's variable is set
+    pk --> you : run it yourself, in a terminal.\nNothing was contacted. Exit 1.
+  else in your terminal
+    pk -> you : NEW SOURCE, if git or rev isn't the lock's
+    pk -> links : address, rev, the lock's entry
     links -> you : Reading https://github.com/you/my-agents
     links -> links : find git, with the project's folders off the PATH
     links -> temp : make it, outside the project
