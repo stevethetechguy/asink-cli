@@ -17,11 +17,15 @@ from pathlib import Path
 
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
-from .paths import TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown
+from .paths import (
+    TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown,
+)
 from .skills import make_changes
 from .source import (
-    CONFIG, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, Problems, _and, _count, _safe, _string, changed_agents, check_tools, decoded, gains, goes_to, grok_problem, is_address, left_out, load_agents, load_config, has_key, lock_text, loose_in_grok,
-    own_agents, package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages, refuse, text_sum, unless_used,
+    CONFIG, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, SOURCE, Agent, Locked, Package, Problems, _and, _count, _safe, _string, changed_agents,
+    check_tools, decoded, gains, goes_to, grok_problem, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
+    package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages,
+    refuse, text_sum, unless_used,
 )
 
 FILES = ("agents.toml", "config.toml", ".asink/agents.toml", ".asink/config.toml")  # all that asink opens in a package
@@ -122,7 +126,8 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     if not agents:
         raise ValueError(f"{where}: has no agents of its own.")
     refuse(f"{where}: [agents.{_short(agent.name)}]: its name has over {MOST_NAME} characters. Shorten it." for agent in agents if len(agent.name) > MOST_NAME)
-    refuse(f"{where}: [agents.{agent.name}]: mcp has a name of over {MOST_NAME} characters. Shorten it." for agent in agents if any(len(server) > MOST_NAME for server in agent.mcp or ()))
+    long = [agent.name for agent in agents if any(len(server) > MOST_NAME for server in agent.mcp or ())]
+    refuse(f"{where}: [agents.{name}]: mcp has a name of over {MOST_NAME} characters. Shorten it." for name in long)
     refuse(f"{where}: [agents.{agent.name}]: {HAS_KEY}" for agent in agents if any(map(has_key, _lines(agent))))
     borrowed = [name for name, fields in data["agents"].items() if "from" in fields]
     left = []
@@ -394,13 +399,14 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
     files[LOCK] = lock_text(lock | {name: Locked(path, offer.version, text_sum(files[package_rel(name)]))})
     before[package_rel(name)] = _whole(root, package_rel(name))
     if (there := package_text(root, name)) is not None and (name not in lock or text_sum(there) != lock[name].sum):
-        raise ValueError(f"{package_rel(name)} is there already, and isn't as asink copied it, so asink won't replace it. Move it out or delete it, then run {_command(root, 'add')} again.")
+        raise ValueError(f"{package_rel(name)} is there already, and isn't as asink copied it, so asink won't replace it. "
+                         f"Move it out or delete it, then run {_command(root, 'add')} again.")
     plan(root, files=files)  # so what's wrong is said before you read it all
     agents = changed_agents(package, theirs, "")
     for agent in theirs:
         show_text(agent.name, None, agent)
     rows = [_row(None, new, None, now, tools) for new, now in zip(theirs, agents)]
-    _summary(rows, [shown(f"{note}.", root) for note in [*_will_say(changes), *left_out(agents, tools)]])
+    _summary(rows, [shown(f"{note}.", root) for note in [*left_out(agents, tools), *_will_say(changes)]])
     if _agreed(_question(root, rows)):
         _write_all(root, before, files, plan)
 
@@ -476,7 +482,8 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             planned = files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
             grok, then = read_by_grok(here, tools), _by_name(old or [])
             changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
-            refuse(grok_problem(root, agent, grok[agent.name]) for agent in here if agent.name in grok and agent.name not in changes)  # your own section, or an agent you aren't asked about
+            # Not for one with a section of yours, or that you aren't asked about.
+            refuse(grok_problem(root, agent, grok[agent.name]) for agent in here if agent.name in grok and agent.name not in changes)
             if changes:
                 planned[SOURCE] = _with_changes(files.get(SOURCE) or before[SOURCE].decode("utf-8", "surrogateescape"), changes)
                 here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")
@@ -517,7 +524,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
             rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
         if entry and _older(offer.version, entry.version):
             rows.append(Row("OLDER", package.name, f"{entry.version} -> {offer.version}"))
-        notes += [*(f"{line}." for line in _will_say(changes)), *([others] if others else []), *(f"{line}." for line in left_out(here, tools) if changed)]
+        notes += [*([others] if others else []), *(f"{line}." for line in [*(left_out(here, tools) if changed else []), *_will_say(changes)])]
     for line in stuck:
         _say(shown(line, root))
     if said and not files or stuck and files:

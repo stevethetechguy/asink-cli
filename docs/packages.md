@@ -71,9 +71,9 @@ Then asink shows you the agents' text, and asks once more. Read it first: an age
 +Write tests for the change, then run them.
 +'''
 == Summary
-.asink/agents.toml will say that tester goes only to Claude Code and Gemini CLI.
 reviewer isn't in Codex, which can't keep an agent from editing files.
 reviewer isn't in Antigravity, which can't keep an agent off your MCP servers.
+.asink/agents.toml will say that tester goes only to Claude Code and Gemini CLI.
 NEW          reviewer  read-only
 NEW          tester    can read, edit files and run commands; may have NO LIMITS in Grok Build
 ? 1 agent may have no limits in Grok Build. Copy 2 new agents into files you commit? (y/N) y
@@ -132,9 +132,9 @@ my-agents 1.0.0 -> 1.1.0, from ~/dev/my-agents/agents.toml
 +'''
 == Summary
 Grok Build also reads Claude Code's copies, and may ignore their limits. If nobody on this project uses it, take it out with asink init.
-.asink/agents.toml will say that planner goes only to Claude Code and Gemini CLI.
 reviewer isn't in Codex, which can't keep an agent from editing files.
 reviewer isn't in Antigravity, which can't keep an agent off your MCP servers.
+.asink/agents.toml will say that planner goes only to Claude Code and Gemini CLI.
 CHANGED      reviewer  instructions
 NEW          planner   can only read; may have NO LIMITS in Grok Build
 CAN DO MORE  tester    can read, edit files and run commands -> can also use the web; may have NO LIMITS in Grok Build

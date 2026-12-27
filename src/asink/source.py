@@ -752,7 +752,8 @@ def loose_in_grok(agent: Agent, tools: list[str]) -> bool:
 
 
 def read_by_grok(agents: list[Agent], tools: list[str]) -> dict[str, list[str]]:
-    """The agents of which loose_in_grok is true only because of the package, or asink. Only you can say that's fine, with the tools given here in a section of your own."""
+    """The agents of which loose_in_grok is true only because of the package, or asink. Only you can say that's fine, with the tools given here
+    in a section of your own."""
     return {agent.name: [tool for tool in tools if goes_to(agent, tool)] for agent in agents if not agent.placed and loose_in_grok(agent, tools)}
 
 

@@ -29,9 +29,10 @@ from .paths import (
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Problems, Unenforced, _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated,
-    goes_to, grok_problem, left_out, load_about, load_agents, load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock,
-    read_packages, refuse, text_sum, unless_used, watched_packages,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Problems, Unenforced,
+    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
+    load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
+    refuse, text_sum, unless_used, watched_packages,
 )
 
 GITIGNORE_HEADER = "# asink: local agents and their copies"
@@ -152,7 +153,8 @@ def _check_set_up(root: Path) -> None:
 
 
 def plan(
-    root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (), skip: Collection[str] = (),
+    root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (),
+    skip: Collection[str] = (),
 ) -> dict[str, str | None]:
     """Every change to make, as each file's new text, or None to remove it: the files given, by init, or by
     asink add and update, then the .gitignore lines that keep local agents out of git, then the text of packages
@@ -545,7 +547,8 @@ def report(root: Path) -> tuple[list[str], bool]:
     for name in dict.fromkeys(agent.package for agent in agents):
         lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name], 'agent')}")
     lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
-    lines += [f"note   {agent.name} may have no limits in Grok Build, which also reads Claude Code's copy. {unless_used(root)}" for agent in agents if loose_in_grok(agent, load_config(root))]
+    loose = [agent.name for agent in agents if loose_in_grok(agent, load_config(root))]
+    lines += [f"note   {name} may have no limits in Grok Build, which also reads Claude Code's copy. {unless_used(root)}" for name in loose]
     lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)
