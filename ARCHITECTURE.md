@@ -15,6 +15,7 @@ It describes:
 - Permission rules for each tool's main AI, **approved on 2026-12-23. Step 1, command rules at home, is built, on 2026-12-23, and the rest isn't**. The owner decided P1 to P9, each as recommended. It's all in one section, [Permissions](#permissions). PT1 to PT4 are answered, and PT5 to PT7 are open.
 - MCP servers you define once for every tool, **approved on 2026-12-23, and built** in [#46](https://github.com/stevethetechguy/asink-cli/pull/46), with a follow-up in [#49](https://github.com/stevethetechguy/asink-cli/pull/49). The owner decided M1 to M8, each as recommended. It's all in one section, [MCP servers](#mcp-servers). MT1 and MT3 are answered, and MT4 in part. MT2, MT5, MT6 and MT7 are still open.
 - What else the tools share, **approved on 2026-12-23**. Skills are built, in [#47](https://github.com/stevethetechguy/asink-cli/pull/47). It covers skills, slash commands, ignore files, project instructions, and the rules every synced thing must keep. It's all in one section, [Skills and the rest](#skills-and-the-rest). The owner decided S1 to S6, each as recommended. ST1 is answered, and ST2 to ST4 are still open.
+- Agent packages, which share agents between projects. **From a folder: approved on 2026-12-26, PK1 to PK12, and being built for 1.1.0. From a link: proposed the same day, not accepted.** It's all in one section, [Agent packages](#agent-packages).
 - Importing the agents you already have, **approved and built on 2026-12-23**. The owner decided IM1 to IM9. It's all in one section, [Importing agents](#importing-agents).
 - 1.0.0: agents that start agents, **decided by the coordinator under the owner's rule of 2026-12-25, and released in 1.0.0**, and which open-source tools come after it, **decided the same way, not built**. The owner accepted the risk of agents that start agents on 2026-12-26. What 1.0.0 promises is **approved by the owner on 2026-12-26**. All of it is in [1.0.0](#100).
 
@@ -31,7 +32,7 @@ The diagrams are in [`diagrams/`](diagrams), in PlantUML. Render them with `plan
 | `04-hook-sequence.puml` | **Hooks:** a hook that can block a tool call, with every error branch |
 | `05-mcp-sequence.puml` | **MCP servers:** a global sync, with its error branches |
 | `06-import-sequence.puml` | **Import:** what it writes and in what order, with its error branches |
-| `07-packages-sequence.puml` | **Packages (proposed):** adding, updating and syncing, with their error branches |
+| `07-packages-sequence.puml` | **Packages:** adding from a folder, updating and syncing, with their error branches |
 
 ## Where to start
 
@@ -1752,13 +1753,25 @@ Run on 2026-12-23 in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25.
 
 ## Agent packages
 
-**Proposed on 2026-12-25. Not accepted, and nothing is built.** It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10). Step 1 adds a package from a folder on your computer. Step 2, later, adds one from a link. Step 1 is designed in full, and step 2 only far enough that step 1's files, names and commands stay as they are.
+It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10), in two steps.
 
-**Already decided by the owner on 2026-12-25:** a package is a folder with one `agents.toml` and one `config.toml`, much like a project's `.asink/` today. The project's `agents.toml` says where it comes from, and it stays linked, so it can be updated. One file per agent, and skills in packages, come later. The rest is in [PK1 to PK12](#decisions-pk1-to-pk12).
+| Step | State |
+|---|---|
+| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Being built, for 1.1.0. Its [four risks](#threats-to-packages) are still proposed. |
+| 2. A package from a link | **Proposed on 2026-12-26, not accepted.** Designed in [Step 2: links](#step-2-links), with LK1 and on for the owner. Nothing is built. |
+| Later: another source, such as a website | Not designed. The owner wants its own architecture first: [Room for a third source](#room-for-a-third-source). |
+
+**Four changes to step 1, decided by the coordinator on 2026-12-26 under the owner's rule of 2026-12-25.** Step 2's design turned them up while step 1 was being built, and they're in the text below:
+1. [`asink add` knows a folder by how it starts](#the-commands), such as `./` or `../`.
+2. [A source that differs from the lock is an error](#in-the-project) in `sync` and `check`. It was a `note`. **The `security-engineer` approved the note (S8), not yet the error, which is stricter.**
+3. Reading a package's bytes is [apart from checking them](#its-size), so a link only adds another way to read.
+4. [Each package has exactly one source key](#in-the-project), and `version` isn't one of the section's keys.
+
+**Decided by the owner before that, on 2026-12-25:** a package is a folder with one `agents.toml` and one `config.toml`, much like a project's `.asink/` today. The project's `agents.toml` says where it comes from, and it stays linked, so it can be updated. One file per agent, and skills in packages, come later. The rest is in [PK1 to PK12](#decisions-pk1-to-pk12).
 
 **The `security-engineer` reviewed the first draft (`20f5263`) on 2026-12-25:** the foundation is approved, with changes needed in the text, S1 to S8. This text has them, marked where they apply. A second review the same day added some smaller edits, which are in too, and approved it for the owner's decision.
 
-A throwaway prototype of the first draft ran the walk-through in an empty home folder, and was then deleted. It settled the files, the order of work and the hash. **The screens below are newer than it, and nothing has run them.**
+A throwaway prototype of the first draft ran the walk-through in an empty home folder, and was then deleted. It settled the files, the order of work and the hash. The screens below are newer than it, and had not been run when this was written.
 
 ### What a package looks like
 
@@ -1850,7 +1863,14 @@ version = "1.0.0"
 files = { "agents.toml" = "175f6d10e403a0900cb9590989fd94738ec77441dfe3e4c1914982b5d7243e00" }
 ```
 
-- **`path`** is as `agents.toml` had it when the text was copied (S8). If the two differ, `check` prints a `note`, and `update` says `NEW SOURCE: ../my-agents -> ../other` before it opens anything. Step 2 records `git`, `rev` and `commit` instead.
+- **`path`** is as `agents.toml` had it when the text was copied (S8). If the two differ, `sync` and `check` stop, and `update` says `NEW SOURCE: ../my-agents -> ../other` before it opens anything. [Step 2](#step-2-links) records a link's source instead.
+
+  ```text
+  asink: .asink/agents.toml: [packages.my-agents]: path is ../other here, but its agents were copied from ../my-agents. Run asink update, or put it back.
+  ```
+
+  It's the same rule as for a section that was never copied. Otherwise you could change the source, sync, see `ok`, and think you had the new agents. A pull request that changes only the source now fails `check`.
+- **One source key,** in the section and in the lock's entry alike. Step 1 knows only `path`. `git`, `rev`, `commit`, `builtin` or any other key it doesn't know is an error that ends with `NEWER`, the sentence about a newer asink. `version` isn't a key of `[packages.<name>]`, and stays free.
 - **The hash** is taken with `\n` line ends, since git on Windows may change them (tested with `core.autocrlf`).
 - **A project's files choose these names, so they're checked before any becomes a path** (S4). A package's name follows the rule for agents' names, here and in `[packages]`, so `[packages."../.."]` is an error. `agents.toml` is the only key `files` can have. It's a table so that skills fit later.
 - **asink removes a package's text only if it still matches the lock.** Otherwise it's an error, and the file stays. A link anywhere below `.asink/` on the way is an error too.
@@ -1969,6 +1989,8 @@ Shop keeps `opus` for its reviewer. Then you commit in each project, and the dif
 
 **Why not `asink import ../my-agents`?** (PK3) `import` takes over agents you wrote in a tool's folder: they become yours, once, and the originals are replaced. A package stays linked, and you go back for more. One word for both would leave you unsure which you have. `add` and `update` are also npm's words. A one-time import could still come later: `asink import ../my-agents` would put the sections in your `agents.toml` as your own agents, with no link.
 
+**A folder starts with `./`, `../`, `/` or `~/`,** or a drive on Windows, where `.\` and `..\` work too. `.` and `..` alone count as well. Anything else is an error that names the fix: `asink: for a folder, write ./my-agents`. So `asink add acme/reviewer` keeps no meaning for now, and a later source can use that form without being mistaken for a folder of the same name. `path` in `agents.toml` needs no such rule, since the key says what it is.
+
 **`update` or `upgrade`?** `asink upgrade` upgrades asink itself. With no packages, `asink update` says so and names `asink upgrade`.
 
 **Only a person decides,** as with `asink import`. Outside a terminal, or where an AI tool's variable is set, both commands print what they would do, change nothing and exit 1. They use the same `by_hand()` and `ai_mark()`. There's no `--yes`.
@@ -2065,6 +2087,7 @@ The prototype did none of this: it stopped with an error for each agent.
 |---|---|
 | Someone edited `.asink/packages/my-agents/agents.toml` | `sync` and `check` stop: it isn't as asink copied it. Put it back with git, or run `asink update`, which shows all of it as new. |
 | You wrote the section by hand, or `add` was stopped halfway | `sync` stops: it hasn't been copied yet. `asink update` finishes it. So `agents.toml` is written first. |
+| `path` in `agents.toml` isn't the lock's | `sync` and `check` stop, with the error [above](#in-the-project). `asink update` reads the new place, or put `path` back. |
 | An agent you chose is gone from the package | `update` names it and stops for that package: take it off `agents`. With no `agents` line, it's `gone` in the summary. |
 | Two branches updated the same package | Git's conflict markers are found, as in `agents.toml`. Take one side of both files, then run `asink update`. |
 | A teammate's asink is older | It stops at `unknown section 'packages'`, and writes nothing |
@@ -2075,7 +2098,7 @@ The prototype did none of this: it stopped with an error for each agent.
 
 ### Threats to packages
 
-Two boundaries are new. **These rows are drafts for [THREAT-MODEL.md](THREAT-MODEL.md), all proposed.** They go in with the code.
+Two boundaries are new. **These rows are drafts for [THREAT-MODEL.md](THREAT-MODEL.md).** They go in with the code. The owner hasn't accepted the four risks yet.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2093,7 +2116,7 @@ Two boundaries are new. **These rows are drafts for [THREAT-MODEL.md](THREAT-MOD
 | A tool reads a package's agent without its limits | That tool is left out, and asink says so. For Grok Build beside Claude Code, it's an error until your own `tools` settles it. Then Grok Build still reads that copy. | Partly |
 | `update` approves text that something else put in the project | Text that doesn't match the lock is shown as new. What's written is what was shown. | Mitigated |
 | Someone changes the project's text and the lock together | None in asink: `sync` and `check` take it. The pull request shows it, and so does the next `update` if the package's text differs. | Open, accepted |
-| A changed `path` makes the next `update` read from somewhere else | The lock records the source. `check` prints a note, and `update` says `NEW SOURCE` before it opens it. Not if the lock was changed too, but the folder is always shown. | Partly |
+| A changed `path` makes the next `update` read from somewhere else | The lock records the source. If the two differ, `sync` and `check` stop, and `update` says `NEW SOURCE` before it opens it. Not if the lock was changed too, but the folder is always shown. | Partly |
 | Whoever takes over a package changes its agents | Nothing changes until you run `update`, see it and say yes. asink doesn't judge the text. | Partly |
 | A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
 | Huge or slow files, a pipe, a swapped file | As for import. All packages' text together stays under 1 MiB, since every sync reads it, and comparing two versions has a limit. A full-size file can still take seconds. | Partly |
@@ -2105,7 +2128,7 @@ Two boundaries are new. **These rows are drafts for [THREAT-MODEL.md](THREAT-MOD
 
 | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|
-| You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows every line and puts new power last. It can't make you read. | Proposed | Links are added, or people report it |
+| You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows what changed and puts new power last. What looks like a key is masked, and of a long changed line you see only the part around the change. It can't make you read. | Proposed | Links are added, or people report it |
 | A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. | Proposed | `check` can compare with a commit |
 | `update` opens the folder a cloned project names before you say yes | Only files with two names, on this computer or a drive you mapped, and you see what it found | Proposed | Links are added |
 | An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Proposed | A tool offers a way to tell them apart |
@@ -2113,7 +2136,7 @@ Two boundaries are new. **These rows are drafts for [THREAT-MODEL.md](THREAT-MOD
 **What the lock proves:** the text in the project is what `add` or `update` wrote, so a slip, a bad merge or a stray edit is found.
 **What it doesn't prove:** who wrote the package, that anyone read it, that it matches the folder now, or that nobody changed both files on purpose.
 
-**For the code review,** a test for each: every form of network path, on Windows, in `path` and in a link, seen not to be opened; hostile names in both files; a package that writes rows like asink's; an update over tampered text; each row of the summary; an agent beside Grok Build, also one with the package's own `tools`; hostile words on a line with a key; a link to `~/.asink/` as `path`; `update` with a `from` section for a new agent; and a file made to be slow to compare.
+**For the code review,** a test for each: every form of network path, on Windows, in `path` and in a link, seen not to be opened; hostile names in both files; a package that writes rows like asink's; an update over tampered text; a `path` that isn't the lock's, in `sync` and `check`; each row of the summary; an agent beside Grok Build, also one with the package's own `tools`; hostile words on a line with a key; a link to `~/.asink/` as `path`; `update` with a `from` section for a new agent; and a file made to be slow to compare.
 
 ### Step 2: links
 
@@ -2147,9 +2170,10 @@ Recommended as the step after this one (PK10). `init` would print a note that na
 |---|---|---|---|---|---|
 | Path guard, more of it (`paths.py`) | Refuses a network path before anything opens it, for a folder outside the project. | A new check, beside `_check_way` | none | none | An error. Nothing was opened. |
 | Source reader, more of it (`source.py`) | Reads the packages' text from the project, checks it against the lock and applies your changes. | `load_agents(root)`, which returns their agents too | Path guard | The rules for `packages`, `from` and the lock | An error with every problem. Nothing is written. |
-| Packages (`packages.py`, below `cli.py`) | Reads a package's folder, shows its text and what changes, and writes it once you agree. | `add(root, folder, name)`, `update(root, name)` | Source reader, Importer's `_section`, Planner (passed in), Writer, questionary | `.asink/packages/`, `packages.lock` | One message, exit 1. Stopped halfway, `update` finishes. |
+| Packages (`packages.py`, below `cli.py`) | Reads a package's files, shows its text and what changes, and writes it once you agree. | `add(root, folder, name)`, `update(root, name)` | Source reader, Importer's `_section`, Planner (passed in), Writer, questionary | `.asink/packages/`, `packages.lock` | One message, exit 1. Stopped halfway, `update` finishes. |
 | Planner | Also removes the text and lock entries of packages no longer in `agents.toml`. | `plan()`, as now | as now | none | as now |
 
+- **Reading is apart from checking.** One function gets the bytes of up to four names from a place: `agents.toml`, `config.toml`, and both in `.asink/`. A second takes those bytes and the place's name as shown, and does the rest: which pair counts, hidden characters, refused sections, limits and names.
 - **About 600 lines, and 900 of tests,** where the first draft said 400 and 600. The security changes add about 200: some 70 for showing text safely, 60 for the summary, 40 for paths, and 30 for the lock and names. The prototype of the first draft had 282. Import was estimated at 270 and became 467, so this may grow too. asink has 4,700 now, so it's about 13% more. No new dependency.
 - **A sync is about as fast:** 50 agents took 89 ms from a package, and 100 ms in `agents.toml` itself. That difference is noise.
 - **The smallest useful version** is all of this without `from`: about 500 lines. But then an agent that Grok Build would read without its limits couldn't be added where you also use Claude Code. So `from` belongs in the first version.
@@ -2159,21 +2183,13 @@ Recommended as the step after this one (PK10). `init` would print a note that na
 
 ### In 1.0.0, or after
 
-**Recommended: 1.1.0** (PK11). Every part of it is an addition. An older asink stops at `[packages]`, `from` or `[package]` and writes nothing, so there's no way for it to be half understood. 1.0.0 already waits for other work and two quiet weeks. If it held packages, their format would be a promise from the first day anyone uses it.
+**1.1.0** (PK11, approved). Every part of it is an addition, and [docs/stability.md](docs/stability.md) says that a later 1.x can add sections, fields and commands. An older asink stops at `[packages]`, `from` or `[package]` and writes nothing, so there's no way for it to be half understood. Since 1.0.0, that error also says that a [newer asink may know the name](#two-clearer-errors).
 
-**What 1.0.0 needs either way:**
-1. **The promise's wording.** A file that works in 1.0 works in every 1.x. A later 1.x can add sections, fields, words, commands and files in `.asink/`, and an older one stops at those it doesn't know.
-2. **That error's wording:** an unknown section, field or setting should add "A newer asink may know it: run asink upgrade."
-3. **Names kept free:** `[packages]`, `[package]`, `from`, `add`, `update`, `.asink/packages/` and `.asink/packages.lock`.
-4. **No promise that every agent's text is in `agents.toml`.** A copy's header can stay as it is. It says to edit `agents.toml`, and that's where you change a package's agent.
-
-**The security changes add nothing to this list.** They're about what `add` and `update` check and show, and about the lock, which 1.0.0 doesn't have. One older question matters more now: `add` can write an agent's `tools` for you, so if that field is ever renamed (Q3 in [Open questions](#open-questions)), it must happen before 1.0.0.
-
-**With the other 1.0 work:** if `can` gets a word for starting other agents, it's a word like the rest here. It's shown in the limits, and a change can't add it.
+**From 1.1.0 on, step 1's own format is a promise too.** That's why the four changes above were made while it was being built.
 
 ### Decisions PK1 to PK12
 
-All proposed. None is decided.
+**Approved by the owner on 2026-12-26, all twelve as recommended.** PK11 was settled the day before, when 1.0.0 was planned without packages.
 
 | # | Decision | Options | Recommended |
 |---|---|---|---|
@@ -2505,7 +2521,7 @@ With OS3 (b), OpenCode is smaller than the estimate above: about 60 to 90 lines.
 
 ## Decision record
 
-The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by one, each as recommended. The other hooks rows came with the approval of the design. The rows marked P1 to P9, who can loosen a permission rule, `cwd`, F1, M1 to M8, S1 to S6, H1 to H5 and IM1 to IM8 were decided on 2026-12-23, and IM9 on 2026-12-24.
+The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by one, each as recommended. The other hooks rows came with the approval of the design. The rows marked P1 to P9, who can loosen a permission rule, `cwd`, F1, M1 to M8, S1 to S6, H1 to H5 and IM1 to IM8 were decided on 2026-12-23, and IM9 on 2026-12-24. The rows marked PK were decided on 2026-12-26.
 
 | Decision | Chosen | Alternatives | Rationale | Cost accepted |
 |---|---|---|---|---|
@@ -2589,6 +2605,16 @@ The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by o
 | Reading YAML for import (IM6, decided 2026-12-23) | Only the plain form, with asink's own code | PyYAML | No new dependency, and a limit asink can't read is never guessed at | Some people edit a line first |
 | Private agents in an import (IM8, decided 2026-12-23) | One line before the question, which says the agents go in a file you commit | Ask git which files it ignores; put those in `agents.local.toml`; only say so in the docs | You know which are private, and asink never runs git | Someone can miss the line, and commit a private agent |
 | A Codex agent's `sandbox_mode` in an import (IM9, decided 2026-12-24) | `workspace-write` and `danger-full-access` start checked. `read-only`, and values asink doesn't know, don't. | Start them all unchecked | The field does nothing in Codex 0.180.0 in any session mode, and only `read-only` was plainly meant as a limit | If Codex starts to apply it, an import would drop a limit |
+| What a package is (PK1, PK2, decided 2026-12-26) | A folder with `agents.toml`, or any project with `.asink/`. `config.toml` is optional. | Only one of the two places; a required name and version | Nothing new to learn, and one file is enough | Two places to look. Some packages show no version. |
+| Commands for packages (PK3, PK9, decided 2026-12-26) | `asink add` and `asink update`. Deleting the section removes one. | `asink import <folder>`; `asink remove` too | `import` makes agents yours, and `add` keeps a link | Two more commands, and people will try `remove` |
+| Changing a package's agent (PK4, PK6, decided 2026-12-26) | `[agents.<name>]` with `from`, and only ever stricter, but for naming MCP servers | A section under the package's; looser with a note | An update can't turn an old change into a hole | To allow more, you own the agent and its updates |
+| Two agents with one name (PK5, decided 2026-12-26) | An error that names the fix | The package's name in front; yours wins | Nothing is replaced or renamed unseen | You can't have both |
+| A package's agent that a tool can't limit (PK7, decided 2026-12-26) | That tool is left out, and asink says so. An error for Grok Build beside Claude Code. | An error everywhere | Most limited packages would fail where Codex or Antigravity is used | An agent may not be in every tool |
+| Where a package's text lives (PK8, decided 2026-12-26) | In the project, committed | Only at its source; a cache on each computer | Clones, teammates and CI need nothing else, and the pull request shows the text | Each agent is in the diff once more |
+| Seeing a package's text (PK12, decided 2026-12-26) | `add` and `update` show it, then ask | Name the file to read | You approve what you saw | A second question, and a long screen |
+| Starter agents, and when packages come (PK10, PK11, decided 2026-12-26) | Packages in 1.1.0. Starter agents after them. | Both in 1.0.0; no starter agents | 1.0.0 promises less from its first day | New users of 1.0 get neither |
+| A folder's form in `asink add` (decided by the coordinator, 2026-12-26) | It starts with `./`, `../`, `/`, `~/` or a drive | Any name of a folder that's there | `owner/name` stays free, and can't be mistaken for a folder | `asink add my-agents` is an error that says to write `./my-agents` |
+| A package's source that isn't the lock's (decided by the coordinator, 2026-12-26) | An error in `sync` and `check` | A `note` (S8, which the security review approved) | `ok` never means "changed, but not fetched" | After changing it, someone must run `asink update` |
 | When import is built (IM7, decided 2026-12-23) | Next, before hooks step 2 | After hooks and permissions | New users meet this first | Hooks steps 2 to 4 wait |
 
 ## Security
@@ -2739,7 +2765,8 @@ The gap: an error in a hook reaches only those the tool shows hook output to. A 
 | Q3 | Rename asink's own `tools` field, since every tool uses `tools` for a tool allowlist? | Answered on 2026-12-25, decided by the coordinator under the owner's rule of 2026-12-25: no. | [A clearer error](#two-clearer-errors) for `tools = ["Read"]` |
 | D1, M1 to M8 | MCP server definitions | Answered on 2026-12-23: the owner approved [M1 to M8](#decisions-m1-to-m8). | Nothing more |
 | MT2, MT4 to MT7 | The [checks in the real tools](#before-mcp-is-built) for MCP servers. MT1 and MT3 were answered on 2026-12-23, and MT4 except for the desktop app. | Before they're released | Which tools take variables, and how each file is changed |
-| PK1 to PK12 | How [agent packages](#agent-packages) work, and when | The owner. The `security-engineer` approved it for that. | Everything in that section |
+| PK1 to PK12 | How [agent packages](#agent-packages) from a folder work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
+| Package risks | The [four risks](#threats-to-packages) of packages from a folder | The owner, before 1.1.0 is released | Whether 1.1.0 goes out as designed |
 | PT5 to PT7 | The [checks in the real tools](#before-its-built) for permissions that are still open: the Agents Window, Antigravity's App and what its CLI does when it saves a setting, and Windows | Before permissions are released, PT6 above all | Each tool's row in the rules table, and `partial` |
 | S1 to S6 | Whether and how asink syncs [skills](#skills-and-the-rest) | Answered on 2026-12-23: the owner approved [S1 to S6](#decisions-s1-to-s6). | Nothing more |
 | ST2 to ST4 | The [checks in the real tools](#before-skills-are-built) for skills and `AGENTS.md` | Before skills are released. ST1 was answered on 2026-12-23, and ST3 for two tools. | Where skills reach, and [docs/skills.md](docs/skills.md) |

@@ -1,5 +1,5 @@
 @startuml
-title asink add and asink update (proposed), and a sync that never leaves the project
+title asink add and asink update from a folder, and a sync that never leaves the project
 
 actor "You" as you
 participant "main()" as main
@@ -13,7 +13,7 @@ collections "Tools' folders" as copies
 == asink add ../my-agents ==
 you -> main : asink add ../my-agents
 main -> pk : root, folder
-pk -> pk : is it a network path, your home folder\nor this project? Then nothing is opened.
+pk -> pk : does it start as a folder must? Is it a network path,\nyour home folder or this project? Then nothing is opened.
 pk -> folder : agents.toml, then config.toml, read once:\nup to 1 MiB each, no link out of the folder
 alt a path asink refuses, no agents.toml, two of them, a link out,\nhidden characters, or [mcp], [hooks] or [permissions] sections
   pk --> you : what's wrong. Nothing changed. Exit 1.
@@ -59,7 +59,7 @@ end
 == asink sync, by hand or from a hook ==
 main -> asink : agents.toml, packages.lock, packages/
 note right of asink : Never the package's folder,\nand never the network.
-alt a package's text isn't what packages.lock says, a name is taken twice,\nor a change of yours loosens a limit
+alt a package's text or source isn't what packages.lock says,\na name is taken twice, or a change of yours loosens a limit
   main --> you : the error and its fix. Nothing changed.
 else
   main -> plan : your agents, and the packages' with your changes
