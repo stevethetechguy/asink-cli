@@ -927,7 +927,7 @@ def main(argv: list[str] | None = None) -> int:
 
     root = None
     try:
-        # approve is only for your home folder, so it needs no --global.
+        # approve is for the hooks in your home folder, the only place they can go for now, so it needs no --global.
         root = Path.home() if getattr(args, "home", False) or args.command == "approve" else find_root(Path.cwd())
         if args.command in ("import", "sync", "watch", "add", "update"):  # and check, in its report, but not approve, which lets commands through again once ~/.asink is gone
             _check_set_up(root)
