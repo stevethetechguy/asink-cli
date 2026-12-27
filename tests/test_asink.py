@@ -224,7 +224,7 @@ def test_an_agent_without_newer_fields_or_words_gets_the_copies_older_releases_w
     set_tools(root, *tools)
     sync(root)
     written = {rel: (root / rel).read_text() for rel in copies("x") if (root / rel).exists()}
-    assert {rel: source.HEADER.search(text).group(1) for rel, text in written.items()} == fingerprints
+    assert {rel: source.HEADER.search(text)["sum"] for rel, text in written.items()} == fingerprints
     assert not any(map(cli.edited_by_hand, written.values()))
 
 
@@ -665,7 +665,7 @@ def test_config_never_points_at_can(tmp_path):
 
 
 @pytest.mark.parametrize("read, text", [
-    *((parse_agents, text) for text in ("[packages]\nx = 1", "[skills]\ncopy = true\nx = 1", *(f"[agents.x]\ndescription = 'd'\ninstructions = 'i'\n{field}" for field in (
+    *((parse_agents, text) for text in ("[plugins]\nx = 1", "[skills]\ncopy = true\nx = 1", *(f"[agents.x]\ndescription = 'd'\ninstructions = 'i'\n{field}" for field in (
         "prompt = 'x'", "can = ['fly']", "tools = ['qwen-code']", "model = { qwen-code = 'x' }")))),
     (hooks.parse_hooks, "[hooks.x]\nx = 1"), (hooks.parse_hooks, "[hooks.x]\nevent = 'turn-end'"),
     (hooks.parse_hooks, "[hooks.x]\nevent = 'before-tool'\nactions = ['edit']"), (mcp.parse_servers, "[mcp.x]\nx = 1"), (permissions.parse_permissions, "[permissions.x]\nx = 1"),
@@ -2990,7 +2990,7 @@ def link_to(link, target):
     """symlink(), with a relative target, as a repository commits one, and which may not exist yet."""
     link.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.symlink(os.path.relpath(target, link.parent), link, target_is_directory=target.suffix != ".md")
+        os.symlink(os.path.relpath(target, link.parent), link, target_is_directory=target.suffix not in (".md", ".toml"))
     except OSError:
         if os.environ.get("CI"):
             raise  # never skipped there, as GitHub's Windows runners can make them
@@ -3656,6 +3656,7 @@ LEADS_AWAY = r"(\S+) is a link, or goes through one, to a network or device path
 LINKED_PLACES = [
     ".agents", ".agents/agents", ".agents/agents/mine.md", ".agents/agents/x.md", ".agents/asink.exe", ".agents/hooks.json",
     ".asink", ".asink/agents.local.toml", ".asink/agents.toml", ".asink/asink.cmd", ".asink/config.toml", ".asink/imported",
+    ".asink/agent-packages", ".asink/agent-packages/lock.toml",
     ".claude", ".claude/agents", ".claude/agents/mine.md", ".claude/agents/one/two", ".claude/agents/one/x.md", ".claude/agents/x.md", ".claude/settings.json",
     ".claude/skills", ".agents/skills",
     ".codex", ".codex/agents", ".codex/agents/mine.toml", ".codex/agents/x.toml", ".codex/hooks.json",
@@ -4395,7 +4396,7 @@ def test_cli_help(args, code, capsys):
     out = capsys.readouterr().out
     assert out.startswith("usage: asink")
     start, also = out.split("Start here:")[1].split("\n\noptions:")[0].split("Also:")
-    assert [re.findall(r"^  (\w+) ", group, re.M) for group in (start, also)] == [["init", "import", "sync"], ["check", "watch", "approve", "upgrade"]]
+    assert [re.findall(r"^  (\w+) ", group, re.M) for group in (start, also)] == [["init", "import", "sync"], ["check", "watch", "add", "update", "approve", "upgrade"]]
     assert "On Windows, give the command that does" in also  # upgrade changes nothing there
     assert all(len(line) <= 80 for line in out.splitlines())
     assert "install" not in out  # installing is for asink itself: uv tool install asink-cli

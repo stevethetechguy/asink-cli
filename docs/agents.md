@@ -1,6 +1,6 @@
 # Agents
 
-[README](../README.md) · [Install](install.md) · **Agents** · [Import](import.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
+[README](../README.md) · [Install](install.md) · **Agents** · [Import](import.md) · [Packages](packages.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
 Each coding tool reads its agents from its own folder, in its own format: Markdown with frontmatter, or TOML for Codex. asink keeps all your agents in one file, `.asink/agents.toml`, and writes the copy each tool expects.
 
@@ -16,6 +16,8 @@ Each agent is an `[agents.<name>]` section. The name is lowercase letters, digit
 | `model` | optional | The model the agent uses in each tool, such as `{ claude-code = "opus" }`. [Choosing models](#choosing-models) has more. |
 | `tools` | optional | The tools that get the agent, such as `["gemini-cli"]`. Without it, the agent goes to every tool in `.asink/config.toml`. |
 | `instructions` | required | What the agent does, usually Markdown. Text between `'''` and `'''` is used exactly as written, with nothing to escape, except that whitespace at the ends of lines, such as spaces and tabs, and blank lines at the end are dropped, as whitespace fixers such as pre-commit's would drop them from the copies. A line that starts with `<<<<<<<` or `>>>>>>>` is taken for a merge conflict, so indent one you mean as an example. |
+
+An agent from a [package](packages.md) needs no section here. To change it in this project only, give it one with `from = "my-agents"`, which names the package, in place of `description` and `instructions`: see [Packages](packages.md#choose-change-or-remove-its-agents).
 
 An unknown field or section is an error, so a typo such as `desciption` doesn't go unnoticed. So is a file that isn't UTF-8, as TOML requires, rather than characters lost in the copies. A BOM at its start, as Notepad can add, is fine.
 

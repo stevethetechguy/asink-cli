@@ -14,22 +14,25 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterator
 
 from . import __version__
 from .entries import _check_hook_commands, _check_python, _hook_files, _hook_notice, _hook_problems, _sync_hooks, gate_notice, report_gates, review_codex, switched_off, sync_gates
 from .hooks import ai_mark, approve, by_hand, hook_reply, own_terminal, run_hooks
 from .importer import IMPORTED, Found, Original, added_text, check_same, find_agents, save_place, saved
 from .mcp import report_servers, server_notice, sync_servers
+from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
-    CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
-    _from_home, _inside, _message, _named, _read, _real, _to_paste, _where, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
+    CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
+    _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, SOURCE, Agent, Unenforced, _block, _header_in, _read_source, _string, _unmet, check_tools, generated, load_agents,
-    load_config, parse_sections, problems_in, read_agents, refuse,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Problems, Unenforced,
+    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
+    load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
+    refuse, text_sum, unless_used, watched_packages,
 )
 
 GITIGNORE_HEADER = "# asink: local agents and their copies"
@@ -66,15 +69,15 @@ MOST_TOLD = 3  # problems that a sync hook tells the AI about
 # exits with 0 whatever is wrong in your files, and asink hook with 0 or 2, in the form its tool reads.
 BUG = 70
 # Every file and folder asink may open in a project, but for the files in the copies' folders. _check_ways looks where each leads first.
-PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, ".gitignore", ".agents", *MARKDOWN_FOLDERS.values(), CODEX_FOLDER, SKILLS, SKILL_COPIES, *HOOK_FILES)
+PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitignore", ".agents", *MARKDOWN_FOLDERS.values(), CODEX_FOLDER, SKILLS, SKILL_COPIES, *HOOK_FILES)
 
 
 # Writing each tool's format.
 
 
 def _header(agent: Agent) -> str:
-    source = LOCAL_SOURCE if agent.local else SOURCE
-    return f"# {MARKER} from {source}. Edit that file instead. Fingerprint: {FINGERPRINT_SLOT}"
+    source = f"the package {agent.package}. Edit it there or in {SOURCE}" if agent.package else f"{LOCAL_SOURCE if agent.local else SOURCE}. Edit that file"
+    return f"# {MARKER} from {source} instead. Fingerprint: {FINGERPRINT_SLOT}"
 
 
 def _fingerprinted(text: str) -> str:
@@ -89,7 +92,7 @@ def edited_by_hand(text: str) -> bool:
     """Whether a copy no longer matches the fingerprint asink wrote into it, or has lost it. A
     copy with a merge conflict at its header doesn't count: nobody needs it kept, so it's rewritten."""
     found, conflict = _header_in(text)
-    fingerprint = found.group(1)
+    fingerprint = found["sum"]
     unsigned = text.replace(f"Fingerprint: {fingerprint}", f"Fingerprint: {FINGERPRINT_SLOT}", 1)
     return not conflict and _fingerprint(unsigned) != fingerprint
 
@@ -151,27 +154,31 @@ def _check_set_up(root: Path) -> None:
 
 def plan(
     root: Path, tools: list[str] | None = None, files: dict[str, str | None] | None = None, agents: list[Agent] | None = None, originals: Collection[str] = (),
+    skip: Collection[str] = (),
 ) -> dict[str, str | None]:
-    """Every change to make, as each file's new text, or None to remove it: the files given, by
-    init, then the .gitignore lines that keep local agents out of git, then the copies, with the
+    """Every change to make, as each file's new text, or None to remove it: the files given, by init, or by
+    asink add and update, then the .gitignore lines that keep local agents out of git, then the text of packages
+    no longer in agents.toml, removed, then the copies, with the
     old ones removed, including those of tools no longer in config.toml, or in tools if given,
     or in an agent's tools. Only files asink generated are ever removed or overwritten, so agents
     you make in a tool's folder are left alone. A copy edited by hand is an error, never
     overwritten, and so is an agent's limit that a tool can't enforce, a symlink that gives two tools
     one file for different copies, and a change one takes out of the project, all before any is made.
-    import gives the agents, before they're in agents.toml, and the originals, which are yours but can go, since it saves them first."""
+    import gives the agents, before they're in agents.toml, and the originals, which are yours but can go, since it saves them first.
+    update gives the packages to skip, whose agents and copies it hasn't come to yet."""
     _check_ways(root)
     _no_stand_ins(root)
+    files = files or {}
     # next, so a project without asink's files hears about agents.toml, unless init is starting it
-    agents = load_agents(root, missing_ok=SOURCE in (files or {})) if agents is None else agents
-    tools = load_config(root) if tools is None else tools
-    refuse(_check_limits(agents, tools), Unenforced)
+    agents = load_agents(root, files, skip) if agents is None else agents
+    chosen, tools = tools is not None, load_config(root) if tools is None else tools
+    refuse(_check_limits(root, agents, tools, chosen), Unenforced)
     wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
             rel = f"{CODEX_FOLDER}/{agent.stem}.toml" if fmt == "codex" else f"{_at(root, MARKDOWN_FOLDERS[fmt])}/{agent.stem}.md"
             # An agent's tools that aren't in config.toml are skipped, so dropping a tool removes all its copies.
-            if not agent.tools or tool in agent.tools:
+            if goes_to(agent, tool):
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
@@ -191,12 +198,12 @@ def plan(
         copy = root / folded.get(rel.casefold(), "")
         return copy != root and os.path.lexists(copy) and os.path.samestat(copy.lstat(), (root / rel).lstat())
 
-    stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) or rel in originals) and can_go(rel)]
-    changes = dict(files or {})
+    stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) and _header_in(text)[0]["package"] not in skip or rel in originals) and can_go(rel)]
+    changes = dict(files)
     # The .gitignore lines go before the copies, so git never sees a local agent's. init adds them before there is one.
-    if not is_home(root) and (files is not None or (root / LOCAL_SOURCE).is_file()) and (ignored := ignore_local(root)):
+    if not is_home(root) and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root)):
         changes[".gitignore"] = ignored
-    changes |= writes | dict.fromkeys(stale) | plan_skills(root, tools)
+    changes |= _old_packages(root, files) | writes | dict.fromkeys(stale) | plan_skills(root, tools)
     for rel in changes:
         _inside(root, rel)
     _check_reach(root, tools, limited, stale, [agent.name for agent in agents if agent.limited])
@@ -206,29 +213,72 @@ def plan(
     theirs = [rel for rel, text in current.items() if rel.casefold() in folded and text is not None and not generated(text) and rel not in originals]
     if theirs:  # such as your own agent with the same name, or a copy whose header was lost
         one = len(theirs) == 1
+        packages = [f"{package} without {_and(names)}" for package, (_, names) in _by_package(agents, theirs).items() if package]
         raise ValueError(
             f"{', '.join(map(_named, theirs))} {'has' if one else 'have'} no asink header, so asink won't overwrite {'it' if one else 'them'}. "
             + (f"Move or delete {'it' if one else 'them'}, then run {_command(root, 'import')} again." if originals else  # the agent may not be in agents.toml yet
+               f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
-        one = len(edited) == 1
-        # The fingerprint doesn't say who edited it: you, a teammate, an AI or a formatter.
-        sources = dict.fromkeys(LOCAL_SOURCE if Path(rel).stem.endswith(LOCAL) and not is_home(root) else SOURCE for rel in edited)
-        raise ValueError(
-            f"{', '.join(map(_named, edited))} {'was' if one else 'were'} edited after asink wrote {'it' if one else 'them'}. To keep the change{'' if one else 's'}, "
-            f"make {'it' if one else 'them'} in {' and '.join(sources)}. Then delete {'the copy' if one else 'those copies'} and run {_command(root, 'sync')}."
-        )
+        raise Problems([*_say_edited(root, edited, agents, files)])
     return changes
 
 
-def _check_limits(agents: list[Agent], tools: list[str]) -> Iterator[str]:
+def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+    """These files, by the package that has the agent each is a copy of, or "" for your own, or one that's gone: the files, and the agents' names."""
+    known, found = {agent.stem: agent for agent in agents}, {}
+    for rel in rels:
+        agent = known.get(Path(rel).stem.casefold())
+        files, names = found.setdefault(agent.package if agent else "", ([], []))
+        files.append(rel)
+        names += [agent.name] if agent and agent.name not in names else []
+    return found
+
+
+def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[str, str | None]) -> Iterator[str]:
+    """What to do about copies edited by hand: for those of your own agents, then for each package's."""
+    paths = {package.name: package.path for package in read_packages(root, new)}
+    for package, (rels, names) in sorted(_by_package(agents, edited).items()):
+        one = len(rels) == 1
+        them, copies = ("it", "the copy") if one else ("them", "those copies")
+        start = f"{', '.join(map(_named, rels))} {'was' if one else 'were'} edited after asink wrote {them}."
+        keep = f"To keep the change{'' if one else 's'}, make {them} in"
+        # The fingerprint doesn't say who edited it: you, a teammate, an AI or a formatter.
+        if not package:
+            sources = dict.fromkeys(LOCAL_SOURCE if Path(rel).stem.endswith(LOCAL) and not is_home(root) else SOURCE for rel in rels)
+            yield f"{start} {keep} {' and '.join(sources)}. Then delete {copies} and run {_command(root, 'sync')}."
+            continue
+        yield (
+            f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {_named(_short(paths[package]))}, delete {copies} and run {_command(root, 'update')}. "
+            f"If that package isn't yours, make {f'{names[0]} your own agent' if len(names) == 1 else 'them your own agents'}: {OWN_AGENT}"
+        )
+
+
+def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | None]:
+    """The changes that take out the text of each package that's in the lock but not in agents.toml, and its entry there. An error if
+    that text isn't as asink copied it, since it may be your work."""
+    lock, packages = read_lock(root, new), {package.name for package in read_packages(root, new)}
+    changes, old = {}, lock.keys() - packages
+    for name in sorted(old):
+        if (text := package_text(root, name)) is not None:
+            if text_sum(text) != lock[name].sum:
+                raise ValueError(f"{package_rel(name)} isn't as asink copied it, so asink won't remove it. Move it out or delete it, then run {_command(root, 'sync')}.")
+            changes[package_rel(name)] = None
+    return changes | {LOCK: lock_text({name: entry for name, entry in lock.items() if name in packages})} if old else {}
+
+
+def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: bool) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
-    limited but not be. It names every such tool, and how to fix it."""
+    limited but not be. It names every such tool, and how to fix it. chosen is whether asink init gave the tools."""
+    unsettled = read_by_grok(agents, tools)
     for agent in agents:
+        if agent.name in unsettled:
+            yield grok_problem(root, agent, unsettled[agent.name], chosen)
+            continue
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
-        unmet = {tool: asks for tool in dict.fromkeys(tools) if (not agent.tools or tool in agent.tools) and (asks := _unmet(tool, agent))}
+        unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
         if not unmet:
             continue
         reasons = [f"{TOOLS[tool][0]} can't {ASKS[asks[0]][1].format(one='one' if i else 'an agent')}" for i, (tool, asks) in enumerate(unmet.items())]
@@ -244,10 +294,13 @@ def _check_limits(agents: list[Agent], tools: list[str]) -> Iterator[str]:
             lines = f"{line} line" if agent.mcp is None else f"{line} and mcp lines"  # mcp needs one of them
             drop = f"delete the {lines}, which removes all of {agent.name}'s limits"
         rest = [tool for tool in dict.fromkeys(agent.tools or tools) if not _unmet(tool, agent)]
+        own = not agent.package  # or you can't loosen its limits, only choose where it goes
+        if not own:
+            drop = f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
         fixes = [f"leave {'it' if len(unmet) == 1 else 'them'} out with tools = {json.dumps(rest)}"] if rest else []
-        if unmet.get("grok-build") == ["no web"]:  # so with the web, it could enforce the rest
+        if own and unmet.get("grok-build") == ["no web"]:  # so with the web, it could enforce the rest
             fixes.append(f"to keep Grok Build, use can = {json.dumps([*agent.written, 'web'])}, which allows the web in every tool")
-        if only := [tool for tool, asks in unmet.items() if asks == ["agents"]]:  # so without it, these could enforce the rest
+        if own and (only := [tool for tool, asks in unmet.items() if asks == ["agents"]]):  # so without it, these could enforce the rest
             keep = f"to keep {' and '.join(TOOLS[tool][0] for tool in only)}, " if len(only) < len(unmet) else ""
             fixes.append(f'{keep}take "agents" out of can')
         fix = ", or ".join([*fixes, drop]) if len(fixes) < 2 else f"{fixes[0]}. Or {fixes[1]}. Or {drop}"  # last, as it keeps no limit
@@ -442,10 +495,6 @@ def check(root: Path) -> list[str]:
     return [f"{'should be removed' if text is None else 'out of date'}: {_named(rel)}" for rel, text in plan(root).items()]
 
 
-def _count(agents: Collection, kind: str = "") -> str:
-    return f"{len(agents)} {kind}agent{'' if len(agents) == 1 else 's'}"
-
-
 def _unused(root: Path) -> bool:
     """Whether there's nothing for asink to share yet: no agents, and no section for skills, MCP servers, hooks or permissions."""
     return not load_agents(root) and parse_sections(_read_source(root, SOURCE) or "", SOURCE).keys() <= {"agents"}
@@ -456,7 +505,7 @@ def in_sync(root: Path) -> str:
     if _unused(root):
         return f"No agents yet. Add one to {SOURCE}, then run {_command(root, 'sync')}."
     agents = load_agents(root)
-    return f"Already in sync{f': {_count(agents)}' if agents else ''}."
+    return f"Already in sync{f': {_count(agents, 'agent')}' if agents else ''}."
 
 
 def report(root: Path) -> tuple[list[str], bool]:
@@ -483,18 +532,25 @@ def report(root: Path) -> tuple[list[str], bool]:
         _no_stand_ins(root)  # whether or not asink's files are fine, since it's about what a hook runs
     except ValueError as error:
         lines.append(f"error  {_message(error)}")
-    lines += status(lambda: f"{SOURCE}: {_count(read_agents(root))}")
+    lines += status(lambda: f"{SOURCE}: {_count(read_agents(root), 'agent')}")
     if (root / LOCAL_SOURCE).is_file() and not is_home(root):
-        lines += status(lambda: f"{LOCAL_SOURCE}: {_count(read_agents(root, local=True), 'local ')}")
+        lines += status(lambda: f"{LOCAL_SOURCE}: {_count(read_agents(root, local=True), 'local agent')}")
     lines += status(lambda: f"{CONFIG}: {', '.join(load_config(root))}")
     if not any(line.startswith("error") for line in lines):
         lines += report_skills(root, load_config(root))
     if any(line.startswith("error") for line in lines):
         return ready([*lines, "       The copies are checked once the errors above are fixed."]), False
     try:
-        problems = check(root)
+        problems, agents = check(root), [agent for agent in load_agents(root) if agent.package]
     except (OSError, ValueError) as error:
         return ready([*lines, *errors(error)]), False
+    for name in dict.fromkeys(agent.package for agent in agents):
+        lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name], 'agent')}")
+    lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
+    if loose := sorted(agent.name for agent in agents if loose_in_grok(agent, load_config(root))):
+        copies = "copy" if len(loose) == 1 else "copies"
+        lines.append(f"note   {_and(loose, len(loose))} may have no limits in Grok Build, which also reads Claude Code's {copies}. {unless_used(root)}")
+    lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)
     gates, gates_ok = report_gates(root) if is_home(root) else ([], True)
@@ -507,7 +563,7 @@ def report(root: Path) -> tuple[list[str], bool]:
 
 
 def watch(root: Path, interval: float = 0.5, should_stop: Callable[[], bool] = lambda: False) -> None:
-    """Sync whenever .asink/agents.toml, .asink/agents.local.toml or, with [skills], a skill changes. Errors are printed, and the next save retries."""
+    """Sync whenever .asink/agents.toml, .asink/agents.local.toml, a package's text or, with [skills], a skill changes. Errors are printed, and the next save retries."""
     last = None
     while not should_stop():
         try:
@@ -515,7 +571,7 @@ def watch(root: Path, interval: float = 0.5, should_stop: Callable[[], bool] = l
             # every ~16 ms, so a second quick save can keep the same one.
             try:
                 _check_ways(root)  # each time, as a git pull can add a link
-                current = [_read(root / name) for name in (SOURCE, LOCAL_SOURCE)] + [watched_skills(root)]
+                current = [_read(root / name) for name in (SOURCE, LOCAL_SOURCE)] + [watched_skills(root), watched_packages(root)]
             except ValueError as error:
                 current = str(error)  # which sync gives below, once, not on every turn
             if current != last:
@@ -570,6 +626,12 @@ def _checkboxes(question: str, choices: list[tuple[str, object, bool]], needs: s
     return chosen
 
 
+def _choose(question: str, choices: list[tuple[str, Any, bool]]) -> list:
+    """The agents you check. The checkboxes cut a line at the terminal's edge, which could hide what an agent can do, so it's put on several."""
+    columns = max(shutil.get_terminal_size().columns - 8, 20)
+    return _checkboxes(question, [(_on_rows(line, columns), one, checked) for line, one, checked in choices], one_by_one=True)
+
+
 def ask_tools(current: list[str]) -> list[str]:
     """Checkboxes for the tools, with the current ones checked."""
     return _checkboxes("Which tools do you use?", [(name, tool, tool in current) for tool, (name, _, _) in TOOLS.items()], "Choose at least one tool.")
@@ -586,11 +648,15 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
     _check_ways(root)
     files: dict[str, str | None] = {}  # each file init changes, and its new text, or None to remove it
     config = CONFIG_HEADER.format(init=_command(root, "init")) + f"tools = [{', '.join(json.dumps(tool) for tool in tools)}]\n"
+    if about := load_about(root):
+        config += "\n[package]\n" + "".join(f"{key} = {_string(value)}\n" for key, value in about.items())
     if _read(root / CONFIG) != config:
         files[CONFIG] = config
     files |= {rel: text for rel, (text, _) in _hook_files(root, tools).items()}
     if not (root / SOURCE).exists():
         files[SOURCE] = STARTER.format(sync=_command(root, "sync"))  # which has no agents
+    if not is_home(root) and (ignored := ignore_local(root)):
+        files[".gitignore"] = ignored
     # With the .gitignore lines and the copies, all checked, so a problem stops init before it changes any file.
     return make_changes(root, plan(root, tools, files))
 
@@ -604,7 +670,7 @@ def import_agents(root: Path) -> None:
     the original replaced, if it's still as it was. Stopped before all of them are, it finishes when it's run again. After that, only
     copies are missing, which sync writes."""
     _check_ways(root)
-    tools, before = load_config(root), _source_bytes(root)
+    tools, before = load_config(root), _whole(root, SOURCE) or b""
     found, left = find_agents(root, tools)
     more = [f"There are {len(left) - MOST_PROBLEMS} more that asink left out. Fix these to see the rest."] if len(left) > MOST_PROBLEMS else []
     for line in [*(_cut(f"left out  {line}") for line in left[:MOST_PROBLEMS]), *more]:
@@ -626,10 +692,8 @@ def import_agents(root: Path) -> None:
     look = "1 isn't checked, because importing it would change what it can do, or drop what may be a limit. Read its line first."
     if unchecked > 1:
         look = f"{unchecked} aren't checked, because importing them would change what they can do, or drop what may be a limit. Read their lines first."
-    print(f"{_count(found)}.{f' {look}' if unchecked else ''}")
-    # The checkboxes cut a line at the terminal's edge, which could hide what an agent would lose, so it's put on several.
-    columns = max(shutil.get_terminal_size().columns - 8, 20)
-    chosen: list[Found] = _checkboxes("Which agents should asink take over?", [(_on_rows(line, columns), one, checked) for line, one, checked in choices], one_by_one=True)
+    print(f"{_count(found, 'agent')}.{f' {look}' if unchecked else ''}")
+    chosen: list[Found] = _choose("Which agents should asink take over?", choices)
     if not chosen:
         print("Nothing changed.")
         return
@@ -647,7 +711,7 @@ def import_agents(root: Path) -> None:
                 print(shown(f"saved   {_named(places[original.rel])}", root))
             if saved(root, original.rel) != original.data:
                 raise ValueError(f"{_named(places[original.rel])} isn't the same as the original, so asink left that as it is. Move it out, then run asink import again.")
-        if _source_bytes(root) != before:
+        if (_whole(root, SOURCE) or b"") != before:
             raise ValueError(f"{SOURCE} changed while asink import ran, so asink left it as it is.")
         if new:
             _write(root, SOURCE, text, lasting=True)
@@ -697,12 +761,6 @@ def _on_rows(line: str, columns: int) -> str:
     return "\n".join(rows)
 
 
-def _source_bytes(root: Path) -> bytes:
-    """agents.toml as it is, to add to and to tell whether it changed."""
-    path = _inside(root, SOURCE)
-    return path.read_bytes() if path.is_file() else b""
-
-
 def next_step(root: Path) -> str:
     """What asink init says to do next: import the agents there are, or add the first. What import can't read is for asink import to say."""
     try:
@@ -710,7 +768,7 @@ def next_step(root: Path) -> str:
     except (OSError, ValueError):
         found = []
     if found:
-        return f"Found {_count(found)} that asink didn't make. To bring {'it' if len(found) == 1 else 'them'} in, run {_command(root, 'import')}."
+        return f"Found {_count(found, 'agent')} that asink didn't make. To bring {'it' if len(found) == 1 else 'them'} in, run {_command(root, 'import')}."
     return f"Next, add an agent to {SOURCE}, then run {_command(root, 'sync')}." if _unused(root) else ""
 
 
@@ -790,6 +848,9 @@ Start here:
 Also:
   check     report on asink's files and copies, and exit 1 if anything is wrong
   watch     sync on every change to .asink/agents.toml, or to a skill it copies
+  add       choose agents from a folder on your computer, such as ../my-agents,
+            and copy them into .asink/. It asks before it changes anything
+  update    show what changed in the folders you added, and copy it if you agree
   approve   approve the hooks in ~/.asink/agents.toml, after showing changes
   upgrade   upgrade asink to the newest version, or to the one you name.
             On Windows, give the command that does"""
@@ -829,6 +890,11 @@ def main(argv: list[str] | None = None) -> int:
     sync_command.add_argument("--hook", metavar="EVENT", help="for the tools' hooks, with the tool's event or antigravity: print nothing, or a problem as JSON for the AI and you, and exit 0")
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
+    add_command = commands.add_parser("add", parents=[home])
+    add_command.add_argument("folder", metavar="FOLDER", help="the folder with the agents, such as ../my-agents, or another project's")
+    add_command.add_argument("--name", metavar="NAME", help="what to call the package here, if its own name is taken")
+    update_command = commands.add_parser("update", parents=[home])
+    update_command.add_argument("name", nargs="?", metavar="NAME", help="one package, instead of all of them")
     upgrade_command = commands.add_parser("upgrade")
     upgrade_command.add_argument("version", nargs="?", metavar="VERSION", help="such as 0.12.0")
     args = parser.parse_args(argv)
@@ -836,12 +902,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0 if args.command else 2
 
-    def failed(error: Exception) -> int:
+    def failed(error: Exception, command: str = "") -> int:
         """Say what's wrong: to a hook's tool as its reply, so the hook never fails, or else on stderr."""
         if getattr(args, "hook", None):
             print(hook_reply(args.hook, error))
             return 0
-        print(f"asink: {error}", file=sys.stderr)
+        if args.command in ("add", "update"):  # it can have a package's words in it
+            _say(f"asink: {error}", sys.stderr, command)
+        else:
+            print(*_own_rows(f"asink: {error}"), sep="\n ", file=sys.stderr)
         return 1
 
     try:
@@ -883,11 +952,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # approve is for the hooks in your home folder, the only place they can go for now, so it needs no --global.
         root = Path.home() if getattr(args, "home", False) or args.command == "approve" else find_root(Path.cwd())
-        if args.command in ("import", "sync", "watch"):  # and check, in its report, but not approve, which lets commands through again once ~/.asink is gone
+        if args.command in ("import", "sync", "watch", "add", "update"):  # and check, in its report, but not approve, which lets commands through again once ~/.asink is gone
             _check_set_up(root)
         if args.command == "check":
             lines, ok = report(root)
-            print("\n".join([*lines, *(f"note   {note}" for note in switched_off())]))  # which leaves ok as it is
+            print("\n".join("\n ".join(_own_rows(line)) for line in [*lines, *(f"note   {note}" for note in switched_off())]))  # which leaves ok as it is
             if not ok:
                 return 1
         elif args.command == "approve":
@@ -918,6 +987,10 @@ def main(argv: list[str] | None = None) -> int:
             return code
         elif args.command == "import":
             import_agents(root)
+        elif args.command == "add":
+            add_package(root, args.folder, args.name, plan, _choose)
+        elif args.command == "update":
+            return update_packages(root, args.name, plan)
         else:
             changes = sync(root)
             if not args.hook:  # a hook prints only JSON, which some tools insist on
@@ -951,9 +1024,11 @@ def main(argv: list[str] | None = None) -> int:
                 problems[MOST_TOLD:] = [f"There are more problems. Run {_command(root, 'check')} to see them."]
             return failed(ValueError("\n".join(problems)))
         for problem in problems:
-            failed(ValueError(problem))
+            failed(ValueError(problem), getattr(error, "command", ""))
         if args.command == "init" and isinstance(error, Unenforced):  # which init finds before it changes any file
             command = _command(root, "init")
             print(f"{command} changed nothing. Fix the agents above, then run {command} again.", file=sys.stderr)
+        elif args.command == "update" and isinstance(error, Unchanged):
+            print(f"Nothing changed. Fix this, then run {_command(root, 'update')} again.", file=sys.stderr)
         return 1
     return 0

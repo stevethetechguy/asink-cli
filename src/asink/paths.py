@@ -25,6 +25,9 @@ MARKDOWN_FOLDERS = {
 }
 CODEX_FOLDER = ".codex/agents"
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
+# The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
+# files leave out, so that git takes all of it.
+PACKAGES = ".asink/agent-packages"
 # Each tool, as named in config.toml: its name on screen, the formats it reads agents in
 # (a key of MARKDOWN_FOLDERS, or "codex"), and the settings files that hold its hooks. Grok Build
 # comes as a Terminal UI, which reads .grok/, and an Agents Window, the former Cursor, which reads .cursor/.
@@ -247,6 +250,12 @@ def _contents(path: Path, most: int) -> tuple[bytes, int]:
     raise OSError(errno.EBUSY, "This changed while asink read it", str(path))
 
 
+def _whole(root: Path, rel: str) -> bytes | None:
+    """One of asink's files as it is, or None if it isn't there, to add to it, or to tell whether it changed while you were reading."""
+    path = _inside(root, rel)
+    return path.read_bytes() if path.is_file() else None
+
+
 def _start(path: Path | str, most: int) -> bytes:
     """The start of a file, up to most bytes, wherever a link leads."""
     with open(path, "rb") as file:
@@ -377,6 +386,33 @@ def _leads_off(target: str) -> bool:
     return target[:1] in ("\\", "/") or bool(path.drive) and not path.is_absolute() or ":" in target[len(path.drive):]
 
 
+def folder_outside(root: Path, path: str, windows: bool = os.name == "nt") -> Path:
+    """The folder that a path in agents.toml names, from the project's, or from ~/. An error if Windows takes its text for a network or device
+    path, since just opening one can sign you in to another computer. That's so on every system, as the path is committed for all of them.
+    It opens nothing. The links on the way are for check_links_outside, so call that too before anything opens the folder, or asks if it's there."""
+    text = f"{Path.home()}{path[1:]}" if path == "~" or path.startswith(("~/", "~\\")) else path
+    plain = text.replace("/", "\\")
+    rest = plain[2:] if re.match(r"[A-Za-z]:\\", plain) else plain
+    # No name on Windows has a colon in it, but Windows can read one:x as one, and so follow a link named one.
+    if plain.startswith(("\\\\", "\\??\\")) or (":" in rest if windows else re.match(r"[A-Za-z]:", rest)):
+        raise ValueError(f"{_named(path)} is a network or device path, or a drive with no slash after it, so asink won't open it. Use a folder on this computer.")
+    return Path(os.path.normpath(root / text))
+
+
+def check_links_outside(path: Path, windows: bool = os.name == "nt") -> None:
+    """On Windows, an error if a link on the way to path, from its drive down, leads to a network or device path. For a file outside
+    the project, since _check_way starts from a project's folder, and leaves out your home folder."""
+    if not windows:
+        return
+    drive, links = type(path)(path.anchor), []
+    ways = [(drive, drive)]
+    try:
+        for name in path.parts[1:]:
+            ways = [end for way in ways for end in _step(*way, name, links)]
+    except (OSError, RecursionError, ValueError):
+        raise ValueError(f"{_named(_from_home(path))} goes through a link to a network or device path, or one asink can't follow, so asink won't open it.") from None
+
+
 def _inside(root: Path, rel: str) -> Path:
     """Where root / rel really is, for asink to read or change it there and nowhere else. In a
     project, an error if a symlink takes it out of the project, as one a cloned repo commits could,
@@ -444,10 +480,10 @@ def tighten(root: Path, rel: str) -> None:
 def _remove(root: Path, rel: str) -> None:
     """Remove a file from the folder it's really in, and if it's a symlink, the link itself, not
     the file it leads to, which would leave a link to nothing in the way of a new copy. A skill's copy is
-    a folder, so its folders go too, once they're empty."""
+    a folder, as is a package's text, so its folders go too, once they're empty."""
     folder, _, name = rel.rpartition("/")
     (_inside(root, folder) / name).unlink(missing_ok=True)  # missing_ok: a hook running at the same time may have removed it
-    while folder.startswith(f"{SKILL_COPIES}/"):
+    while folder.startswith((f"{SKILL_COPIES}/", PACKAGES)):
         try:
             _inside(root, folder).rmdir()
         except OSError:  # not empty, or a hook running at the same time has removed it

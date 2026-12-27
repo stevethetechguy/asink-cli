@@ -1,0 +1,76 @@
+@startuml
+title asink add and asink update from a folder, and a sync that never leaves the project
+
+actor "You" as you
+participant "main()" as main
+participant "Packages\nadd, update" as pk
+participant "plan()" as plan
+participant "Writer" as writer
+collections "The package's folder\nagents.toml, config.toml" as folder
+collections "The project's .asink/\nagents.toml, config.toml, agent-packages/" as asink
+collections "Tools' folders" as copies
+
+== asink add ../my-agents ==
+you -> main : asink add ../my-agents
+main -> pk : root, folder
+pk -> pk : does it start as a folder must? Is it a network path,\nyour home folder or this project? Then nothing is opened.
+pk -> folder : agents.toml and config.toml, read once:\nup to 1 MiB each, no link out of the folder,\nand none of your own private agent files
+alt a path or file asink refuses, no agents.toml, two of them, hidden characters,\nwhat may be a key, or [mcp], [hooks] or [permissions] sections
+  pk --> you : what's wrong. Nothing changed. Exit 1.
+else a package asink can take
+  pk -> you : name, version, each agent and its limits, and those left out,\nsince you have the name or no tool of yours can take them
+  alt no terminal, or an AI tool's variable is set
+    pk --> you : the list only. Nothing changed. Exit 1.
+  else in your terminal
+    you --> pk : the agents you check (Ctrl+C: nothing changes)
+    pk -> plan : the project as it would be
+    pk -> you : the chosen agents' text, a summary,\nthen the question
+    you --> pk : yes, or no: nothing changes
+    pk -> asink : is everything still as it was read,\nconfig.toml too?
+    alt something changed meanwhile, or plan() found a problem
+      pk --> you : the error. Nothing changed. Exit 1.
+    else all is well
+      pk -> writer : 1. the [packages.my-agents] section
+      writer -> asink : agents.toml
+      pk -> writer : 2. the chosen agents' text, then its SHA-256
+      writer -> asink : agent-packages/my-agents/agents.toml, lock.toml
+      pk -> writer : 3. the copies
+      writer -> copies : one for each tool
+      note over pk, asink : Stopped after 1 or 2, sync says so,\nand asink update finishes.
+    end
+  end
+end
+
+== asink update ==
+you -> main : asink update
+main -> pk : root, and one name or none
+loop each package it was asked for
+  pk -> asink : the lock: is the source still the same,\nand does the text here match?
+  pk -> you : NEW SOURCE, if it isn't the same
+  pk -> folder : read and check, as above
+  alt the folder isn't on this computer, or the package has a problem
+    pk --> you : says so. That package stays as it is.\nThe others go on. Exit 1 at the end.
+  else
+    pk -> you : every changed line, or all of it as new\nif the text here doesn't match the lock
+  end
+end
+pk -> plan : the whole project as it would be
+alt something sync would stop at too, such as another package's text\nthat doesn't match the lock, or a copy edited by hand
+  pk --> you : the error. Nothing changed, in any package. Exit 1.
+else
+  pk -> you : a summary, then the question
+  you --> pk : yes, or no: nothing changes
+  pk -> asink : is everything still as it was read, config.toml too?\nIf not, nothing changes. Exit 1.
+  pk -> writer : as in add, 2 and 3
+end
+
+== asink sync, by hand or from a hook ==
+main -> asink : agents.toml, agent-packages/
+note right of asink : Never the package's folder,\nand never the network.
+alt a package's text or source isn't what the lock says,\na name is taken twice, or a change of yours loosens a limit
+  main --> you : the error and its fix. Nothing changed.
+else
+  main -> plan : your agents, and the packages' with your changes
+  plan -> copies : as for any agent
+end
+@enduml

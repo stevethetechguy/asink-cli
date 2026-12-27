@@ -12,7 +12,7 @@ from pathlib import Path
 from .paths import CODEX_FOLDER, MARKDOWN_FOLDERS, TOOLS, _at, _command, _contents, _inside, _is_link, _message, _named, _read, _short, is_home
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, parse_agents,
+    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
     problems_in,
 )
 
@@ -47,7 +47,6 @@ ENOUGH = {
 }
 MOST_NOTES, MOST_NAME = 1000, 64  # characters in an agent's line before its files, all of which are shown, and in its name, for its files' names
 EVERY = {"read": "file", "edit": "file", "shell": "command", "web": "site", "agents": "agent"}  # what Claude Code allows, whatever is in brackets after a tool's name
-DOES = {"edit": "edit files", "shell": "run commands", "web": "use the web", "agents": "start other agents"}  # what each word lets an agent do, for its line
 OLDER = {"claude": {"Task": "Agent"}, "gemini": {}}  # older names that a tool still takes, and what asink writes
 # What "Bash(git *)" and "Agent(worker)" don't do in Grok Build, which reads Claude Code's folder too, but knows only the plain names.
 IN_GROK = {"shell": "gives no shell", "agents": "starts no agents"}
@@ -147,6 +146,8 @@ def _offer(
     """What to offer for the files with one agent's name, or None if none of them can be taken. own is the agent of that name in agents.toml. Where
     tools differ, it's the first one's, and the others keep theirs."""
     name, base, kept, apart, source = files[0].agent.name, own, [], [], LOCAL_SOURCE if own and own.local else SOURCE
+    if own and own.package:
+        source = package_rel(own.package)
 
     def in_the_way(tool: str) -> bool:
         """Whether a file that would stay is where this agent's copy goes, or has its name."""
@@ -205,7 +206,7 @@ def _offer(
 def _may(agent: Agent) -> str:
     """What an agent with limits can do, in words."""
     if agent.readonly:
-        return "read-only"
+        return f"read-only, but can use MCP: {', '.join(agent.mcp)}" if agent.mcp else "read-only"
     does = ["read", *(DOES[word] for word in WORDS if word in agent.can), *([f"use MCP: {', '.join(agent.mcp)}"] if agent.mcp else [])]
     return f"can {', '.join(does[:-1])} and {does[-1]}" if len(does) > 1 else "can only read"
 
@@ -368,13 +369,19 @@ def _section(agent: Agent) -> str:
     return "\n".join([*lines, "instructions = " + (f"'''\n{text}'''" if plain else _block(text))]) + "\n"
 
 
-def added_text(root: Path, text: str, agents: list[Agent]) -> str:
-    """agents.toml, given as it is, with sections for these agents at its end, or an error if it would then say anything but that."""
+def with_sections(text: str, sections: list[str]) -> str:
+    """agents.toml, given as it is, with these sections at its end, and line ends as it has them."""
     newline = "\r\n" if "\r\n" in text else "\n"
-    added = "".join(f"\n{_section(agent)}" for agent in agents).replace("\n", newline)
+    added = "".join(f"\n{section}" for section in sections).replace("\n", newline)
     new = f"{text}{'' if text.endswith(chr(10)) or not text else newline}{added}"
     if len(new.encode("utf-8", "surrogateescape")) > MOST_SOURCE:
         raise ValueError(f"{SOURCE} would be over 1 MiB, more than asink reads. Choose fewer agents.")
+    return new
+
+
+def added_text(root: Path, text: str, agents: list[Agent]) -> str:
+    """agents.toml, given as it is, with sections for these agents at its end, or an error if it would then say anything but that."""
+    new = with_sections(text, [_section(agent) for agent in agents])
     read = lambda text: parse_agents(text.removeprefix("\ufeff"), SOURCE, home=is_home(root))
     old = read(text)
     try:

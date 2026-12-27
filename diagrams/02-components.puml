@@ -15,6 +15,9 @@ package "source.py" {
 package "importer.py" {
   [Importer\nfind_agents, added_text,\nsave_place] as importer
 }
+package "packages.py" {
+  [Packages\nadd_package, update_packages\n(1.1.0)] as packages #FFF2CC
+}
 package "entries.py" {
   [Settings code\n_hook_files, _without_asink,\n_hook_rewrites, _sync_hooks] as settings
   [Global entry command\n_hook_command, _shell_word,\n_check_python (0.15.1)] as command #DDF3DD
@@ -81,6 +84,12 @@ main --> importer : import
 importer --> reader
 importer --> grants
 importer --> guard
+main --> packages : add, update
+packages --> reader : the packages' text, and the lock
+packages --> importer : an agent as TOML
+packages --> plan : passed in by main
+packages --> writer
+packages --> guard : no network path
 entries ..> table
 entries ..> command : global hook entries
 reader --> guard : never through a symlink\nout of the project
@@ -99,5 +108,6 @@ note bottom of limits
   Green: added in 0.15.1, tagged at cf87f89.
   Grey: added in 0.16.0, released on 2026-12-22.
   Blue, dotted arrows: hooks, approved 2026-12-21. Step 1 is built.
+  Yellow: packages from a folder, for 1.1.0. Built, not merged yet.
 end note
 @enduml
