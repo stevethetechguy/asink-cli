@@ -7,7 +7,7 @@ actor "You" as you
 actor "CI" as ci
 actor "A hostile cloned repository" as hostile
 rectangle "asink\none command-line program\n(src/asink/)" as asink
-rectangle "Coding tools\nClaude Code, Codex, Gemini CLI,\nGrok Build (Terminal UI, Agents Window),\nAntigravity, OpenCode" as tools
+rectangle "Coding tools\nClaude Code, Codex, Gemini CLI,\nGrok Build (Terminal UI, Agents Window),\nAntigravity, OpenCode, Qwen Code" as tools
 actor "The AI in a tool" as ai
 database "Project (a git repository)\n.asink/, the copies in each tool's folder,\nthe tools' settings, .gitignore" as project
 database "Home folder (~-~-global)\n<U+007E>/.asink/, and each tool's folders there" as home

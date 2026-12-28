@@ -41,7 +41,7 @@ A model runs inside a tool, so **asink needs no code for one.** `model = { openc
 
 One test, `test_the_examples_for_open_models_can_be_read`, lists the page's examples, so it changes with the page.
 
-For Qwen Code, the same section follows with its release: `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`, and `--auth-type openai`, reached the stand-in (T).
+For Qwen Code, the page has a shorter section, written for its release: `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL` reached the stand-in (T).
 
 ## Which models to name
 
