@@ -95,6 +95,19 @@ def test_a_link_that_makes_opencodes_two_folders_one_is_fine(tmp_path, link, to)
     assert f"removed {FOLDER}/demo-qa.md" in cli.sync(root) and not any(path.is_file() for path in (root / ".opencode").rglob("*"))
 
 
+def test_a_link_that_brings_another_tools_copies_to_opencodes_older_folder_is_an_error_at_once(tmp_path):
+    # Though that folder isn't there yet.
+    root = make_project(tmp_path, QA)
+    set_tools(root, "claude-code", "opencode")
+    symlink(root / ".claude/agents", root / ".opencode/agent")
+    before = snapshot(root)
+    said = error_of(cli.sync, root)
+    assert said == "OpenCode may read .opencode/agent/demo-qa.md, in its older folder, instead of asink's copy of that agent. Remove the link .claude/agents, then run asink sync."
+    assert snapshot(root) == before
+    (root / ".claude/agents").unlink()
+    assert len(cli.sync(root)) == 2 and cli.sync(root) == cli.check(root) == []
+
+
 @pytest.mark.parametrize("link, to", [(".opencode/agent", ".claude/agents"), (".opencode/agent/demo-qa.md", ".claude/agents/demo-qa.md")])
 def test_a_link_from_opencodes_older_folder_to_another_copy_is_an_error_at_once(tmp_path, link, to):
     root = make_project(tmp_path, QA)

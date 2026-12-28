@@ -683,7 +683,7 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
     try:
         so_far.before[rel] = _whole(root, rel)
         text = package_text(root, package.name)
-        old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
+        old = [replace(agent, home=is_home(root)) for agent in parse_agents(text, rel)] if entry and text is not None and text_sum(text) == entry.sum else None
         if package.origin.git and LINKS_WORK and not so_far.visits:
             so_far.unread.add(package.name)
             _say(f"{package.name}: not read, since asink visits a repository only when you run it yourself, in a terminal.")
@@ -765,7 +765,8 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
         lost = f"{LOCK} {'is missing' if so_far.before[LOCK] is None else f'has no {package.name}'}" if not entry else f"{rel} isn't as asink copied it"
         print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{lost}, so all of it is shown as new.", root))
     changed = _show_changes(package, old or [], new, here, so_far.tools)
-    fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
+    goes = lambda agent: [tool for tool in so_far.tools if goes_to(agent, tool)]
+    fresh = [now for agent, now in zip(new, here) if not (was := then.get(agent.name)) or LIMITS(was) != LIMITS(agent) or goes(_as_here(package, was)) != goes(now)]  # or you've seen the notes before
     so_far.rows += changed
     if tag_moved:
         so_far.rows.append(Row("MOVED", package.name, f"{rev}, or the lock was changed. Find out why first."))

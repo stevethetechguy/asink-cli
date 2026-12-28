@@ -236,7 +236,7 @@ def plan(
                f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
-    refuse(_check_older(root, older, needed, f"{_command(root, 'import')} again" if originals else _command(root, "sync")))
+    refuse(_check_older(root, older, wanted, needed, f"{_command(root, 'import')} again" if originals else _command(root, "sync")))
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
         raise Problems([*_say_edited(root, edited, agents, files)])
@@ -255,15 +255,19 @@ def _old_copy(root: Path, folder: str, path: Path) -> bool:
     return generated(text) and not edited_by_hand(text) and {*fields} == known & {*text.partition("\n---\n")[0].split("\n")}
 
 
-def _check_older(root: Path, older: list[tuple[str, str, str]], needed: set[tuple[int, int, str]], again: str) -> Iterator[str]:
+def _check_older(root: Path, older: list[tuple[str, str, str]], wanted: Collection[str], needed: set[tuple[int, int, str]], again: str) -> Iterator[str]:
     """What to do about each file that a tool may read in its older folder instead of asink's copy: one that's there, or that will be once
     asink has written the copy a link there leads to. Not if it's the same file as asink's copy, since a link makes the two folders one."""
 
     @functools.cache
     def absent(folder: str) -> bool:
-        """Whether a folder isn't there, and can't be once asink has written: no link is on the way to it. So most need only one look, not one for each agent."""
+        """Whether a folder isn't there, and won't be once asink has written: no link is on the way to it, and no copy goes there. So most need only one
+        look, not one for each agent."""
         _check_way(root, folder)
-        return not os.path.lexists(root / folder) and not any(_is_link(root / above) for above in Path(folder).parents)
+        if os.path.lexists(root / folder) or any(_is_link(root / above) for above in Path(folder).parents):
+            return False
+        device, inode, rest = _place(root / folder)
+        return not any(place[:2] == (device, inode) and place[2].startswith(f"{rest}/") for place in needed)  # through a link on the way to another tool's copies
 
     for tool, rel, copy in older:
         if absent(rel.rpartition("/")[0]):
@@ -274,7 +278,8 @@ def _check_older(root: Path, older: list[tuple[str, str, str]], needed: set[tupl
             continue
         link = next((step for step in (rel.rpartition("/")[0], rel) if _is_link(root / step)), None)
         if not link and not needed.isdisjoint(hops[-1:]):  # another tool's copy, through a link above the folder, such as .kilocode to .claude
-            link = next((step for step in reversed(_links_on(root, rel)) if step not in _links_on(root, copy)), None)
+            theirs = next((other for other in wanted if _hops(root / other)[-1:] == hops[-1:]), rel)  # or a link in that tool's folder, such as .claude to .kilocode
+            link = next((step for way in (rel, theirs) for step in reversed(_links_on(root, way)) if step not in _links_on(root, copy)), None)
         fix = f"Remove the link {_named(link)}" if link else "Move the file out"
         yield f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. {fix}, then run {again}."
 

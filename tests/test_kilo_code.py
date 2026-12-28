@@ -196,6 +196,32 @@ def test_a_packages_agent_you_give_kilo_code_yourself_is_an_error(dev):  # noqa:
     assert error_of(cli.sync, root) == f'.asink/agents.toml: [agents.x]: {FILLED}Leave Kilo Code out with tools = ["claude-code"].'
 
 
+@pytest.mark.parametrize("given", [False, True])
+@pytest.mark.parametrize("tool, text, why", [
+    ("kilo-code", "Follow {file:notes.md}.", "helper isn't in Kilo Code, which fills in text such as {env:NAME} and {file:path}."),
+    ("qwen-code", "Be brief.", "helper isn't in Qwen Code, which takes only instructions of 10 characters or more."),
+])
+def test_an_update_says_before_you_say_yes_that_new_text_takes_an_agent_out_of_a_tool(dev, home, asked, run, given, tool, text, why):  # noqa: F811
+    make(home if given else dev / "shop", "claude-code", tool)
+    more = ["--global"] if given else []
+    package(dev / "my-agents", saying("Do the job well.").replace("agents.x", "agents.helper"))
+    assert why not in run("add", "../my-agents", *more)[1]
+    package(dev / "my-agents", saying(text).replace("agents.x", "agents.helper"))
+    out = run("update", *more)[1]
+    assert why in out.split("\nupdated ")[0] and "agents/helper.md" in out.split("\nremoved ")[1]
+    package(dev / "my-agents", saying(text).replace("agents.x", "agents.helper"), agent_with("", "other"))  # and not again
+    assert why not in run("update", *more)[1]
+
+
+def test_an_update_at_home_doesnt_say_again_that_an_agent_isnt_in_kilo_code(dev, home, asked, run):  # noqa: F811
+    make(home, "claude-code", "kilo-code")
+    package(dev / "my-agents", saying("Write ${env:ONE}."))
+    assert "x isn't in Kilo Code" in run("add", "../my-agents", "--global")[1]
+    package(dev / "my-agents", saying("Write ${env:TWO}."))
+    out = run("update", "--global")[1]
+    assert "CHANGED      x" in out and "x isn't in Kilo Code" not in out
+
+
 def test_asink_add_says_why_it_leaves_out_an_agent_that_goes_nowhere(dev, asked, run):  # noqa: F811
     make(dev / "shop", "opencode", "kilo-code")
     package(dev / "my-agents", agent_with("can = ['read']", "limited"), agent_with("", "plan"), agent_with("", "code"), agent_with("", "fine"))
@@ -290,6 +316,21 @@ def test_a_link_from_an_older_folder_to_another_tools_copies_is_the_one_to_remov
     set_tools(root, "claude-code", "kilo-code")
     (root / link).unlink()
     assert cli.sync(root) == [f"wrote {FOLDER}/demo-qa.md"] and cli.sync(root) == []
+
+
+@pytest.mark.parametrize("link, to, found", [
+    (".claude/agents", ".kilocode/agents", ".kilocode/agents"), (".claude", ".kilocode", ".kilocode/agents"), (".gemini/agents", ".kilo/agent", ".kilo/agent"), (".gemini/agents", ".kilo/modes", ".kilo/modes"),
+])
+def test_a_link_that_brings_another_tools_copies_to_an_older_folder_that_isnt_there_yet_is_an_error_at_once(tmp_path, link, to, found):
+    root = make_project(tmp_path, QA)
+    set_tools(root, "claude-code", "gemini-cli", "kilo-code")
+    write(root / ".kilocode/rules/mine.md", "Mine.\n")
+    symlink(root / link, root / to)
+    before = snapshot(root)
+    assert error_of(cli.sync, root) == f"Kilo Code may read {found}/demo-qa.md, in its older folder, instead of asink's copy of that agent. Remove the link {link}, then run asink sync."
+    assert snapshot(root) == before
+    (root / link).unlink()
+    assert len(cli.sync(root)) == 3 and cli.sync(root) == cli.check(root) == []
 
 
 def test_a_file_of_yours_behind_a_link_above_an_older_folder_is_the_one_to_move(home):  # noqa: F811

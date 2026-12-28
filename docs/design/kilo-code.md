@@ -46,9 +46,11 @@ It reads the folders in `agents/` and `agent/` too, but only the top of `modes/`
 - `~/.kilo/` and `~/.kilocode/` win over the project and over `~/.config/kilo/`, which loses to the project.
 - **The two are mixed.** The one that wins keeps what only the other has, such as its `permission` or its `model`.
 
-So a file with a copy's name in any of these is an error, in a project and at home (`older` and `tops` in `FORMATS`, `_check_older`). If a link leads there, such as `.kilocode` to `.claude`, the error names the link. It's no error if a link makes `.kilocode` and `.kilo` one.
+So a file with a copy's name in any of these is an error, in a project and at home (`older` and `tops` in `FORMATS`, `_check_older`). If a link leads there, such as `.kilocode` to `.claude`, or `.claude/agents` to `.kilocode/agents`, the error names the link. It's no error if a link makes `.kilocode` and `.kilo` one.
 
 **Not checked:** an agent in a project and one in your home folder with the same name, as in the other tools. The two are mixed there too, so if only the one at home has a `model`, the project's uses it.
+
+**Also not checked:** custom modes, from `.kilocodemodes` in a project or at home. Kilo Code makes an agent of each. If one has a copy's name, the copy's text wins, but the mode's permissions stay (T). It reads `custom_modes.yaml` too (S).
 
 ## What asink refuses
 
@@ -73,7 +75,7 @@ asink: .asink/agents.toml: [agents.deployer]: Kilo Code fills in text such as {e
 
 **The name `constructor`.** With such an agent, Kilo Code stops with an error, whatever you ask it (T). Every other name, description and text we tried loads whole: one character, 200 characters, a hyphen at the end, `true` and `null`.
 
-A package's agent that can't go to Kilo Code is left out of it, with a `note`.
+A package's agent that can't go to Kilo Code is left out of it, with a `note`. If that's only since its new text, `asink update` says so before you say yes.
 
 ## How copies stay in sync
 
