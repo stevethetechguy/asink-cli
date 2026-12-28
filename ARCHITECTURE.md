@@ -53,8 +53,8 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | Agents that start agents | Built, released in 1.0.0 | [Agents that start agents](#agents-that-start-agents) | Nothing more |
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
-| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Three of its [four risks](#threats-to-packages) are still proposed. |
-| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged. Three of its [seven risks](#threats-to-links) are still proposed. |
+| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Nothing more. The owner accepted its [four risks](#threats-to-packages). |
+| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged, and the owner accepted its [seven risks](#threats-to-links). |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
 - **Before adding anything new,** read [What every synced thing must keep](#what-every-synced-thing-must-keep).
@@ -1759,8 +1759,8 @@ It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10), in two
 
 | Step | State |
 |---|---|
-| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built in [#75](https://github.com/stevethetechguy/asink-cli/pull/75), for 1.1.0. The owner accepted the first of its [four risks](#threats-to-packages). The other three are still proposed. |
-| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built. Step 1, which it builds on, is merged. Of its [seven risks](#threats-to-links), the owner accepted 1, 2, 3 and 5. Designed in [Step 2: links](#step-2-links). |
+| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built in [#75](https://github.com/stevethetechguy/asink-cli/pull/75), for 1.1.0. The owner accepted its [four risks](#threats-to-packages), the first on 2026-12-26 and the other three on 2026-12-27. |
+| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built. Step 1, which it builds on, is merged. The owner accepted its [seven risks](#threats-to-links): 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27. Designed in [Step 2: links](#step-2-links). |
 | Later: another source, such as a website | Not designed. The owner wants its own architecture first: [Room for a third source](#room-for-a-third-source). |
 
 **Six changes to step 1, decided by the coordinator on 2026-12-26 under the owner's rule of 2026-12-25.** Step 2's design turned them up while step 1 was being built, and they're in the text below. The `security-engineer` approved the first two the same day:
@@ -2279,7 +2279,7 @@ The same problem is said only once, not once for each package.
 
 ### Threats to packages
 
-Two boundaries are new. **These rows are in [THREAT-MODEL.md](THREAT-MODEL.md) too,** and that's the one that counts. The owner accepted the first of the four risks on 2026-12-26. The other three are still proposed.
+Two boundaries are new. **These rows are in [THREAT-MODEL.md](THREAT-MODEL.md) too,** and that's the one that counts. The owner accepted the first of the four risks on 2026-12-26, and the other three on 2026-12-27.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2305,14 +2305,14 @@ Two boundaries are new. **These rows are in [THREAT-MODEL.md](THREAT-MODEL.md) t
 | An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
 | **Injected text in a package steers the AI** | **None,** as for any agent. You see it before you say yes. | Open |
 
-**Risks to accept.** The three marked "Proposed" are for the owner, before 1.1.0:
+**Accepted risks.** The owner accepted the first on 2026-12-26, and the other three on 2026-12-27:
 
 | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|
 | You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26, with [the same risk for links](#threats-to-links) | Links are added, or people report it |
-| A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Proposed | `check` can compare with a commit |
-| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Proposed | Links are added |
-| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Proposed | A tool offers a way to tell them apart |
+| A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Maintainer, 2026-12-27 | `check` can compare with a commit |
+| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Links are added |
+| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Maintainer, 2026-12-27 | A tool offers a way to tell them apart |
 
 **What the lock proves:** the text in the project is what `add` or `update` wrote, so a slip, a bad merge or a stray edit is found.
 **What it doesn't prove:** who wrote the package, that anyone read it, that it matches the folder now, or that nobody changed both files on purpose.
@@ -2697,17 +2697,17 @@ asink: links don't work on Windows yet. Clone the repository with git, then add 
 | A bug in git itself, met by a hostile server | Only a small part of git is used, and nothing is checked out. Keep git up to date. | Partly |
 | A server's words pass for asink's | One line, escaped, up to 200 characters, after `Git or the server said:`. It can still give bad advice. | Partly |
 
-**Risks to accept.** The owner accepted 1, 2, 3 and 5 on 2026-12-26. The other three are still proposed:
+**Accepted risks.** The owner accepted 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27:
 
 | # | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|---|
 | 1 | You say yes to a stranger's text without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
 | 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
 | 3 | A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
-| 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Proposed | People report it |
+| 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Maintainer, 2026-12-27 | People report it |
 | 5 | Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | As for 1 |
-| 6 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Proposed | GitHub stops serving them there |
-| 7 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Proposed | Such a bug is found |
+| 6 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Maintainer, 2026-12-27 | GitHub stops serving them there |
+| 7 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Maintainer, 2026-12-27 | Such a bug is found |
 
 **For the code review,** a test for each: every row of the two address tables; an address and a `rev` that start with `-`; a project with a hostile `.git/config`; a `git` and an `ssh` in the project's active virtual environment; an inherited `GIT_DIR`; a link, folder and submodule in place of each file; a redirect; an `insteadOf` with and without its `/`; a server that asks for a login; a server's last line with what may be a key; a long address in what a hook prints; an `ssh` server it doesn't know, with `accept-new` in the settings and in your own command, and a check that no key was offered; a header for every host; a slow, a big, an endless and a compressed answer, and a closed terminal, each with nothing left running; Ctrl+C with several packages, and Ctrl+Z; no `ps`, and one that fails; an error from git when its settings are read; a branch with a version's name; a moved tag, also with the same text; a tag replaced by a branch; the project's text and the lock changed together; `sync`, `check`, `watch` and the hooks, seen to start no git.
 
@@ -2799,7 +2799,7 @@ Step 1 is merged, so it can start. It's one pull request with a commit for each 
 
 **Nothing here has run on Linux yet.** So run part 2's tests there first. If a limit doesn't hold there, that changes the design, not only the code.
 
-**Before 1.2.0 is released:** the owner decides on [risks 4, 6 and 7](#threats-to-links), the `security-engineer` reviews the code, and someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
+**Before 1.2.0 is released:** the `security-engineer` reviews the code, and someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
 
 #### Decisions LK1 to LK7
 
@@ -3387,9 +3387,9 @@ The gap: an error in a hook reaches only those the tool shows hook output to. A 
 | D1, M1 to M8 | MCP server definitions | Answered on 2026-12-23: the owner approved [M1 to M8](#decisions-m1-to-m8). | Nothing more |
 | MT2, MT4 to MT7 | The [checks in the real tools](#before-mcp-is-built) for MCP servers. MT1 and MT3 were answered on 2026-12-23, and MT4 except for the desktop app. | Before they're released | Which tools take variables, and how each file is changed |
 | PK1 to PK12 | How [agent packages](#agent-packages) from a folder work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
-| Package risks | The three [risks of packages from a folder](#threats-to-packages) that are still proposed. The first was accepted on 2026-12-26. | The owner, before 1.1.0 is released | Whether 1.1.0 goes out as designed |
+| Package risks | The four [risks of packages from a folder](#threats-to-packages) | Answered by the owner, who accepted the first on 2026-12-26 and the other three on 2026-12-27 | Nothing more |
 | LK1 to LK7 | How packages [from a link](#decisions-lk1-to-lk7) work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
-| Link risks | [Risks 4, 6 and 7](#threats-to-links) of packages from a link. The others were accepted on 2026-12-26. | The owner, with those of packages from a folder | Whether 1.2.0 goes out as designed |
+| Link risks | The seven [risks of packages from a link](#threats-to-links) | Answered by the owner, who accepted 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27 | Nothing more |
 | PT5 to PT7 | The [checks in the real tools](#before-its-built) for permissions that are still open: the Agents Window, Antigravity's App and what its CLI does when it saves a setting, and Windows | Before permissions are released, PT6 above all | Each tool's row in the rules table, and `partial` |
 | S1 to S6 | Whether and how asink syncs [skills](#skills-and-the-rest) | Answered on 2026-12-23: the owner approved [S1 to S6](#decisions-s1-to-s6). | Nothing more |
 | ST2 to ST4 | The [checks in the real tools](#before-skills-are-built) for skills and `AGENTS.md` | Before skills are released. ST1 was answered on 2026-12-23, and ST3 for two tools. | Where skills reach, and [docs/skills.md](docs/skills.md) |
