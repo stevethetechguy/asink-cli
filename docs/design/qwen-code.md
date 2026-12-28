@@ -110,4 +110,4 @@ The same as for [OpenCode](opencode.md#docs-to-change), and:
 - The tables of tools and limits in [Agents](../agents.md) and the README, which tests compare with the code.
 - [Agents](../agents.md): in a trusted folder, Qwen Code lets an agent edit files without asking you (D). Limit an agent that shouldn't.
 - [Install](../install.md): approve the hook once.
-- ARCHITECTURE.md: its table for Qwen Code, OT1, OT2 and OT3.
+- [ARCHITECTURE.md](ARCHITECTURE.md#how-the-tools-differ): a column for Qwen Code.
