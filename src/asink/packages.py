@@ -119,7 +119,7 @@ def read_origin(root: Path, origin: Origin, locked: str = "", name: str = "") ->
     """What a package has now. locked is the lock's full name for its rev, if that's still the one in agents.toml. name is the package's, for an error about
     its repository alone."""
     if not origin.git:
-        return read_package(*read_files(root, origin.path))
+        return read_package(*read_files(root, origin.path), is_home(root))
     from . import links  # only here, so nothing but asink add and asink update can start git
 
     try:
@@ -133,7 +133,7 @@ def read_origin(root: Path, origin: Origin, locked: str = "", name: str = "") ->
     except KeyboardInterrupt:
         print("\nCancelled. Nothing changed.")
         raise
-    return replace(read_package(found.place, found.files, found.name), commit=found.commit, rev=found.rev)
+    return replace(read_package(found.place, found.files, found.name, is_home(root)), commit=found.commit, rev=found.rev)
 
 
 def _before_visits(root: Path, addresses: list[str]) -> None:
@@ -226,7 +226,7 @@ def _as_one(link: bool, where: str) -> Iterator[None]:
         raise NotUsable(where, problems_in(error)) from None
 
 
-def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
+def read_package(place: str, files: dict[str, bytes], name: str, home: bool = False) -> Offer:
     """What a package's files say, or an error. place is where they're from, as shown, and name is the package's if it gives none itself."""
     found, link = [above for above in ("", ".asink/") if f"{above}agents.toml" in files], is_address(place)
     if not found:
@@ -243,7 +243,7 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     if refused := [f"[{kind}]" for kind in ("mcp", "hooks", "permissions") if kind in data]:
         raise ValueError(f"{where}: has {_and(refused)}. A package can't bring MCP servers, hooks or permissions. Take {'it' if len(refused) == 1 else 'them'} out first.")
     with _as_one(link, where):
-        agents = parse_agents(text, where)
+        agents = [replace(agent, home=home) for agent in parse_agents(text, where)]
     if not agents:
         raise ValueError(f"{where}: has no agents of its own.")
     with _as_one(link, where):

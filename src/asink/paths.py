@@ -28,9 +28,11 @@ class Format:
     model: str | None = "inherit"  # what a copy says if you give no model, or None for no such line
     subfolders: bool = True  # whether the tool finds agents in folders below this one too
     own_names: tuple[str, ...] = ()  # agents of the tool's own, which one of yours with the name would replace
-    older: bool = False  # whether the tool still reads the folder's older name too, without the s, and may take an agent there over a copy
+    older: tuple[str, ...] = ()  # older names of the folder, which the tool still reads too, and may take an agent there over a copy
+    tops: tuple[str, ...] = ()  # the same for the folder that one is in
     refuses: tuple[tuple[str, str], ...] = ()  # the names it loads no agent with, and doesn't say so: a pattern for the whole name, and why, after the tool's name
     shortest: int = 0  # the fewest characters of instructions it loads an agent with, as JavaScript counts them. It doesn't say so either
+    fills: bool = False  # whether it puts something else in the place of {env:NAME} and {file:path} in an agent's instructions
 
 
 FORMATS = {
@@ -43,7 +45,7 @@ FORMATS = {
     # Without a mode, it's a main agent there too. A name of its own changes how each session starts, or replaces one of its agents.
     "opencode": Format(
         ".opencode/agents", home=".config/opencode/agents", fields=("mode: subagent",), model=None,
-        own_names=("build", "plan", "general", "explore", "compaction", "title", "summary"), older=True,
+        own_names=("build", "plan", "general", "explore", "compaction", "title", "summary"), older=("agent",),
     ),
     # Its form is Gemini CLI's without kind, which leaves no field that only it has. So the line is a comment, for asink to know its copies by.
     "qwen": Format(
@@ -52,6 +54,12 @@ FORMATS = {
             (".|.{51,}", "takes only names of 2 to 50 characters"),
             (".*-", "takes no name that ends in a hyphen"),
         ),
+    ),
+    # Made from OpenCode, so its form is the same, and the comment tells the two tools' copies apart. It takes build as code, its main agent.
+    "kilo": Format(
+        ".kilo/agents", home=".config/kilo/agents", fields=("mode: subagent", "# For Kilo Code"), model=None,
+        own_names=("code", "build", "plan", "debug", "ask", "orchestrator", "general", "explore", "compaction", "title", "summary"),
+        older=("agent", "modes", "mode"), tops=(".kilo", ".kilocode"), refuses=(("constructor", "stops with an error at the name {}"),), fills=True,
     ),
 }
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
@@ -69,11 +77,12 @@ TOOLS = {
     "antigravity": ("Antigravity", ["antigravity"], [".agents/hooks.json"]),
     "opencode": ("OpenCode", ["opencode"], []),  # it runs only plugins, in JavaScript, so no command of asink's
     "qwen-code": ("Qwen Code", ["qwen"], [".qwen/settings.json"]),
+    "kilo-code": ("Kilo Code", ["kilo"], []),  # as OpenCode
 }
 # Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once
-# you choose it, so an upgrade changes nothing for a project that doesn't use it. Each of its forms needs a line in fields that no other form has,
-# and its settings file in HOOK_FILES a matcher that no other has, since you may have put another tool's copies or hooks there yourself, and asink
-# takes out only its own.
+# you choose it, so an upgrade changes nothing for a project that doesn't use it. Each of its forms needs lines in fields that together no other form
+# has, and its settings file in HOOK_FILES a matcher that no other has, since you may have put another tool's copies or hooks there yourself, and
+# asink takes out only its own.
 FIRST_TOOLS = ("claude-code", "codex", "gemini-cli", "grok-build", "antigravity")
 # What a tool reads from another place in your home folder. Antigravity's hooks are in ~/.gemini/config/ there too, not ~/.agents/.
 HOME_PATHS = {form.folder: form.home for form in FORMATS.values() if form.home} | {".agents/hooks.json": ".gemini/config/hooks.json"}
@@ -203,9 +212,9 @@ def _copy_folders(root: Path, tools: Collection[str] | None = None) -> tuple[str
 
 
 def read_folders(root: Path, fmt: str) -> list[str]:
-    """Where a tool reads its agents in a format: the folder of its copies, then its older name, if the tool still reads that."""
-    folder = _at(root, FORMATS[fmt].folder)
-    return [folder, folder.removesuffix("s")] if FORMATS[fmt].older else [folder]
+    """Where a tool reads its agents in a format: the folder of its copies, then its older names, if the tool still reads those."""
+    form, (top, _, name) = FORMATS[fmt], _at(root, FORMATS[fmt].folder).rpartition("/")
+    return [*dict.fromkeys(f"{above}/{folder}" for above in (top, *form.tops) for folder in (name, *form.older))]
 
 
 def _copy_path(root: Path, fmt: str, stem: str) -> str:

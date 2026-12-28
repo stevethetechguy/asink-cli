@@ -31,7 +31,7 @@ from .paths import (
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, OWN_NAME, SOURCE, Agent, Problems, Unenforced,
+    ASKS, CONFIG, FILLS, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, OWN_NAME, SOURCE, Agent, Problems, Unenforced,
     _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
     load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
     refusal, refuse, text_sum, unless_used, watched_packages,
@@ -251,18 +251,30 @@ def _old_copy(root: Path, folder: str, path: Path) -> bool:
     except OSError:  # one you can't read stops nothing
         return False
     [fields] = [form.fields for form in FORMATS.values() if _at(root, form.folder) == folder]
-    return generated(text) and not edited_by_hand(text) and {*fields} <= {*text.partition("\n---\n")[0].split("\n")}
+    known = {line for form in FORMATS.values() for line in form.fields}  # all of them, since Kilo Code's copy has OpenCode's line too
+    return generated(text) and not edited_by_hand(text) and {*fields} == known & {*text.partition("\n---\n")[0].split("\n")}
 
 
 def _check_older(root: Path, older: list[tuple[str, str, str]], needed: set[tuple[int, int, str]], again: str) -> Iterator[str]:
     """What to do about each file that a tool may read in its older folder instead of asink's copy: one that's there, or that will be once
     asink has written the copy a link there leads to. Not if it's the same file as asink's copy, since a link makes the two folders one."""
+
+    @functools.cache
+    def absent(folder: str) -> bool:
+        """Whether a folder isn't there, and can't be once asink has written: no link is on the way to it. So most need only one look, not one for each agent."""
+        _check_way(root, folder)
+        return not os.path.lexists(root / folder) and not any(_is_link(root / above) for above in Path(folder).parents)
+
     for tool, rel, copy in older:
+        if absent(rel.rpartition("/")[0]):
+            continue
         _check_way(root, rel)
         hops = _hops(root / rel)
         if hops[-1:] == _hops(root / copy)[-1:] or not os.path.lexists(root / rel) and needed.isdisjoint(hops):
             continue
         link = next((step for step in (rel.rpartition("/")[0], rel) if _is_link(root / step)), None)
+        if not link and not needed.isdisjoint(hops[-1:]):  # another tool's copy, through a link above the folder, such as .kilocode to .claude
+            link = next((step for step in reversed(_links_on(root, rel)) if step not in _links_on(root, copy)), None)
         fix = f"Remove the link {_named(link)}" if link else "Move the file out"
         yield f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. {fix}, then run {again}."
 
@@ -355,8 +367,10 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
 def _refused(agent: Agent, tool: str, why: str, rest: list[str]) -> str:
     """What's wrong with an agent that a tool can't have, from refusal, and how to fix it. rest is the tools that can have it."""
     name = TOOLS[tool][0]
-    problem = f"{agent.name} is the name of an agent of {name}'s own" if why == OWN_NAME else f"{name} {why}, so it wouldn't load {agent.name}"
-    fixes = [] if agent.package else ["give it longer instructions" if "instructions" in why else "rename it"]  # you can't change a package's, only choose where it goes
+    loads = f"get {agent.name}'s instructions as they are" if why == FILLS else f"load {agent.name}"
+    problem = f"{agent.name} is the name of an agent of {name}'s own" if why == OWN_NAME else f"{name} {why}, so it wouldn't {loads}"
+    change = "write that with a space after the {, as in { env:NAME}" if why == FILLS else "give it longer instructions" if "instructions" in why else "rename it"
+    fixes = [] if agent.package else [change]  # you can't change a package's, only choose where it goes
     fixes += [f"leave {name} out with tools = {json.dumps(rest)}"] if rest else []
     fix = ", or ".join(fixes) or f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
     return f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {problem}. {fix[0].upper()}{fix[1:]}."

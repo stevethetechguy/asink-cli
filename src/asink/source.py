@@ -251,6 +251,7 @@ class Agent:
     package: str = field(default="", compare=False)  # the package it's from, or "" for your own
     placed: bool = field(default=False, compare=False)  # for a package's, whether your own tools say where it goes
     servers: tuple[str, ...] = field(default=(), compare=False)  # for a package's, the MCP servers that only you let it use
+    home: bool = field(default=False, compare=False)  # whether it's for your home folder, so for every project
 
     @property
     def limited(self) -> bool:
@@ -622,7 +623,8 @@ def load_agents(root: Path, new: Mapping[str, str | None] = {}, skip: Collection
             problems += problems_in(error)
     refuse(problems)
     refuse(_name_clashes([*agents, *theirs]))
-    return [*agents, *theirs]
+    home = is_home(root)
+    return [replace(agent, home=home) for agent in (*agents, *theirs)]
 
 
 # Agents from packages. asink add and asink update, in packages.py, put these files here. Everything else reads only them, never a package's folder.
@@ -838,11 +840,12 @@ def goes_to(agent: Agent, tool: str) -> bool:
 
 
 OWN_NAME, SHORT = "has an agent of its own with that name", "takes only instructions of {} characters or more"
+FILLS = "fills in text such as {env:NAME} and {file:path}"
 
 
 def refusal(tool: str, agent: Agent) -> str:
     """Why a tool can't have an agent, whatever its limits, in words that go after the tool's name: a copy would replace the tool's own (OWN_NAME),
-    or the tool wouldn't load it, and wouldn't say so. Empty if it can."""
+    or the tool wouldn't load it, and wouldn't say so, or would change what it says (FILLS). Empty if it can."""
     for form in (FORMATS[fmt] for fmt in TOOLS[tool][1]):
         if agent.name in form.own_names:
             return OWN_NAME
@@ -850,7 +853,16 @@ def refusal(tool: str, agent: Agent) -> str:
             return why.format(agent.name)
         if len(agent.instructions.strip().encode("utf-16-le")) < 2 * form.shortest:
             return SHORT.format(form.shortest)
+        if form.fills and _filled_in(agent):
+            return FILLS
     return ""
+
+
+def _filled_in(agent: Agent) -> bool:
+    """Whether Kilo Code would fill in some of an agent's instructions. In a project, it leaves ${env:NAME} as it is, and anywhere, a line that starts
+    with //. Only the start of each is looked for, since looking on for its } each time could take minutes for a text made to be slow."""
+    dollar = "" if agent.home else r"(?<!\$)"
+    return bool(re.search(rf"^(?![ \t]*//).*{dollar}\{{(?:env|file):[^}}]", agent.instructions.rpartition("}")[0], re.MULTILINE))
 
 
 def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
@@ -1050,6 +1062,8 @@ LIMITS = {
     "opencode": ("your rules",),
     # mcp__github__* and mcp__github in an agent's list give it nothing, and asink doesn't know the names of a server's tools.
     "qwen-code": ("some MCP",),
+    # As in OpenCode, which it's made from.
+    "kilo-code": ("your rules",),
 }
 
 

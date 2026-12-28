@@ -495,7 +495,7 @@ def test_a_link_at_home_to_another_projects_copies_is_left_alone_until_you_choos
     assert cli.sync(home) == ["wrote .claude/agents/demo-builder.md"] and cli.check(home) == [] and snapshot(other) == before
 
 
-def test_each_tool_after_the_first_five_has_a_line_that_tells_its_copies_from_other_tools():
+def test_each_tool_after_the_first_five_has_lines_that_tell_its_copies_from_other_tools():
     forms = {fmt: {*form.fields} for fmt, form in paths.FORMATS.items()}
     for later in (fmt for tool, (_, formats, _) in paths.TOOLS.items() if tool not in FIRST for fmt in formats):
-        assert forms[later] - {line for fmt, lines in forms.items() if fmt != later for line in lines}, later
+        assert forms[later] and forms[later] not in [lines for fmt, lines in forms.items() if fmt != later], later
