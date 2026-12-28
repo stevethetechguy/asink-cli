@@ -2615,7 +2615,7 @@ For each package (F9):
 
 | Answer | Mac | Linux |
 |---|---|---|
-| Objects just under the limit, each made from the last, in both fetches | 78 MB | 104 MB |
+| Objects just under the limit, each made from the last, in both fetches | 86 MB | 104 MB |
 | The same, after as many names as fit | 287 MB | 263 MB |
 | Names without end | 324 MB | 305 MB |
 
