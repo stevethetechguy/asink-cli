@@ -1,6 +1,6 @@
 {
   "name": "asink",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A skill that sets up asink, which keeps a project's agents in one file and writes the copies for Claude Code, Codex, Gemini CLI, Grok Build and Antigravity.",
   "author": {
     "name": "stevethetechguy",
