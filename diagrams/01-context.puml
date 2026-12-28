@@ -12,10 +12,11 @@ actor "The AI in a tool" as ai
 database "Project (a git repository)\n.asink/agents.toml, agents.local.toml, config.toml,\nthe copies in each tool's agents folder,\nthe tools' hook settings, .gitignore" as project
 database "Home folder (~-~-global)\n<U+007E>/.asink/, and each tool's folders there" as home
 cloud "PyPI" as pypi
+cloud "A git server" as gitserver
 rectangle "uv or pipx" as installer
 rectangle "Your hook scripts\n.asink/hooks/ (Hooks)" as scripts #DDEEFF
 
-you --> asink : init, sync, check, watch, upgrade
+you --> asink : init, sync, check, watch,\nadd, update, upgrade
 ci --> asink : asink check\n(exit 1 if anything is wrong)
 tools --> asink : hook: asink sync ~-~-hook <event>\nat session start, after an AI edit
 asink --> tools : hook reply: nothing,\nor the problem as JSON
@@ -27,6 +28,7 @@ tools --> project : read the copies,\nand run the entries in their settings\nonc
 asink --> project : reads asink's files;\nwrites copies, hooks, .gitignore lines
 asink --> home : the same, with ~-~-global
 asink --> pypi : upgrade only: versions (HTTPS)
+asink --> gitserver : add and update, for a link:\nthrough your git (HTTPS or ssh)
 asink --> installer : upgrade only: reinstall asink
 hostile ..> project : supplies every file in it,\nsymlinks and hook scripts included
 

@@ -9,7 +9,7 @@ A package is a set of agents that you use in more than one project. You keep it 
 | In a git repository, such as one on GitHub. You give asink its link. | asink 1.2.0 or newer, and git. On Windows, [use a folder](#from-a-folder) for now. |
 | In a folder on your computer | asink 1.1.0 or newer |
 
-Everyone who works in the project needs that version of asink, since an older one stops at a section it doesn't know. They need nothing else, on Windows too: the agents are in the project.
+Everyone who works in the project needs that version of asink, since an older one stops with an error. They need nothing else, on Windows too: the agents are in the project.
 
 ## Make one
 
@@ -32,7 +32,7 @@ Write tests for the change, then run them.
 '''
 ```
 
-You can also give it a name, a version and a description, in a `config.toml` beside it. Without a name, asink uses the folder's.
+You can also give it a name, a version and a description, in a `config.toml` beside it. Without a name, asink uses the folder's, or the last part of the link.
 
 ```toml
 [package]
@@ -166,7 +166,7 @@ Look at the summary's last rows most: they're the agents that can do more than b
 
 If there's nothing new, it says so: `my-agents 1.1.0: nothing new.`
 
-If the summary has a row such as `OLDER        my-agents  1.1.0 -> 1.0.0`, the package is behind the project. Then say no. If it's a folder, bring it up to date first.
+If the summary has a row such as `OLDER        my-agents  1.1.0 -> 1.0.0`, the package is behind the project. Say no, unless you chose an older version yourself. If it's a folder, bring it up to date first.
 
 **One person updates, and everyone gets it** with the project, once that's committed. `asink update` works only for someone who can read the repository, or has the folder. For anyone else, it says so and leaves the agents as they are.
 
@@ -216,7 +216,7 @@ To find out, run this. It has to work without asking you anything:
 git -C / ls-remote https://github.com/you/my-agents
 ```
 
-If it asks, or says there's no login, sign in to git first. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first.
+If it asks, or says there's no login, sign in to git first, but only if you know whose server it is: a project you cloned can name any address. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first.
 
 **Agents from a private repository become public if your project is,** since you commit their text.
 
@@ -280,24 +280,16 @@ Then run `asink sync`, which also puts right the tools' copies. You don't need t
 
 ## When a link doesn't work
 
-The agents you copied before still work, whatever happens to the repository. Most of these stop `asink add`. With `asink update`, the other packages go on.
+The agents you copied before still work, whatever happens to the repository. `asink update` goes on with the other packages, unless this one's `git` or `rev` changed, or it was never copied. asink says what to do about each problem. A few need more than that:
 
 | asink says | What to do |
 |---|---|
-| `the address isn't whole`, or `the address is a page in the repository` | Copy the address from the repository's first page, with `https://` in front. |
-| `can't read https://...` | You may be offline, or the repository is gone, renamed or private. Open the address in your browser. If it's there, run the command asink gives you, and see [Private repositories](#private-repositories). |
-| `It leads to another address` | The repository was renamed or moved. Use the address your browser ends up at. |
-| `ssh doesn't know this server yet` | Connect to it once with `ssh`, or use the `https` address. |
+| `can't read https://...` | Open the address in your browser. If it's there, run the command asink gives you, and see [Private repositories](#private-repositories). |
+| `has no tag or branch v1.0.0`, or `isn't a tag there any more` | Look up the versions on the repository's page. Put one of them after the `@`, or in `rev`. |
+| `It leads to another address` | The repository was renamed or moved. If your browser ends up at one that still belongs to the same owner, use that address. |
+| `ssh doesn't know this server yet` | Use the `https` address. Or, if you know whose server it is, connect to it once with `ssh`, and say yes only if the key it shows is the one its owner gives. |
 | `The server's key isn't the one that ssh has for it` | Don't connect. Ask whoever runs the server if its key changed. |
-| `has no tag or branch v1.0.0`, or `isn't a tag there any more` | Look up the versions on the repository's page, and set `rev` to one of them. |
-| `MOVED` | See [Stay on one version](#stay-on-one-version). |
-| `its source is ... here, but its agents were copied from ...` | Someone changed `git` or `rev`. Run `asink update`, or put it back. |
-| `asink stopped it` | The repository is too big, or the server too slow. asink allows 60 seconds, 20 MB a file and 300 MB of memory. Clone it with git, and add its folder. |
-| `only gives the newest commit of a branch or tag` | Some servers don't give an older commit by its id. Use a tag. |
-| `git would treat ... as ...` | A setting of yours could send your login to the wrong server. asink says what to change in it. |
-| `links need git`, or `links need ps` | Install it. In a small Linux container, `ps` is often in a package called `procps`. |
-| `asink visits a repository only when you run it yourself` | An AI tool or a script ran it. Run it in a terminal of your own. |
-| `links don't work on Windows yet` | [Add the folder](#from-a-folder). |
+| `asink stopped it` | The repository is too big, or the server too slow. asink allows 60 seconds, 20 MB a file and 300 MB of memory, with no single piece over 100 MB. If you know whose it is, clone it with git, and [add its folder](#from-a-folder). If you don't, leave it: git has no such limits of its own. |
 
 ## Good to know
 
@@ -305,10 +297,10 @@ The agents you copied before still work, whatever happens to the repository. Mos
 - **Some tools can't hold an agent to its limits.** asink leaves a package's agent out of those, and says so. If that's all of your tools, `asink add` doesn't offer it.
 - **Grok Build is different.** It also reads Claude Code's copies, and may ignore their limits. So asink tells you which agents that's true for, before you say yes and in `asink check`. If nobody on the project uses Grok Build, run `asink init` and uncheck it.
 - **A copy says which package it's from.** If you own the package, change the agent there. If not, [make the agent your own](#make-an-agent-your-own).
-- **A package brings only agents.** asink leaves out its skills, and agents it has from another package. If it has MCP servers, hooks or permissions, asink takes nothing from it. It opens only the package's `agents.toml` and `config.toml`.
+- **A package brings only agents.** asink leaves out its skills, and agents it has from another package. If it has MCP servers, hooks or permissions, asink takes nothing from it.
 - **A package can't have what looks like a key,** in an agent or in what it says of itself. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
 - **Your home folder, `~/.asink/` and the project itself** can't be packages. Nor can a network folder, unless on Windows it has a drive letter.
 - **A project can have 100 packages,** 20 of them from links. In a package, an agent's name and an MCP server's have at most 64 characters.
 - **asink visits only the address you see,** and only for `asink add` and `asink update`. The server learns what it does from any git command: your internet address, and which git and system you use. In a project you cloned, `asink update` visits the addresses that its `agents.toml` names.
-- **Nothing in a package runs.** asink asks git for its two files, and reads only those.
+- **Nothing in a package runs.** asink reads only its `agents.toml` and `config.toml`.
 - **asink doesn't judge the text.** Add only packages from people you trust, and read what `asink add` and `asink update` show.

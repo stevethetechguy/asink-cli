@@ -31,7 +31,7 @@ except ImportError:  # on Windows, where links don't work yet
 MOST_SECONDS = 60
 MOST_MEMORY = 300 * 1024  # KB, for git and all it started. macOS has no limit of its own that works, so asink looks every LOOK seconds.
 LOOK = 0.2
-MOST_PIECE = 100  # MB, for any one piece of memory. git itself refuses a bigger one, since asink's look could come too late. In tests, it then kept to 200 MB.
+MOST_PIECE = 100  # MB, for any one piece of memory. git itself refuses a bigger one, since asink's look could come too late. In tests, it then had up to 200 MB, or 500 MB for a moment.
 PS_SECONDS = 5  # that ps itself can take, which is usually 20 ms
 MOST_FILE = 20 * 1024 * 1024  # bytes in any file they write, their messages too. They inherit this one, so it holds even if asink is gone.
 

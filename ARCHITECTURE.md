@@ -2263,10 +2263,12 @@ It's there for any problem that `update` finds in that package once it has read 
 **A package with a problem of its own doesn't stop the others.** Its folder isn't there, it has something a package can't bring, an agent you chose is gone from it, or it brings a name that your own agents or an updated package above it have. asink says so, that package stays as it is, and `update` exits with 1.
 
 **What `sync` would stop at too stops all of it, and nothing changes.** Then you fix it, and run `update` again. That's the known limit: four things in one package stop every other one, also with `asink update <name>` for another (tried at `62259fc`):
-- Its text or source isn't the lock's, and this update can't put that right, since its folder isn't there or you named another package.
+- Its text or source isn't the lock's, and this update can't put that right, since it can't be read, has a problem of its own, or you named another package.
 - A copy of one of its agents was edited by hand.
 - It was taken out of `agents.toml`, and its text was edited.
 - It stays as it is, and another package brings a name it has.
+
+**`update` stops at the first package that can't be read, or has a problem of its own, if it can't stay as it is either.** It reads no more packages, so that error is the last thing you see. If there are two like that, you hear of them one at a time.
 
 **Why:** `update` ends with a sync, and `plan()` checks all of that before anything is written. To go on, it would leave a project half updated, with copies that are neither written nor removed. One error that says what to fix is easier to understand. The coordinator decided that on 2026-12-26.
 
@@ -2585,7 +2587,7 @@ For each package (F9):
 |---|---|
 | 60 seconds | asink stops git and everything it started |
 | 300 MB of memory, for git and what it started | Looked up with `ps` every 0.2 seconds, which takes 20 ms. macOS has no limit that works. |
-| 100 MB for any one piece of memory | git refuses a bigger one itself, since a few KB on the way can become hundreds of MB between two looks. With one thread, it has at most two such pieces at a time: 197 MB in tests on a Mac, and 194 MB on Linux. A Mac also keeps much of what a program lets go, up to 738 MB here, unless `MallocLargeCache=0` tells it not to. |
+| 100 MB for any one piece of memory | git refuses a bigger one itself, since a few KB on the way can become hundreds of MB between two looks. With one thread, it has two such pieces at a time, 197 MB in tests on a Mac and 194 MB on Linux, or up to five for a moment if a server sends the same objects in both fetches: 494 MB on a Mac. A Mac also keeps much of what a program lets go, up to 738 MB here, unless `MallocLargeCache=0` tells it not to. |
 | 20 MB for any file git writes, its messages too | A limit that git inherits, so it holds even if asink is gone. `fetch.unpackLimit=1` keeps each fetch in one file: without it, git wrote 30 MB as separate ones. A fetch that leaves contents out is one file anyway, so there it's a second guard. |
 | 1 MiB for each of the package's files | Its size is asked first, since 400 KB on the way can be 400 MB |
 
@@ -2619,13 +2621,14 @@ The agents' text goes into files you commit, as the question says. So agents fro
 | A tag moved | `MOVED`, below |
 | The tag or branch isn't there any more | An error that names it, also if a branch now has the tag's name: `v1.0.0 isn't a tag there any more. Set rev to another version, then run asink update.` The agents copied from it still work. |
 | You changed `git` or `rev` and forgot `update` | `sync` and `check` stop, as above |
-| `ssh` doesn't know the server yet | It stops before it offers your key. Connect once with `ssh`, or use the `https` address. |
+| `ssh` doesn't know the server yet | It stops before it offers your key. Use the `https` address, or connect once with `ssh` if you know whose server it is. |
 | The server's `ssh` key isn't the one `ssh` has for it | It stops before it offers your key, and says to find out why first. git's last words are the same as for a server it doesn't know, so asink looks for `HOST IDENTIFICATION HAS CHANGED` in what `ssh` says. |
 | A server of your own gives only branches and tags | [Plain `ssh` servers](#plain-ssh-servers), above |
 | Your `ssh` key has a passphrase | It stops, since nothing can ask. Run `ssh-add` first. |
 | It has both `agents.toml` and `.asink/agents.toml` | An error, as for a folder. A link can't say which one you mean, so clone the repository and add the folder you want. |
 | It's too big or too slow | It stops at the limit, and says which |
 | It has something [a package can't bring](#what-a-package-looks-like), such as what may be a key | An error, as for a folder. If the repository isn't yours, ask its author to take it out, or clone it, take it out and add your copy as a folder. |
+| asink can't use its `agents.toml` or `config.toml`. Many repositories have an `agents.toml` that's another tool's. | One error, with the first problem and how many there are, since the file is seldom yours to fix. For a folder, each problem is an error of its own. So is what may be a key, from either. |
 | Your git settings could send your login to this address by mistake | It stops, and says [what to add](#how-asink-reads-a-repository). Only for an address that starts like another one. |
 | Outside a terminal, or run by an AI | It says to run it yourself, and **contacts nothing**. `update` still shows what changed in folders, and says `my-agents: not read, since asink visits a repository only when you run it yourself, in a terminal.` Exit 1. |
 | You press Ctrl+C while it reads | `Cancelled. Nothing changed.` Exit 130. |
@@ -2642,7 +2645,7 @@ asink: my-agents: can't read https://github.com/you/my-agents, so it stays as it
 
 `Git or the server said` is the line that says what went wrong, escaped, up to 200 characters. It's git's last one. After an `ssh` error, git always ends with the same three lines, from `Could not read from remote repository` on, so it's the one before those. A server can put any words there (F10). If it has what may be a key, asink shows none of it: `What git or the server said isn't shown, in case it has a key.` The command below it shows you the rest.
 
-asink picks its own advice, the line after that, only by what git and `ssh` said themselves, up to git's first error. A server's words come in or after that error, or with `remote:` in front.
+asink picks its own advice, the line after that, only by what git and `ssh` said themselves, up to git's first error. A server's words come in or after that error, or with `remote:` in front. If there are two errors, the first may be a server's, so asink goes by neither. `ssh`'s words count only before the one error that git gives after them.
 
 If the lock or the package's text here is gone as well, the first line says to put that file back with git, [as for a folder](#when-somethings-wrong).
 
@@ -2807,11 +2810,11 @@ A later source, such as a website where people share agents, isn't designed here
 
 | Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
-| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
+| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `source.py`, `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
 | Packages, more of it | Chooses between a folder and a link, and says `MOVED` and `NEW SOURCE`. | As in step 1 | Links | none | As in step 1 |
 | Source reader, more of it | Knows `git`, `rev` and `commit`, and refuses an address that isn't in the closed form. | As in step 1 | none | The address's form. It's here since `sync` and `check` need it, and they never load Links. | As in step 1 |
 
-- **As built:** about 540 lines, without comments and empty ones: 340 in `links.py`, 110 in `packages.py` and 90 in `source.py`. The tests have 1,500, since each limit and each hostile answer needs a server or a program of its own.
+- **As built:** about 575 lines, without comments and empty ones: 345 in `links.py`, 140 in `packages.py` and 90 in `source.py`. The tests have 1,500, since each limit and each hostile answer needs a server or a program of its own.
 - **The estimate was about 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
 - **Windows adds about 100 lines and 150 of tests,** later: the Job Object, the folder's size, git's version and the settings for Credential Manager.
 - **No new Python dependency,** but links need git.
@@ -2843,7 +2846,7 @@ A later source, such as a website where people share agents, isn't designed here
 
 **On Linux,** `tests/test_links.py` passes in Debian's containers for Python 3.12 and 3.14, with git 2.47, and every limit holds there.
 
-**Before 1.2.0 is released:** the `security-engineer` and the `tech-lead` have reviewed parts 1 to 5, and their points are in. Still to do: someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
+**Before 1.2.0 is released:** the `security-engineer` and the `tech-lead` have reviewed parts 1 to 5, and their points are in. Reading from GitHub and GitLab was tried on 2026-12-28 with public repositories, on a Mac (git 2.50.1) and on Linux (2.47.3): the newest, a tag, an annotated tag, a branch, a commit id, a tag that isn't there, and GitLab's redirect to `.git`. Codeberg was down. Still to do: Codeberg, and a full `asink add` and `asink update` of a real package from a real host. The release's pull request also brings the skill in `plugin/` up to date, since it knows packages only from a folder. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
 
 #### Decisions LK1 to LK7
 

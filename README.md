@@ -107,7 +107,7 @@ asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/
 - **Your files stay yours.** asink stops rather than overwrite an agent you made or a copy someone edited by hand. In a project, it never changes a file outside it. [What it writes](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md)
 - **On Windows,** a cloned project could hold an `asink.cmd` that runs in asink's place. [Set one variable](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md#windows) to stop it.
 - **Before you uninstall,** [take out your hooks, servers and permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#uninstalling). Hooks left behind can block every shell command.
-- **It's small.** There's no background process. Only `asink upgrade` uses the network, and `asink add` and `asink update` for agents from a git repository.
+- **It's small.** There's no background process. It uses the network only in `asink upgrade`, and in `asink add` and `asink update` for agents in a git repository.
 
 `asink check` changes nothing, and exits with 1 if anything is wrong, so it [works in CI and pre-commit](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md).
 

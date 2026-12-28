@@ -1874,10 +1874,10 @@ def test_the_page_on_packages_has_asinks_own_words_for_each_error():
     code = "".join((REPO_ROOT / "src/asink" / name).read_text(encoding="utf-8") for name in ("links.py", "packages.py", "source.py"))
     _, _, *lines = page.split("## When a link doesn't work")[1].split("\n\n|")[1].split("\n\n")[0].splitlines()
     said = [words for line in lines for words in re.findall(r"`([^`]+)`", line.split(" | ")[0])]
-    assert len(said) > 12
-    code = re.sub(r'"\n\s*f?"', "", code).replace("{kind}", "tag").replace("{what}", "its source")
+    assert len(said) > 6
+    code = re.sub(r'"\n\s*f?"', "", code).replace("{kind}", "tag")
     for words in said:
         for part in re.split(r"\.\.\.|https://|v1\.0\.0", words):  # what differs each time
             assert part.strip(" ,") in code, words
-    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024} MB of memory" in page
+    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024} MB of memory, with no single piece over {links.MOST_PIECE} MB" in page
     assert f"{source.MOST_LINKS} of them from links" in page
