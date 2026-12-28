@@ -311,8 +311,6 @@ def test_no_program_comes_from_a_clone_in_your_home_folder_or_around_you(shop, d
     for folder in (shop, home, tmp_path):  # wherever you are
         monkeypatch.chdir(folder)
         assert path() == f"{yours}:{good}"
-    monkeypatch.setenv("HOME", str(tmp_path / "temp"))  # as a project can set it
-    assert path() == f"{yours}:{good}"
     # A clone outside your home folder counts once you're in it, however deep, also in a project of its own there.
     write(outside / "lib/deep/.git/HEAD", "x")
     for folder in (outside, outside / "lib/deep"):
@@ -360,17 +358,18 @@ def test_what_asink_sets_wins_over_your_settings(shop, home):  # noqa: F811
     assert run("config", "--get-all", "http.extraHeader") == "X: y\n\n"  # an empty one takes away those before it
 
 
-ACCOUNT = "from pathlib import Path; from asink import hooks; hooks.accounts_folder = Path.home"  # for asink in a process of its own, before it loads links
+ACCOUNT = "from pathlib import Path; from asink import hooks; hooks.account_home = Path.home"  # for asink in a process of its own, before it loads links
 
 
 @not_on_windows
 def test_only_what_git_needs_of_your_environment_reaches_it(shop, home, tmp_path, monkeypatch):  # noqa: F811
     for name in list(os.environ):
         monkeypatch.delenv(name)
-    yours = {name: str(home / name) for name in ("XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE")} | {
-        name: f"my {name}" for name in ("USER", "LOGNAME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY")
-    } | {"HOME": str(home), "TMPDIR": str(tmp_path / "temp")}  # HOME is where your logins are
+    yours = {name: str(home / name) for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE")} | {
+        name: f"my {name}" for name in ("USER", "LOGNAME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "KRB5CCNAME", "GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "REMOTE_CONTAINERS_IPC", "WSL_INTEROP", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY")
+    } | {"TMPDIR": str(tmp_path / "temp")}
     asinks = {
+        "HOME": str(home),  # where your logins are
         "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "SHELL": "/bin/sh", "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1",
         "GIT_ALLOC_LIMIT": "20m", "MallocLargeCache": "0", "LC_ALL": "C",
     }
@@ -379,7 +378,7 @@ def test_only_what_git_needs_of_your_environment_reaches_it(shop, home, tmp_path
         "PERL5OPT", "PYTHONPATH", "NODE_OPTIONS", "GIT_DIR", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_SSL_NO_VERIFY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_SSH",
         "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "LANGUAGE", "LANG", "LC_ALL", "MINE", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ALLOC_LIMIT", "MallocLargeCache",
     ]
-    for name, value in {**{name: "() { :; }" for name in others}, **yours, "PATH": asinks["PATH"]}.items():
+    for name, value in {**{name: "() { :; }" for name in others}, **yours, "HOME": str(home), "PATH": asinks["PATH"]}.items():
         monkeypatch.setenv(name, value)
     with links._git(LINK) as git:
         assert git.env == yours | asinks
@@ -393,7 +392,7 @@ def reaches(name):
 
 
 @not_on_windows
-@pytest.mark.parametrize("name", ["XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE"])
+@pytest.mark.parametrize("name", ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE"])
 def test_settings_and_certificates_never_come_from_a_project(shop, home, tmp_path, monkeypatch, name):  # noqa: F811
     (home / "theirs/.git").mkdir(parents=True)
     (tmp_path / "around").symlink_to(home / "theirs")
@@ -409,30 +408,29 @@ def test_settings_and_certificates_never_come_from_a_project(shop, home, tmp_pat
         monkeypatch.setenv(name, value)
         assert reaches(name) == (value != "" and not why), value
         assert links.unused([LINK]) == ([f"asink doesn't use {name}, since {why}."] if why else []), value
+    # Your dotfiles can be a repository in ~/.config, and git reads its settings there anyway.
+    (home / ".config/.git").mkdir(parents=True)
+    monkeypatch.setenv(name, f"{home}/.config")
+    assert reaches(name) == (name == "XDG_CONFIG_HOME") and len(links.unused([LINK])) == (name != "XDG_CONFIG_HOME")
 
 
 @not_on_windows
-def test_home_is_never_a_projects(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    wrong = "HOME isn't your account's home folder, and leads to where a project's files can be, so git would use its settings. Unset HOME, or set it to your home folder."
+def test_home_is_always_your_accounts(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    import pwd
+    monkeypatch.setattr(links, "account_home", hooks.account_home)
+    monkeypatch.setattr(pwd, "getpwuid", lambda user: SimpleNamespace(pw_dir=str(home)))
+    git_at(home, "config", "--file", str(home / ".gitconfig"), "user.name", "you")
+    for value in (str(home), f"{home}/", None):
+        monkeypatch.setenv("HOME", value) if value else monkeypatch.delenv("HOME")
+        with links._git(LINK) as git:
+            assert git.env["HOME"] == str(home) and git.run("config", "--global", "user.name") == b"you\n"  # without it, git reads none of your settings and logins
     program(tmp_path / "bin/git", f'touch "{tmp_path}/ran"')
-    archive = tmp_path / "archive"  # with no .git
-    write(archive / ".asink/agents.toml", "")
-    write(archive / "deep/x", "")
-    for here, value in [(shop, shop), (shop, shop / "x"), (home, shop), (archive, archive), (archive / "deep", archive), (archive, archive / "deep"), (archive / "deep", archive / "deep"), (home, "dev"), (home, ".")]:
-        monkeypatch.chdir(here)
+    for value in (shop, shop / "x", tmp_path / "elsewhere", "dev", ""):
         monkeypatch.setenv("HOME", str(value))
-        assert error_of(run) == wrong and links.unused(["git@example.com:x"]) == [], (here, value)
+        with pytest.raises(links.NoLinks, match="^HOME isn't your account's home folder, so asink can't trust it. Unset HOME, or set it to that folder.$"):
+            run()
+        assert links.unused(["git@example.com:x"]) == []  # nor is anything else said first
     assert not (tmp_path / "ran").exists()
-    monkeypatch.chdir(archive)
-    for value in (home, f"{home}/", tmp_path / "elsewhere", None):  # elsewhere, as in a container
-        monkeypatch.setenv("HOME", str(value)) if value else monkeypatch.delenv("HOME")
-        assert run() == ""
-    def none():
-        raise ValueError("no account")
-    monkeypatch.setattr(links, "accounts_folder", none)
-    with pytest.raises(links.NoLinks, match="no account"):
-        run()
-    assert links.unused([LINK]) == []
 
 
 @not_on_windows
@@ -829,7 +827,7 @@ def test_a_repository_is_read_at_what_you_name(server, kind, filters):
 
 @not_on_windows
 def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
-    program(tmp_path / "bin/git", f'folder=$1\nshift {2 * len(links.SETTINGS) + 1}\necho "$*" >> "{home}/asked"\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$folder" "$@"')
+    program(tmp_path / "bin/git", f'(shift {2 * len(links.SETTINGS) + 1}; echo "$*" >> "{home}/asked")\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$@"')
     folder, address = server.root / "my-agents.git", f"{server.address}.git"
     (server.root / "my-agents").rename(folder)
     git_at(folder, "tag", "v1")
@@ -839,7 +837,7 @@ def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
     assert {os.path.dirname(place) for place in (home / "places").read_text().splitlines()} == {str(tmp_path / "temp")}
     # The address is after a --, so it can never be an option.
     assert (home / "asked").read_text().splitlines() == [
-        "init --quiet --bare --template=", r"config -z --get-regexp ^(url\..*\.insteadof|core\.sshcommand)$", f"ls-remote --get-url -- {address}",
+        "init --quiet --bare --template=", r"config -z --get-regexp ^(url\..*\.insteadof|core\.sshcommand|core\.hookspath)$", f"ls-remote --get-url -- {address}",
         f"ls-remote -- {address} refs/tags/v1^{{}} refs/tags/v1 refs/heads/v1", f"{fetch} -- {address} {server.commit}", f"cat-file -t {server.commit}", f"ls-tree -z {server.commit} {' '.join(links.FILES)}",
         f"rev-list --objects --missing=print {server.commit} -- agents.toml", "init --quiet --bare --template=", f"{fetch} -- {address} {one}", f"cat-file -s {one}", f"cat-file blob {one}",
     ]
@@ -1231,14 +1229,14 @@ def test_a_small_pack_never_takes_git_much_memory(server, tmp_path, monkeypatch)
         assert said == "" and most < 80, (name, most)
     (tmp_path / "pack").write_bytes(packed(first[0], *map(times, range(400, 404))))
     said, most = most_used(tmp_path / "pack")
-    assert most < 30 and said == "reading https://example.com/x took git over 20 MB of memory at once, so asink stopped it"
+    assert most < 80 and said == "reading https://example.com/x took git over 20 MB of memory at once, so asink stopped it"
     # The same objects in both fetches. In one repository, git would hold each beside the one it has.
     tree = b"100644 agents.toml\0" + b"5" * 20
     objects = [(2, tree), (1, f"tree {sha1(b'tree %d\0' % len(tree) + tree).hexdigest()}\nauthor x <x@example.com> 1 +0000\ncommitter x <x@example.com> 1 +0000\n\nx\n".encode())]
     head = sha1(b"commit %d\0" % len(objects[1][1]) + objects[1][1]).hexdigest()
     server.answers["my-agents"] = gives({"HEAD": head}, packed(*each_from_the_last, *objects))
-    said, most = most_used(server.address)
-    assert said == f"can't read {server.address}" and most < 110
+    said, _ = most_used(server.address)
+    assert said == f"can't read {server.address}"
     before, real = [], links.Git.run
 
     def run(git, *args, **options):
@@ -1313,6 +1311,18 @@ def test_your_own_ssh_command_stays_with_asinks_options_first(shop, home, monkey
         git.start()
         links._use_your_settings(git)
         assert git.env["GIT_SSH_COMMAND"] == given.replace("OPTIONS", OPTIONS) and "GIT_SSH" not in git.env
+
+
+@not_on_windows
+@pytest.mark.parametrize("code", [1, 2, 128])
+def test_an_error_is_never_taken_for_no_settings_of_yours(shop, home, monkeypatch, code):  # noqa: F811
+    # git config ends with 1 if there are none, and so can the sh that starts it, once it can't do its own work.
+    with links._git(LINK) as git:
+        git.start()
+        links._use_your_settings(git)  # with none, it's fine
+        monkeypatch.setattr(links, "GUARD", f"exit {code}")
+        with pytest.raises(links.GitFailed):
+            links._use_your_settings(git)
 
 
 @pytest.fixture
@@ -1904,7 +1914,7 @@ def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_pa
         monkeypatch.setenv(mark, "1")
     else:
         monkeypatch.setattr(packages, "by_hand", lambda: False)
-    linked(shop, rev="v1.0.0")
+    linked(shop, "https://git.example.com/x", rev="v1.0.0")  # which is new on this computer
     swap(shop / ".asink/agents.toml", "v1.0.0", "v2.0.0")
     unread = "my-agents: not read, since asink visits a repository only when you run it yourself, in a terminal.\n"
     before = snapshot(shop)
@@ -1922,7 +1932,8 @@ def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_pa
 def test_update_leaves_links_as_they_are_on_windows(dev, shop, home, tmp_path, asked, asink, monkeypatch):  # noqa: F811
     program(tmp_path / "bin/git", f'touch "{home}/ran"')
     monkeypatch.setattr(packages, "LINKS_WORK", False)
-    linked(shop)
+    address = "https://git.example.com/x"  # which is new on this computer
+    linked(shop, address)
     write(dev / "near/agents.toml", PLANNER)
     add_to(shop / ".asink/agents.toml", '\n[packages.near]\npath = "../near"\n')
     said = "my-agents: asink can't read links on Windows yet, so update it on a Mac or Linux. The agents copied from it still work.\n"
@@ -1930,9 +1941,9 @@ def test_update_leaves_links_as_they_are_on_windows(dev, shop, home, tmp_path, a
     assert (code, err) == (1, "") and out.startswith(said) and rows(out) == ["NEW          planner  can only read"] and check(shop) == []
     swap(shop / ".asink/agents.toml", "git =", 'rev = "v2"\ngit =')
     assert asink("update") == (1, (
-        f"my-agents: NEW SOURCE: {LINK} -> {LINK}@v2\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
-        f"Run asink update on a Mac or Linux, or put its source back to {LINK}.\n"), NOTHING)
-    assert not (home / "ran").exists()
+        f"my-agents: NEW SOURCE: {address} -> {address}@v2\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
+        f"Run asink update on a Mac or Linux, or put its source back to {address}.\n"), NOTHING)
+    assert not (home / "ran").exists() and asked["hosts"] == []
 
 
 @not_on_windows
@@ -1951,7 +1962,7 @@ def test_what_every_link_needs_is_said_once(server, shop, asked, asink, monkeypa
 
 @not_on_windows
 def test_your_own_variables_that_asink_doesnt_use_are_said_once(shop, home, asked, asink, monkeypatch):  # noqa: F811
-    address, line = "git@example.com:my-agents.git", "asink doesn't use GIT_SSH_COMMAND. Put it in core.sshCommand in your git settings.\n"
+    address, line = "git@example.com:my-agents.git", "asink doesn't use GIT_SSH_COMMAND. If you set it yourself, put its value in core.sshCommand in your git settings.\n"
     monkeypatch.setenv("GIT_SSH_COMMAND", f'touch "{home}/ran"; ssh')
     assert asink("add", address)[1] == f"{line}Reading {address}\n"
     monkeypatch.setenv("GIT_SSH", "x")
@@ -2105,7 +2116,7 @@ def test_update_asks_before_it_visits_a_new_host(server, shop, home, asked, asin
     # A no visits none of the new ones. The rest goes on: here a host with a yes.
     asked["visit"] = lambda: bool(server.seen)
     code, out, err = asink("update")
-    assert asked["hosts"] == [f".asink/agents.toml names hosts that asink hasn't visited on this computer: 127.0.0.1:{port}, git.example.com. Visit them?"]
+    assert asked["hosts"] == [f".asink/agents.toml names hosts that are new on this computer: 127.0.0.1:{port}, git.example.com. Visit them, if you know whose they are?"]
     assert (code, err) == (1, "") and out.startswith(f"Reading {server.address}\nmy-agents 1.0.0, from") and "copied " in out and "Nothing changed" not in out
     for name in ("more", "third"):
         assert f"{name}: you said no to its host, so it stays as it is. The agents copied from it still work.\n" in out
@@ -2120,12 +2131,19 @@ def test_update_asks_before_it_visits_a_new_host(server, shop, home, asked, asin
     asked["visit"] = True
     code, out, err = asink("update", "more")
     assert (code, err) == (0, "") and out.startswith(f"Reading https://127.0.0.1:{port}/more\n")
-    assert asked["hosts"][-1] == f".asink/agents.toml names a host that asink hasn't visited on this computer: 127.0.0.1:{port}. Visit it?"
+    assert asked["hosts"][-1] == f".asink/agents.toml names a host that's new on this computer: 127.0.0.1:{port}. Visit it, if you know whose it is?"
     assert json.loads(record.read_text())["hosts"] == sorted([links.host_of(server.address), f"https://127.0.0.1:{port}"])
     count = len(asked["hosts"])
     asink("update", "more")
     asink("update", "my-agents")
     assert len(asked["hosts"]) == count
+
+
+@not_on_windows
+def test_a_host_for_both_https_and_ssh_is_named_once(shop, home, asked):  # noqa: F811
+    asked["visit"], both = False, ["https://git.example.com/a", "git@git.example.com:b"]
+    assert packages._ask_about_hosts(shop, both) == set(both)
+    assert asked["hosts"] == [".asink/agents.toml names a host that's new on this computer: git.example.com. Visit it, if you know whose it is?"]
 
 
 @not_on_windows

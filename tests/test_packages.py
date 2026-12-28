@@ -669,7 +669,7 @@ def asked(dev, monkeypatch):
 
     def confirm(message, default):
         assert default is False  # so only a y copies anything
-        if message.endswith(("Visit it?", "Visit them?")):
+        if message.endswith(("whose it is?", "whose they are?")):
             asked["hosts"].append(message)
             return answer(asked["visit"]() if callable(asked["visit"]) and asked["visit"] is not EOFError else asked["visit"])
         asked["question"] = message

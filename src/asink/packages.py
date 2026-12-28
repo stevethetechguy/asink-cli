@@ -151,8 +151,8 @@ def _ask_about_hosts(root: Path, addresses: list[str]) -> set[str]:
     if not (new := links.new_hosts(addresses)):
         return set()
     names = [*dict.fromkeys(host.partition("://")[2] for host in new)]  # one can be there for both https and ssh
-    what, it = ("a host", "it") if len(names) == 1 else ("hosts", "them")
-    if not _yes(shown(f"{SOURCE} names {what} that asink hasn't visited on this computer: {', '.join(names)}. Visit {it}?", root)):
+    what, visit = ("a host that's", "Visit it, if you know whose it is?") if len(names) == 1 else ("hosts that are", "Visit them, if you know whose they are?")
+    if not _yes(shown(f"{SOURCE} names {what} new on this computer: {', '.join(names)}. {visit}", root)):
         return {address for address in addresses if links.host_of(address) in new}
     _keep_yes(root, addresses)
     return set()
