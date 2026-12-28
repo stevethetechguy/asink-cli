@@ -99,19 +99,22 @@ class Update:
     lock: dict[str, Locked]
     tools: list[str]
     waiting: set[str]  # not read yet, or with a problem
+    visits: bool  # whether a person runs it, at a terminal. If not, no repository is visited.
+    unread: set[str] = field(default_factory=set)  # the packages left as they are for that reason
     files: dict[str, str | None] = field(default_factory=dict)  # to write, once you say yes
     rows: list[Row] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     said: set[str] = field(default_factory=set)  # each problem, since one in a file that they share comes up for every package
-    stuck: list[str] = field(default_factory=list)  # what to say of each package whose folder isn't here, and that can't stay as it is
+    stuck: list[tuple[str, NotHere]] = field(default_factory=list)  # what to say of each package that isn't here, and that can't stay as it is
     code: int = 0
 
 
 # Reading a package.
 
 
-def read_origin(root: Path, origin: Origin, locked: str = "") -> Offer:
-    """What a package has now. locked is the lock's full name for its rev, if that's still the one in agents.toml."""
+def read_origin(root: Path, origin: Origin, locked: str = "", name: str = "") -> Offer:
+    """What a package has now. locked is the lock's full name for its rev, if that's still the one in agents.toml. name is the package's, for an error about
+    its repository alone."""
     if not origin.git:
         return read_package(*read_files(root, origin.path))
     from . import links  # only here, so nothing but asink add and asink update can start git
@@ -120,6 +123,10 @@ def read_origin(root: Path, origin: Origin, locked: str = "") -> Offer:
         found = links.read(origin.git, origin.rev, locked, _say)
     except links.CantRead as error:
         raise NotHere(str(error), error.rows, error.command, error.moved) from None
+    except ValueError as error:
+        if not name or isinstance(error, links.NoProgram):
+            raise
+        raise ValueError(f"{name}: {error}") from None
     except KeyboardInterrupt:
         print("\nCancelled. Nothing changed.")
         raise
@@ -554,7 +561,8 @@ def _with_changes(source: str, changes: dict[str, dict], *sections: str) -> str:
 
 
 def update_packages(root: Path, name: str | None, plan: Callable) -> int:
-    """asink update: show what changed in the packages' folders, ask once, then copy it. Gives the exit code. A package with a problem is left as it is, and the others go on."""
+    """asink update: show what changed in the packages' folders and repositories, ask once, then copy it. Gives the exit code. A package with a problem is left as
+    it is, and the others go on."""
     before = {rel: _whole(root, rel) for rel in (SOURCE, CONFIG, LOCK)}
     try:
         own_agents(root)  # so agents.toml is known to be right
@@ -566,26 +574,25 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     if not packages:
         print(shown(f"There are no packages in {SOURCE}, so there's nothing to update. To upgrade asink itself, run asink upgrade.", root))
         return 0
-    packages = [package for package in packages if name in (None, package.name)]
-    so_far = Update(before, lock, tools, waiting={package.name for package in packages})
+    packages, mark = [package for package in packages if name in (None, package.name)], ai_mark()
+    so_far = Update(before, lock, tools, waiting={package.name for package in packages}, visits=not mark and by_hand())
     for package in packages:
         _update_one(root, package, so_far, plan)
-    for line in so_far.stuck:
-        _say(shown(line, root))
+    for line, error in so_far.stuck:
+        _say_not_here(root, line, error)
     if so_far.stuck or so_far.said and not so_far.files:
         raise Unchanged([])
-    if not so_far.files:
+    if not so_far.files and not so_far.unread:
         return so_far.code
     try:
-        plan(root, files=so_far.files)  # with every package, so a problem in one that was left as it is counts too
+        plan(root, files=so_far.files, skip=so_far.unread)  # with every other package, so a problem in one that was left as it is counts too
     except (OSError, ValueError) as error:
         raise Unchanged([problem for problem in problems_in(error) if problem not in so_far.said]) from None
     if any(row.loose for row in so_far.rows):
         so_far.notes.insert(0, f"Grok Build may ignore some agents' limits. {unless_used(root)}")  # short, since there's more on the screen than in add
     if so_far.rows or so_far.notes:
         _summary(so_far.rows, [shown(note, root) for note in so_far.notes])
-    mark = ai_mark()
-    if mark or not by_hand():
+    if not so_far.visits:
         raise InTerminal("update", mark, f"{_command(root, 'update')}{f' {name}' if name else ''}")
     if _agreed(shown(_question(root, so_far.rows), root)):
         _write_all(root, so_far.before, so_far.files, plan)
@@ -600,14 +607,18 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
         so_far.before[rel] = _whole(root, rel)
         text = package_text(root, package.name)
         old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
+        if package.origin.git and LINKS_WORK and not so_far.visits:
+            so_far.unread.add(package.name)
+            _say(f"{package.name}: not read, since asink visits a repository only when you run it yourself, in a terminal.")
+            return
         if moved:  # said before anything there is opened
             _say(shown(f"{package.name}: NEW SOURCE: {entry.origin} -> {package.origin}", root))
-        if package.origin.git:
-            raise ValueError(f"{SOURCE}: [packages.{package.name}]: asink update can't read a link yet, so it stays as it is.")
-        offer = read_package(*read_files(root, package.origin.path))
+        if package.origin.git and not LINKS_WORK:
+            raise NotHere("asink can't read links on Windows yet")
+        offer = read_origin(root, package.origin, entry.origin.rev if entry and not moved else "", package.name)
         here = changed_agents(package, offer.agents, "isn't in the package now, so")
         new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
-        entries = so_far.lock | {package.name: Locked(package.origin, offer.version, text_sum(_text(new)))}
+        entries = so_far.lock | {package.name: Locked(replace(package.origin, rev=offer.rev), offer.version, text_sum(_text(new)), offer.commit)}
         planned = so_far.files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
         grok, then = read_by_grok(here, so_far.tools), _by_name(old or [])
         changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
@@ -616,25 +627,29 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
             here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")
         plan(root, files=planned, skip=so_far.waiting - {package.name})
     except NotHere as error:
-        so_far.code, start = 1, f"{package.name}: {error}, so"
+        so_far.code, start, link = 1, f"{package.name}: {error}, so", bool(package.origin.git)
         gone = LOCK if not entry else rel  # with only one of the two, it was copied before
+        do = f"run {_command(root, 'update')} {'again once asink can read it' if LINKS_WORK else 'on a Mac or Linux'}" if link else "put the folder there"
         if moved:
-            so_far.stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {entry.origin}.")
+            field = "its source" if link or entry.origin.git else "path"
+            so_far.stuck.append((f"{start} nothing was copied from it. {do[0].upper()}{do[1:]}, or put {field} back to {entry.origin}.", error))
         elif not entry and text is None:
-            so_far.stuck.append(f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
-                                f"If not, put the folder there, or delete [packages.{package.name}] and each section with from for it.")
+            so_far.stuck.append((f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
+                                 f"If not, {do}, or delete [packages.{package.name}] and each section with from for it.", error))
         elif old is None:
-            so_far.stuck.append(f"{start} asink can't copy it again. Put {gone} back with git, or put the folder there.")
+            so_far.stuck.append((f"{start} asink can't copy it again. Put {gone} back with git, or {do}.", error))
         else:
-            _say(shown(f"{start} it stays as it is. The agents copied from it still work.", root))
+            stays = "it stays as it is" if LINKS_WORK or not link else "update it on a Mac or Linux"
+            _say_not_here(root, f"{start} {stays}. The agents copied from it still work.", error)
         return
     except (OSError, ValueError) as error:
         problems = [problem for problem in problems_in(error) if problem not in so_far.said]
         so_far.said.update(problems)
         if problems and offer and entry and _older(offer.version, entry.version):  # the usual cause is a folder nobody brought up to date
+            bring = "" if package.origin.git else "Bring that folder up to date, such as with git pull. "
             problems.insert(0, (
-                f"{package.origin} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. Bring that folder up to date, "
-                "such as with git pull. If you do want the older one, here's what to fix first:"
+                f"{package.origin} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. {bring}"
+                "If you do want the older one, here's what to fix first:"
             ))
         _say_problems(root, problems)
         so_far.code = 1
@@ -643,21 +658,38 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
     same_version = entry is not None and entry.version == offer.version
     others = sorted({agent.name for agent in offer.agents} - {agent.name for agent in new})
     others = f"Not chosen here: {', '.join(others[:10])}{f' and {len(others) - 10} more' if len(others) > 10 else ''}" if others else ""
-    if old is not None and _by_name(old) == _by_name(new) and same_version and not moved:
-        _say(f"{_titled(package.name, offer.version)}: nothing new.{f' {others}' if others else ''}")
+    same = old is not None and _by_name(old) == _by_name(new) and same_version and not moved
+    known, rev = entry is not None and not moved, package.origin.rev
+    tag_moved = known and offer.rev.startswith("refs/tags/") and offer.commit != entry.commit
+    if tag_moved:
+        why = "Its agents are the same, so there's nothing to copy. But a version isn't meant to change." if same else "A version isn't meant to change, so find out why before you say yes."
+        _say(f"{package.name}: {rev} MOVED. {why}", rows=[f"It was at {entry.commit}", f"Now it's at {offer.commit}"])
+    if same:
+        fixed = offer.rev and not offer.rev.startswith("refs/heads/")
+        stays = f" It stays at {rev[:12] if COMMIT.fullmatch(rev) else rev}. For another version, change its rev in {SOURCE}, then run {_command(root, 'update')}." if fixed else ""
+        if not tag_moved:
+            _say(shown(f"{_titled(package.name, offer.version)}: nothing new.{stays}{f' {others}' if others else ''}", root))
         return
+    theirs = _by_name(offer.agents)
+    edited = entry is not None and offer.commit != "" and offer.commit == entry.commit and any(theirs.get(agent.name) != agent for agent in old or [])
+    if edited:
+        _say(f"{package.name}: still at {offer.commit[:12]}, but the text in this project isn't what's there. Someone changed it here.")
     so_far.lock, so_far.files = entries, planned
     title = _titled(package.name, offer.version)
     if entry and not same_version:
         title = f"{package.name} {entry.version or 'without a version'} -> {offer.version or 'without a version'}"
-    _say(shown(f"{title}, from {offer.where}", root))
+    _say(shown(f"{title}, from {_from(offer, package.origin, first=not known)}", root))
+    if not known and COMMIT.fullmatch(rev):
+        _say(ANY_COPY)
     if old is None:
         lost = f"{LOCK} {'is missing' if so_far.before[LOCK] is None else f'has no {package.name}'}" if not entry else f"{rel} isn't as asink copied it"
         print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{lost}, so all of it is shown as new.", root))
     changed = _show_changes(package, old or [], new, here, so_far.tools)
     fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
     so_far.rows += changed
-    if offer.version and same_version and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
+    if tag_moved:
+        so_far.rows.append(Row("MOVED", package.name, f"{rev}, which isn't meant to change. Find out why before you say yes."))
+    if offer.version and same_version and not edited and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
         so_far.rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
     if entry and _older(offer.version, entry.version):
         so_far.rows.append(Row("OLDER", package.name, f"{entry.version} -> {offer.version}"))
@@ -697,6 +729,14 @@ def _as_here(package: Package, agent: Agent) -> Agent:
         return changed_agents(replace(package, agents=None, changes={agent.name: fields} if fields else {}), [agent], "")[0]
     except ValueError:
         return agent
+
+
+def _say_not_here(root: Path, line: str, error: NotHere) -> None:
+    """Say that a package isn't here. What git said about a repository goes with it, as an error."""
+    if error.rows:
+        _say(f"asink: {shown(line, root)}", sys.stderr, error.command, error.rows)
+    else:
+        _say(shown(line, root))
 
 
 def _say_problems(root: Path, problems: list[str]) -> None:

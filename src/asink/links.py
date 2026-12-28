@@ -74,6 +74,10 @@ class Found:
     rev: str
 
 
+class NoProgram(ValueError):
+    """git or ps isn't here, so no link can be read."""
+
+
 class GitFailed(ValueError):
     """git ended with an error. said is all that it printed about it, which can have a server's words, or a login."""
 
@@ -92,7 +96,8 @@ class CantRead(ValueError):
         self.moved = bool(re.search(r"^fatal: .* returned error: 30[12378]$", said, re.MULTILINE))
         why = "You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:"
         if self.moved:
-            why, self.command = "It leads to another address, and asink visits only the one you give. Open it in a browser to see where it is now, and give that one.", ""
+            maybe = "Open it" if address.endswith(".git") else f"That may be {address}.git, or open it"  # as at GitLab
+            why, self.command = f"It leads to another address, and asink visits only the one you give. {maybe} in a browser to see where it is now, and give that one.", ""
         elif "HOST IDENTIFICATION HAS CHANGED" in said:
             why, self.command = "The server's key isn't the one that ssh has for it. Find out why before you connect to it.", ""
         elif "Host key verification failed." in said:
@@ -173,9 +178,9 @@ class Git:
         path = _path()
         git, ps = shutil.which("git", path=path), shutil.which("ps", path=path)
         if not git:
-            raise ValueError("links need git, and it isn't installed. See https://git-scm.com.")
+            raise NoProgram("links need git, and it isn't installed. See https://git-scm.com.")
         if not ps:
-            raise ValueError(NEEDS_PS)
+            raise NoProgram(NEEDS_PS)
         self.git, self.ps, self.name = git, ps, "sha1"
         kept = {name: value for name, value in os.environ.items() if name in KEPT or not name.startswith("GIT_")}
         self.env = kept | VARIABLES | {"PATH": path}
@@ -241,7 +246,7 @@ class Git:
         except (OSError, ValueError, subprocess.SubprocessError):
             used.clear()
         if not used[os.getpgrp()]:
-            raise ValueError(NEEDS_PS)
+            raise NoProgram(NEEDS_PS)
         return used[group]
 
     def _biggest(self) -> int:

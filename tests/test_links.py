@@ -1,5 +1,5 @@
-"""Packages from a link: the address, what's written for it, running git, reading a repository, and asink add. Every server is on this computer, and
-nothing reads your git settings or ~/.ssh."""
+"""Packages from a link: the address, what's written for it, running git, reading a repository, asink add and asink update. Every server is on this
+computer, and nothing reads your git settings or ~/.ssh."""
 import base64
 import http.server
 import itertools
@@ -747,7 +747,7 @@ def test_only_the_address_you_see_is_visited(server):
         read(address)
     assert refused(address) == (
         f"can't read {address}\nGit or the server said: unable to access '{address}/': The requested URL returned error: 301\n"
-        "It leads to another address, and asink visits only the one you give. Open it in a browser to see where it is now, and give that one.")
+        f"It leads to another address, and asink visits only the one you give. That may be {address}.git, or open it in a browser to see where it is now, and give that one.")
     assert error.value.moved and {path.split("/")[1] for path, _ in server.seen} == {"moved"}
 
 
@@ -1241,8 +1241,286 @@ def test_links_that_two_branches_added_are_both_there_after_a_merge(server, dev,
     assert asink("sync")[0] == 0 and check(root) == [] and [package.origin.rev for package in source.read_packages(root)] == ["v1.0.0"] * 2
 
 
+# asink update: packages.py.
+
+
+BETTER = REVIEWER.replace("List the worst first.", "List the worst first, each with its file and line.")
+NOTHING = "Nothing changed. Fix this, then run asink update again.\n"
+
+
+def from_link(server, root, rev="", locked=None, git=""):
+    """The project with the package as it is now in the server's repository, synced, and its commit."""
+    one = shared(server)
+    linked(root, git or server.address, rev, locked, commit=one)
+    sync(root)
+    return one
+
+
 @not_on_windows
-def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home):  # noqa: F811
+def test_update_brings_what_is_new_in_a_repository(server, shop, asked, asink):  # noqa: F811
+    address = server.address
+    old = from_link(server, shop)
+    assert asink("update") == (0, f"Reading {address}\nmy-agents 1.0.0: nothing new.\n", "") and asked["question"] is None
+    new = shared(server, BETTER, TESTER, about=ABOUT.replace("1.0.0", "1.1.0"))
+    code, out, err = asink("update")
+    assert (code, err) == (0, "") and out == f"""Reading {address}
+my-agents 1.0.0 -> 1.1.0, from {address} at {new[:12]}
+== reviewer
+ Review the changes for bugs and missing tests.
+-List the worst first.
++List the worst first, each with its file and line.
+ \'\'\'
+== Summary
+CHANGED      reviewer  instructions
+copied  {TEXT}
+updated {LOCK}
+wrote .claude/agents/reviewer.md
+wrote .gemini/agents/reviewer.md
+"""
+    assert asked["question"] == "Copy 1 changed agent into files you commit?" and check(shop) == []
+    assert source.read_lock(shop)["my-agents"] == Locked(Origin("", address), "1.1.0", source.text_sum(f"{BETTER}\n{TESTER}"), new) and old != new
+    # A commit that changes nothing in the package's agents isn't worth a question. The lock keeps the one the text came from.
+    commit(server.root / "my-agents", {"agents.toml": f"{BETTER}\n{TESTER}".encode(), "config.toml": ABOUT.replace("1.0.0", "1.1.0").encode(), "README.md": b"x"})
+    before = snapshot(shop)
+    assert asink("update", "my-agents") == (0, f"Reading {address}\nmy-agents 1.1.0: nothing new.\n", "") and snapshot(shop) == before
+
+
+@not_on_windows
+def test_update_stays_at_a_tag_and_a_commit_but_not_at_a_branch(server, shop, asked, asink):  # noqa: F811
+    one = shared(server)
+    git_at(server.root / "my-agents", "tag", "--annotate", "-m", "x", "v1.0.0")
+    git_at(server.root / "my-agents", "branch", "v1")
+    git_at(server.root / "my-agents", "checkout", "-q", "--detach")
+    shared(server, BETTER, TESTER)
+    for rev, locked, stays in [
+        ("v1.0.0", "refs/tags/v1.0.0", " It stays at v1.0.0. For another version, change its rev in .asink/agents.toml, then run asink update."),
+        (one, one, f" It stays at {one[:12]}. For another version, change its rev in .asink/agents.toml, then run asink update."), ("v1", "refs/heads/v1", ""),
+    ]:
+        linked(shop, server.address, rev, locked, commit=one)
+        assert asink("update") == (0, f"Reading {server.address}\nmy-agents 1.0.0: nothing new.{stays}\n", "")
+
+
+@not_on_windows
+def test_update_goes_to_another_version_once_you_change_rev(server, shop, asked, asink):  # noqa: F811
+    from_link(server, shop, "v1.0.0")
+    git_at(server.root / "my-agents", "tag", "v1.0.0")
+    new = shared(server, BETTER, TESTER, about=ABOUT.replace("1.0.0", "1.1.0"))
+    git_at(server.root / "my-agents", "tag", "v1.1.0")
+    swap(shop / ".asink/agents.toml", "v1.0.0", "v1.1.0")
+    code, out, _ = asink("update")
+    assert code == 0 and "MOVED" not in out and out.startswith(
+        f"my-agents: NEW SOURCE: {server.address}@v1.0.0 -> {server.address}@v1.1.0\nReading {server.address}\nmy-agents 1.0.0 -> 1.1.0, from {server.address}, tag v1.1.0 at {new[:12]}\n== reviewer\n")
+    entry = source.read_lock(shop)["my-agents"]
+    assert (entry.origin.rev, entry.commit, entry.version) == ("refs/tags/v1.1.0", new, "1.1.0") and check(shop) == []
+
+
+@not_on_windows
+def test_a_tag_that_moved_is_said_first_and_last(server, shop, asked, asink):  # noqa: F811
+    old = from_link(server, shop, "v1.0.0")
+    git_at(server.root / "my-agents", "tag", "v1.0.0")
+    new = shared(server, BETTER, TESTER)
+    git_at(server.root / "my-agents", "tag", "--force", "v1.0.0")
+    asked["answer"] = False
+    code, out, _ = asink("update")
+    assert code == 0 and out.startswith(f"""Reading {server.address}
+my-agents: v1.0.0 MOVED. A version isn't meant to change, so find out why before you say yes.
+  It was at {old}
+  Now it's at {new}
+my-agents 1.0.0, from {server.address} at {new[:12]}
+== reviewer
+""")
+    assert rows(out)[0] == "MOVED        my-agents  v1.0.0, which isn't meant to change. Find out why before you say yes."
+    assert rows(out)[1].startswith("SAME VERSION my-agents  1.0.0") and asked["question"] == "Copy 1 changed agent into files you commit?" and check(shop) == []
+    asked["answer"] = True
+    assert asink("update")[0] == 0 and source.read_lock(shop)["my-agents"].commit == new and "MOVED" not in asink("update")[1]
+
+
+@not_on_windows
+def test_a_tag_that_moved_with_the_same_agents_only_says_so(server, shop, asked, asink):  # noqa: F811
+    old = from_link(server, shop, "v1.0.0")
+    git_at(server.root / "my-agents", "commit", "--quiet", "--allow-empty", "-m", "y")
+    git_at(server.root / "my-agents", "tag", "--annotate", "-m", "x", "v1.0.0")
+    before = snapshot(shop)
+    assert asink("update") == (0, f"""Reading {server.address}
+my-agents: v1.0.0 MOVED. Its agents are the same, so there's nothing to copy. But a version isn't meant to change.
+  It was at {old}
+  Now it's at {git_at(server.root / "my-agents", "rev-parse", "HEAD")}
+""", "")
+    assert asked["question"] is None and snapshot(shop) == before
+
+
+@not_on_windows
+def test_a_tag_that_is_a_branch_now_is_gone(server, shop, asked, asink):  # noqa: F811
+    from_link(server, shop, "v1.0.0")
+    git_at(server.root / "my-agents", "branch", "v1.0.0")
+    before = snapshot(shop)
+    assert asink("update") == (1, f"Reading {server.address}\n", f"asink: my-agents: v1.0.0 isn't a tag there any more. Set rev to another version, then run asink update.\n{NOTHING}")
+    assert snapshot(shop) == before and check(shop) == []
+
+
+@not_on_windows
+def test_text_and_lock_that_were_changed_together_are_found(server, shop, asked, asink):  # noqa: F811
+    one = from_link(server, shop)
+    entry = source.read_lock(shop)["my-agents"]
+    for text in (f"{BETTER}\n{TESTER}", f"{REVIEWER}\n{TESTER}\n{PLANNER}"):  # one that isn't there at all, too
+        write(shop / TEXT, text)
+        write(shop / LOCK, source.lock_text({"my-agents": source.replace(entry, sum=source.text_sum(text))}))
+        sync(shop)
+        assert check(shop) == []
+        code, out, _ = asink("update")
+        assert code == 0 and out.startswith(
+            f"Reading {server.address}\nmy-agents: still at {one[:12]}, but the text in this project isn't what's there. Someone changed it here.\nmy-agents 1.0.0, from {server.address} at {one[:12]}\n== ")
+        assert "SAME VERSION" not in out and rows(out) == ["CHANGED      reviewer  instructions" if text.startswith(BETTER) else "GONE         planner"]
+        assert (shop / TEXT).read_text() == f"{REVIEWER}\n{TESTER}" and check(shop) == []
+    # Also if the version you want was changed with them, to one that's the same commit.
+    git_at(server.root / "my-agents", "tag", "v1.0.0")
+    write(shop / TEXT, text)
+    write(shop / LOCK, source.lock_text({"my-agents": source.replace(entry, sum=source.text_sum(text))}))
+    swap(shop / ".asink/agents.toml", "git =", 'rev = "v1.0.0"\ngit =')
+    assert f"\nmy-agents: still at {one[:12]}, but the text in this project isn't what's there. Someone changed it here.\nmy-agents 1.0.0, from {server.address}, tag v1.0.0 at " in asink("update")[1]
+
+
+@not_on_windows
+def test_choosing_other_agents_from_a_link_isnt_a_change_by_someone(server, shop, asked, asink):  # noqa: F811
+    one = from_link(server, shop)
+    swap(shop / ".asink/agents.toml", "git =", 'agents = ["tester"]\ngit =')
+    code, out, _ = asink("update")
+    assert code == 0 and "Someone changed it" not in out and rows(out) == ["Not chosen here: reviewer", "GONE         reviewer"] and source.read_lock(shop)["my-agents"].commit == one
+    swap(shop / ".asink/agents.toml", '["tester"]', '["reviewer"]')
+    code, out, _ = asink("update")
+    assert code == 0 and "Someone changed it" not in out and "SAME VERSION" not in out and [row.split()[0] for row in rows(out)] == ["Not", "GONE", "NEW"] and check(shop) == []
+
+
+@not_on_windows
+def test_one_repository_that_cant_be_read_doesnt_stop_the_others(server, dev, shop, asked, asink):  # noqa: F811
+    gone, more = (server.address.replace("my-agents", name) for name in ("gone", "more"))
+    linked(shop, gone)
+    shared(server, PLANNER, about="", name="more")
+    add_to(shop / ".asink/agents.toml", f'\n[packages.more]\ngit = "{more}"\n\n[packages.near]\npath = "../near"\n')
+    write(dev / "near/agents.toml", QA)
+    code, out, err = asink("update")
+    assert code == 1 and err == (
+        f"asink: my-agents: can't read {gone}, so it stays as it is. The agents copied from it still work.\n  Git or the server said: repository '{gone}/' not found\n  {OFFLINE}\n  git ls-remote {gone}\n")
+    assert [line for line in out.splitlines() if line.startswith("Reading")] == [f"Reading {gone}", f"Reading {more}"] and [row.split()[:2] for row in rows(out)] == [["NEW", "planner"], ["NEW", "demo-qa"]]
+    assert check(shop) == [] and {*source.read_lock(shop)} == {"my-agents", "more", "near"}
+    # With nothing else to change, that's all.
+    code, out, err = asink("update")
+    assert code == 1 and out.endswith("more: nothing new.\nnear: nothing new.\n") and err.count("\n") == 4
+
+
+@not_on_windows
+@pytest.mark.parametrize("edit, so", [
+    (lambda root: swap(root / ".asink/agents.toml", 'git = "https', 'rev = "v2"\ngit = "https'), "nothing was copied from it. Run asink update again once asink can read it, or put its source back to {address}."),
+    (lambda root: (root / LOCK).unlink() or (root / TEXT).unlink(), (
+        "nothing was copied from it. If it was copied before, put .asink/agent-packages/ back with git. "
+        "If not, run asink update again once asink can read it, or delete [packages.my-agents] and each section with from for it.")),
+    (lambda root: (root / TEXT).unlink(), f"asink can't copy it again. Put {TEXT} back with git, or run asink update again once asink can read it."),
+    (lambda root: (root / LOCK).unlink(), f"asink can't copy it again. Put {LOCK} back with git, or run asink update again once asink can read it."),
+])
+def test_a_repository_that_cant_be_read_when_it_has_to_be(server, shop, asked, asink, edit, so):  # noqa: F811
+    address = server.address.replace("my-agents", "gone")
+    linked(shop, address)
+    edit(shop)
+    before = snapshot(shop)
+    code, out, err = asink("update")
+    assert code == 1 and err == (
+        f"asink: my-agents: can't read {address}, so {so.format(address=address)}\n  Git or the server said: repository '{address}/' not found\n  {OFFLINE}\n  git ls-remote {address}\n{NOTHING}")
+    assert out == ("" if "its source" not in so else f"my-agents: NEW SOURCE: {address} -> {address}@v2\n") + f"Reading {address}\n" and snapshot(shop) == before
+
+
+@not_on_windows
+def test_update_goes_from_a_folder_to_a_link_and_back(server, dev, shop, asked, asink):  # noqa: F811
+    one, address = shared(server), server.address
+    git_at(server.root / "my-agents", "branch", "v1.0.0")
+    copied(shop)
+    sync(shop)
+    origins, fork = ["../my-agents", address, f"{address}@v1.0.0", f"{address}@{one}", "../my-agents"], "asink can't tell whether that commit is in this repository or in someone's copy of it.\n"
+    lines = ['path = "../my-agents"\n', f'git = "{address}"\n', f'rev = "v1.0.0"\ngit = "{address}"\n', f'rev = "{one}"\ngit = "{address}"\n', 'path = "../my-agents"\n']
+    titles = [f"{address} at {one[:12]}\n", f"{address}, branch v1.0.0 at {one[:12]}\n", f"{address} at {one[:12]}\n{fork}", "~/dev/my-agents/agents.toml\n"]
+    for number, title in enumerate(titles):
+        swap(shop / ".asink/agents.toml", lines[number], lines[number + 1])
+        assert "its agents were copied from" in error_of(sync, shop)
+        reading = "" if number == 3 else f"Reading {address}\n"
+        assert asink("update") == (0, f"my-agents: NEW SOURCE: {origins[number]} -> {origins[number + 1]}\n{reading}my-agents 1.0.0, from {title}updated {LOCK}\n", "")
+        assert asked["question"] == f"The agents are the same. Update {LOCK}?" and sync(shop) == [] and check(shop) == []
+    assert (shop / LOCK).read_text() == source.lock_text({"my-agents": Locked(Origin("../my-agents"), "1.0.0", source.text_sum((shop / TEXT).read_text()))})
+    shutil.rmtree(dev / "my-agents")
+    write(shop / LOCK, source.lock_text({"my-agents": source.replace(source.read_lock(shop)["my-agents"], origin=Origin("", address), commit=one)}))
+    assert asink("update")[1].endswith(f"\nmy-agents: ../my-agents isn't on this computer, so nothing was copied from it. Put the folder there, or put its source back to {address}.\n")
+
+
+@not_on_windows
+def test_a_section_with_a_link_that_you_write_yourself_is_finished_by_update(server, shop, asked, asink):  # noqa: F811
+    one = shared(server)
+    write(shop / ".asink/agents.toml", f'[packages.mine]\ngit = "{server.address}"\nrev = "main"\n')
+    assert "haven't been copied yet. Run asink update." in error_of(sync, shop)
+    code, out, _ = asink("update")
+    assert code == 0 and out.startswith(f"Reading {server.address}\nmine 1.0.0, from {server.address}, branch main at {one[:12]}\n.asink/agent-packages/mine/agents.toml isn't there yet, so all of it is new.\n")
+    assert check(shop) == [] and source.read_lock(shop)["mine"].origin.rev == "refs/heads/main"
+
+
+@pytest.mark.parametrize("mark", [None, "CLAUDECODE"])
+def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_path, asked, asink, monkeypatch, mark):  # noqa: F811
+    program(tmp_path / "bin/git", f'touch "{home}/ran"')
+    if mark:
+        monkeypatch.setenv(mark, "1")
+    else:
+        monkeypatch.setattr(packages, "by_hand", lambda: False)
+    linked(shop, rev="v1.0.0")
+    swap(shop / ".asink/agents.toml", "v1.0.0", "v2.0.0")
+    unread = "my-agents: not read, since asink visits a repository only when you run it yourself, in a terminal.\n"
+    before = snapshot(shop)
+    code, out, err = asink("update")
+    assert (code, out) == (1, unread) and err.startswith("asink: nothing changed, since asink update asks you first, in a terminal.") and err.endswith(":\n asink update\n")
+    # It still shows what changed in folders.
+    write(dev / "near/agents.toml", PLANNER)
+    add_to(shop / ".asink/agents.toml", '\n[packages.near]\npath = "../near"\n')
+    before = snapshot(shop)
+    code, out, err = asink("update")
+    assert code == 1 and out.startswith(f"{unread}near, from ~/dev/near/agents.toml\n") and rows(out) == ["NEW          planner  can only read"] and err.endswith(":\n asink update\n")
+    assert not (home / "ran").exists() and snapshot(shop) == before
+
+
+def test_update_leaves_links_as_they_are_on_windows(dev, shop, home, tmp_path, asked, asink, monkeypatch):  # noqa: F811
+    program(tmp_path / "bin/git", f'touch "{home}/ran"')
+    monkeypatch.setattr(packages, "LINKS_WORK", False)
+    linked(shop)
+    write(dev / "near/agents.toml", PLANNER)
+    add_to(shop / ".asink/agents.toml", '\n[packages.near]\npath = "../near"\n')
+    said = "my-agents: asink can't read links on Windows yet, so update it on a Mac or Linux. The agents copied from it still work.\n"
+    code, out, err = asink("update")
+    assert (code, err) == (1, "") and out.startswith(said) and rows(out) == ["NEW          planner  can only read"] and check(shop) == []
+    swap(shop / ".asink/agents.toml", "git =", 'rev = "v2"\ngit =')
+    assert asink("update") == (1, (
+        f"my-agents: NEW SOURCE: {LINK} -> {LINK}@v2\nnear: nothing new.\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
+        f"Run asink update on a Mac or Linux, or put its source back to {LINK}.\n"), NOTHING)
+    assert not (home / "ran").exists()
+
+
+@not_on_windows
+def test_what_every_link_needs_is_said_once(server, shop, asked, asink, monkeypatch, tmp_path):  # noqa: F811
+    linked(shop, server.address)
+    add_to(shop / ".asink/agents.toml", f'\n[packages.more]\ngit = "{server.address}"\n')
+    path = os.environ["PATH"]
+    monkeypatch.setenv("PATH", str(tmp_path / "temp"))
+    assert asink("update") == (1, "", f"asink: links need git, and it isn't installed. See https://git-scm.com.\n{NOTHING}")
+    monkeypatch.setenv("PATH", path)
+    monkeypatch.setattr(links, "MOST_SECONDS", 0)  # but this is each one's own
+    err = asink("update")[2]
+    assert err == "".join(f"asink: {name}: reading {server.address} took over 0 seconds, so asink stopped it\n" for name in ("my-agents", "more")) + NOTHING
+
+
+@not_on_windows
+def test_an_older_version_in_a_repository_isnt_for_you_to_bring_up_to_date(server, shop, asked, asink):  # noqa: F811
+    from_link(server, shop)
+    swap(shop / LOCK, 'version = "1.0.0"', 'version = "1.1.0"')
+    write(shop / ".asink/agents.toml", (shop / ".asink/agents.toml").read_text().replace("git =", 'agents = ["reviewer", "planner"]\ngit ='))
+    assert f"asink: {server.address} has my-agents 1.0.0, which is older than the 1.1.0 here. If you do want the older one, here's what to fix first:\n" in asink("update")[2]
+
+
+@not_on_windows
+@pytest.mark.parametrize("words", [["update"], ["add", "{address}"]])
+def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home, words):  # noqa: F811
     over = threading.Event()
 
     def answer(_):
@@ -1250,9 +1528,12 @@ def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home):  # n
         over.wait(40)
 
     server.answers["my-agents"] = answer
+    if words == ["update"]:
+        linked(shop, server.address)
+        add_to(shop / ".asink/agents.toml", f'\n[packages.more]\ngit = "{server.address}"\n')
     before = snapshot(shop)
     ours, its = os.openpty()
-    program = [sys.executable, "-c", "import sys; from asink import cli; sys.exit(cli.main())", "add", server.address]
+    program = [sys.executable, "-c", "import sys; from asink import cli; sys.exit(cli.main())", *(word.format(address=server.address) for word in words)]
     process = subprocess.Popen([sys.executable, "-c", f"import os; os.login_tty({its}); os.execv({sys.executable!r}, {program!r})"], pass_fds=[its])
     os.close(its)
     started(home)
