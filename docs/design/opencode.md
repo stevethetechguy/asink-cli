@@ -1,6 +1,6 @@
 # OpenCode
 
-A design, ready to build, not built. Checked on 2026-12-28 in OpenCode 1.19.6 and 2.6.7, the newest of each line. **(T)** is tested on macOS with a stand-in for a model, **(S)** read in the source, **(D)** from the docs.
+A design, now built. Checked on 2026-12-28 in OpenCode 1.19.6 and 2.6.7, the newest of each line, and again there on asink's real output. **(T)** is tested on macOS with a stand-in for a model, **(S)** read in the source, **(D)** from the docs.
 
 It's the first tool after the present five. [The next five tools](tools.md) says why, and what to change in the code first.
 
@@ -29,7 +29,7 @@ model: "ollama/gpt-oss:20b"
 - **No `model` line if you give none.** `model: inherit` stops the agent in both versions (T).
 - **The model's name is written as it is,** in OpenCode's form, `provider/model` (T).
 - Both versions read this form (T). Neither fills in text such as `{env:NAME}` or `$ARGUMENTS` in an agent (T).
-- If you have an agent of the same name in the older folder, `.opencode/agent/`, asink's copy wins (T).
+- **An agent of yours with the same name in the older folder, `.opencode/agent/`, is an error.** OpenCode 2 took asink's copy 12 times out of 12, but OpenCode 1 took it 10 times out of 24, by chance (T).
 
 ## What asink refuses
 
@@ -74,13 +74,15 @@ Cheap, about 10 lines, so in the first release.
 - It reads `.opencode/agents/`. The name is the file's, if the file gives none.
 - It takes an agent with `mode: subagent` or `all`. Others are main agents, left out with that reason.
 - `description`, `model` and the text are kept. `color` and `temperature` go, as for other tools.
+- One with `mode: all` isn't checked, since it would no longer be a main agent too.
+- A file with one of OpenCode's own names is left out, and another tool's agent with such a name doesn't go to OpenCode.
 - A file with `permission`, `permissions` or `tools` isn't checked, and says what it would lose, as today. asink can't read nested fields, so many of these are left out with that reason.
 
 ## What changes in the code
 
 | File | Change |
 |---|---|
-| `paths.py` | OpenCode's row, and its folder at home |
+| `paths.py` | OpenCode's rows in `FORMATS`, one for each form of a copy, and in `TOOLS` |
 | `source.py` | An entry in `ASKS`, true for any agent with limits: `"limit {one} without overriding your own permission rules"`. `LIMITS["opencode"]` with it. The check for the tool's own names. |
 | `cli.py` | `render_markdown`: `mode`, and no `inherit`. The note in `init`. The words "Claude Code, Codex, ..." in `STARTER`, `CONFIG_HEADER` and the help. |
 | `importer.py` | `HARMLESS`, the name from the file, `mode` |
@@ -92,7 +94,7 @@ A new `CONFIG_HEADER` changes `config.toml` at the next `asink init`. Point to t
 1. The copy, whole, with and without a model, in a project and at home.
 2. Each kind of limit is an error that names OpenCode, and no file changes.
 3. Each of the seven names is an error, and is fine when OpenCode is left out.
-4. A project with the first five: `sync`, `init` and `check` change nothing after the upgrade.
+4. A project with the first five: `sync` and `check` change nothing after the upgrade, and `init` changes only the comment in `config.toml`, once.
 5. A first `init` with no terminal takes five tools.
 6. `.gitignore` gets the line only with OpenCode chosen. The same for the link check.
 7. Dropping OpenCode removes its copies, and only those.
@@ -101,7 +103,7 @@ A new `CONFIG_HEADER` changes `config.toml` at the next `asink init`. Point to t
 
 Many present tests loop over `TOOLS`, so they cover OpenCode too. Those that count five need a look.
 
-**Before the release,** in both versions: repeat the tests marked (T), on asink's real output, and once with a real model. [Open models](open-models.md) has that plan.
+**Before the release,** in both versions: once with a real model. The tests marked (T) are done on asink's real output, with the stand-in. [Open models](open-models.md) has that plan.
 
 ## Docs to change
 

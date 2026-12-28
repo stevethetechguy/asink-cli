@@ -8,7 +8,7 @@
 [![python](https://img.shields.io/pypi/pyversions/asink-cli?label=python)](https://pypi.org/project/asink-cli/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE)
 
-Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity. asink syncs subagents, skills, MCP servers, hooks and permissions across those tools, where each tool supports them.
+Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build, Antigravity and OpenCode. asink syncs subagents, skills, MCP servers, hooks and permissions across those tools, where each tool supports them.
 
 An agent is a set of instructions you save under a name, such as a code reviewer, so your AI tool can hand work to it. Each tool wants its agents in its own folder and format. You keep yours in one file, and asink writes each tool's copy.
 
@@ -54,7 +54,7 @@ It runs on macOS, Linux and Windows. Keep the `--python 3.14`: on an older Pytho
 
 ## Quick start
 
-1. In your project, run `asink init`. It asks which tools you use, with all five checked, so uncheck those you don't. Then it adds a hook to each one's settings that keeps the copies in sync.
+1. In your project, run `asink init`. It asks which tools you use. All but OpenCode start checked, so uncheck those you don't use. Then it adds a hook to each one's settings that keeps the copies in sync.
 
 2. Add an agent to `.asink/agents.toml`:
 
@@ -73,7 +73,7 @@ It runs on macOS, Linux and Windows. Keep the `--python 3.14`: on an older Pytho
 
 4. Start a new session in one of your tools, and ask it to use the reviewer agent.
 
-From then on, the copies update when a session starts and after the AI edits a file. Codex waits until you trust the hooks in `/hooks`, and Gemini CLI and Grok Build until you trust the folder.
+From then on, the copies update when a session starts and after the AI edits a file. Codex waits until you trust the hooks in `/hooks`, and Gemini CLI and Grok Build until you trust the folder. OpenCode can't run asink by itself, so its copies update when another of your tools does, or when you run `asink sync`.
 
 Commit `.asink/`, the copies and the settings files `init` changed, so every tool has every agent on a fresh clone. Everyone who works in the project should install asink. Without it, the copies still work, but each tool reports a failed hook.
 

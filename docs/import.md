@@ -30,7 +30,7 @@ Your originals are in .asink/imported/. Delete it once the new copies work for y
 - **Commit** `.asink/agents.toml` and the copies.
 - **Delete `.asink/imported/`** once the new copies work for you.
 
-asink reads the folders of the tools in `.asink/config.toml`. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
+asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
 
 If a project isn't yours, read an agent before you import it. Its text then goes to every tool you use.
 
@@ -48,6 +48,7 @@ An agent is checked already if it would keep every limit it has. Read the line o
 | `in Grok Build it starts no agents today, and would` | The `grok` command line lets an agent with `Agent(worker)` start none. asink writes `Agent`, which lets it start any. |
 | `sandbox_mode = "read-only" does nothing in Codex today, and would go` | The same, in Codex. The line says how to get that limit from asink. |
 | `Grok Build would also read Claude Code's copy, without all its limits` | Grok Build reads `.claude/agents/` too, and this agent wasn't there before. |
+| `would be a subagent only, not a main agent too` | In OpenCode, `mode: all` lets you pick the agent for a whole session too. asink writes only subagents. |
 
 Other notes don't uncheck a box:
 
@@ -59,7 +60,7 @@ Other notes don't uncheck a box:
 | `without color` | asink can't write that field, and the agent can do no more without it. In Codex, this includes a `sandbox_mode` of `workspace-write` or `danger-full-access`, which does nothing there. |
 | `already in .asink/agents.toml` | An earlier import stopped before its end. This one finishes it. |
 
-If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
+If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
 
 ## Agents that are left out
 
@@ -68,6 +69,8 @@ asink leaves out an agent it can't read for sure, rather than guess and miss a l
 - **Its name** has a capital letter, a space or an underscore, or more than 64 characters. asink doesn't rename it, since other agents may mention it.
 - **Its fields** aren't each on one line, as `name: value`. Put a value with a colon or another symbol in `"double quotes"`. Lists are fine.
 - **Its `tools` is empty,** which means no tools in Claude Code and every tool in Grok Build.
+- **It's a main agent in OpenCode,** which is any without `mode: subagent` or `mode: all`, or it changes one of OpenCode's own, such as `plan`.
+- **It sets permissions in OpenCode,** which take several lines. asink can't write limits there.
 - **It's a link,** or in a folder below the tool's folder of agents.
 - **Its name is taken** by an agent in `.asink/agents.toml` that isn't the same, or whose `tools` leave this tool out.
 - **It has too many fields, tools or MCP servers** for its line to say what would become of each.

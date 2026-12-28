@@ -8,7 +8,7 @@ import tomllib
 
 import pytest
 from test_asink import (  # noqa: F401, away and home are fixtures
-    BUILDER, LEADS_AWAY, QA, agent_with, away, home, link_away, make_project, opens_of, set_tools, snapshot, symlink, write,
+    BUILDER, LEADS_AWAY, QA, REPO_ROOT, agent_with, away, home, link_away, make_project, opens_of, set_tools, snapshot, symlink, write,
 )
 from test_packages import asked, changed, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
@@ -138,6 +138,9 @@ def test_any_limit_is_an_error_and_changes_nothing(tmp_path, monkeypatch, capsys
 
 def test_the_names_of_opencodes_own_agents():
     assert paths.FORMATS["opencode"].own_names == OWN_NAMES
+    page = (REPO_ROOT / "docs/agents.md").read_text(encoding="utf-8")
+    [names] = re.findall(r"In OpenCode, (.+?) are agents of its own", page)
+    assert tuple(re.findall(r"`([^`]+)`", names)) == OWN_NAMES
 
 
 @pytest.mark.parametrize("name", OWN_NAMES)

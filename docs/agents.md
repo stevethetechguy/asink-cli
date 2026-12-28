@@ -6,7 +6,7 @@ Each coding tool reads its agents from its own folder, in its own format: Markdo
 
 ## .asink/agents.toml
 
-Each agent is an `[agents.<name>]` section. The name is lowercase letters, digits and hyphens, but not one Windows keeps for a device, such as `con`, `nul` or `com1`, since its copies couldn't be files there.
+Each agent is an `[agents.<name>]` section. The name is lowercase letters, digits and hyphens, but not one Windows keeps for a device, such as `con`, `nul` or `com1`, since its copies couldn't be files there. In OpenCode, `build`, `plan`, `general`, `explore`, `compaction`, `title` and `summary` are agents of its own, and one of yours would replace it. So an agent with one of those names is an error there: rename it, or leave OpenCode out with `tools`.
 
 | Field | | |
 |---|---|---|
@@ -87,6 +87,7 @@ asink never writes a limit into a copy for a tool that won't enforce it. If an a
 - **Antigravity** gives every agent every MCP server you've set up there, whatever the agent's copy says.
 - **Grok Build**'s read-only mode takes away edits, commands and MCP servers together, and leaves the web on in its Terminal UI. Its Agents Window gives none of these agents the web, so `can = ["read", "web"]` is stricter there. Run from the `grok` command line, a read-only agent can't start another agent either, but it can still send a message to an agent in the session that has no limits, which may then act on it. When a whole Grok session runs as a read-only agent, with `GROK_AGENT=<name>`, its limit has no effect: it could still run commands when we tested it in Grok 2.0.25.
 - **Gemini CLI** reads `mcp_my_server_*` as a server named `my`, so it can't be given one with `_` in its name. None of its agents can start another.
+- **OpenCode** puts an agent's own permissions after yours, and the last one wins. So a limit would undo your own rules: when we tested 1.19.6 and 2.6.7, an agent limited to reading could read a file that the settings deny. An agent without limits follows your rules.
 
 The error names the tools and the fix:
 
@@ -106,7 +107,7 @@ Goose reads `.claude/agents/` too, and ignores the limits there. An agent that's
 model = { claude-code = "opus", codex = "gpt-6-luna", antigravity = "flash" }
 ```
 
-asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
+asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's starts with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
 
 ### Local agents
 
@@ -122,7 +123,7 @@ A local agent can't share its name with a project agent, and `.asink/agents.toml
 tools = ["claude-code", "codex"]
 ```
 
-asink writes copies and hooks only for those tools. To change them, run `asink init` again. The copies asink made for a tool you drop are removed, and its hook is taken out. If you edit the list instead, `asink sync` adds and removes the copies, but not the hooks, until you run `asink init`. If `config.toml` is missing, `sync` and `check` stop with an error rather than guess. In scripts and CI, `asink init --tools claude-code,codex` skips the checkboxes. Outside a terminal, plain `asink init` doesn't ask: it keeps the tools in `config.toml`, or on a first run, chooses all five.
+asink writes copies and hooks only for those tools. To change them, run `asink init` again. The copies asink made for a tool you drop are removed, and its hook is taken out. If you edit the list instead, `asink sync` adds and removes the copies, but not the hooks, until you run `asink init`. If `config.toml` is missing, `sync` and `check` stop with an error rather than guess. In scripts and CI, `asink init --tools claude-code,codex` skips the checkboxes. Outside a terminal, plain `asink init` doesn't ask: it keeps the tools in `config.toml`, or on a first run, chooses all but OpenCode. [What it writes](files.md) has each tool's name.
 
 To give an agent to only some of those tools, list them in its `tools` field:
 

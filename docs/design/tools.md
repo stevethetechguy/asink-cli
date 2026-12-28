@@ -1,6 +1,6 @@
 # The next five tools
 
-A design, not built. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
+A design. [OpenCode](opencode.md) is built, with what to change first, and the others aren't. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
 
 asink writes agents for five tools today. These are the next five: the most used open-source ones that read agent files.
 
@@ -37,7 +37,7 @@ GitHub Copilot isn't open source, so it's a candidate for later. Its CLI already
 
 Today, what's special about a tool is in `if` lines in `paths.py`, `cli.py`, `source.py` and `importer.py`. Five tools would each repeat the same work. So make it the first commit of OpenCode's release, with no change in what asink writes:
 
-1. **One row for each tool** in `paths.py`, with its name, format, folder, folder at home, settings files, extra lines in a copy, what `model` says when you give none, whether it reads subfolders, and names it can't take.
+1. **One row for each form of a copy** in `paths.py`, `FORMATS`, with its folder, folder at home, extra lines, what `model` says when you give none, whether the tool reads subfolders, and names it can't take. `TOOLS` stays as it is: a tool's name, its forms, since Grok Build has two, and its settings files.
 2. **`FIRST_TOOLS`,** today's five. A first `asink init` with no terminal chooses these. Later tools start unchecked.
 3. **A later tool is looked at only if you chose it.** That's for its `.gitignore` line and its check for network links. If you drop it, asink still removes its old copies, but skips a folder that leads to a network.
 4. **One answer for "not in this tool yet".** A hook, or an `ask` or `deny` rule, that would reach a later tool is an error that names the tool, since both are limits. An `allow` rule or an MCP server is a `note`.

@@ -57,7 +57,7 @@ asink sync --global      # adds an entry to each tool's settings
 | `actions` | required | `["shell"]`, the only one so far. |
 | `run` | required | The program, then its arguments, as a list. There's no shell, so put a pipe or `&&` in a script. It runs in your home folder. |
 | `timeout` | optional | Seconds, from 1 to 590. Without it, 30. All the hooks for one tool can add up to 590. |
-| `tools` | optional | The tools that get the hook. Without it, every tool in `~/.asink/config.toml`. Gemini CLI is an error, since hooks haven't been tested there, so if you use it, list the others here. |
+| `tools` | optional | The tools that get the hook. Without it, every tool in `~/.asink/config.toml`. Gemini CLI and OpenCode are an error, since hooks haven't been tested there, so if you use either, list the others here. |
 
 ## What a script gets, and what it can answer
 

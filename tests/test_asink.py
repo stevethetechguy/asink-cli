@@ -4912,9 +4912,21 @@ def test_the_examples_for_open_models_can_be_read():
     page = (REPO_ROOT / "docs/open-models.md").read_text(encoding="utf-8")
     examples = re.findall(r"^```(json|toml)\n(.*?)^```$", page, re.M | re.S)
     read = [json.loads(text) if kind == "json" else tomllib.loads(text) for kind, text in examples]
-    assert [kind for kind, _ in examples] == ["json", "toml", "toml", "toml"] and all(read)
-    [agent] = parse_agents(examples[-1][1])
-    assert agent.model.keys() == {"claude-code", "codex"}
+    assert [kind for kind, _ in examples] == ["json", "toml", "toml", "json", "toml", "toml"] and all(read)
+    [one], [other] = (parse_agents(text) for _, text in examples[-2:])
+    assert other.model.keys() == {"claude-code", "codex"}
+    provider, _, model = one.model["opencode"].partition("/")
+    assert model in read[3]["provider"][provider]["models"]
+
+
+def test_the_page_config_toml_links_to_has_each_tools_name_and_places():
+    [link] = re.findall(rf"{GITHUB}/blob/main/(\S+)", cli.CONFIG_HEADER)
+    rows = [row.strip("| ").split(" | ") for row in (REPO_ROOT / link).read_text(encoding="utf-8").splitlines() if row.startswith("| ")][1:]
+    assert [(name, tool.strip("`")) for name, tool, *_ in rows] == [(name, tool) for tool, (name, _, _) in cli.TOOLS.items()]
+    for (_, tool, agents, hooks) in rows:
+        _, formats, settings = cli.TOOLS[tool.strip("`")]
+        assert sorted(re.findall(r"`(\S+)/<name>", agents)) == sorted(paths.FORMATS[fmt].folder for fmt in formats)
+        assert {*settings} <= {*re.findall(r"`([^`]+)`", hooks)} and (hooks == "None") == (not settings)
 
 
 def test_every_accepted_risk_says_who_accepted_it_or_that_nobody_has():
