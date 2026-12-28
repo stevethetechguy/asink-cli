@@ -52,6 +52,17 @@ MOST_ABOUT = 200  # characters in a package's description
 MOST_NAME = 64  # in its name, and in those of its agents and the MCP servers they use
 OWN_AGENT = "https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own"  # the steps, for any change to a package's agent
 MOST_PACKAGES = 100  # in a project, since every sync reads each one's text
+MOST_LINKS = 20  # of those, from a link, since asink update visits each one
+MOST_ADDRESS, MOST_REV = 200, 100  # characters
+# An address, in the only form that git is given and a message repeats: what comes before the host, the host, and what comes after it. So it has no
+# login, no letters that look like others, and no .. that leads to another repository than the one you see.
+_HOST, _USER, _PART = r"[A-Za-z0-9][A-Za-z0-9.-]*", r"[A-Za-z0-9._][A-Za-z0-9._-]*", r"(?!\.\.?(?:/|\Z))(?:[A-Za-z0-9._~+-]|%20)+"
+ADDRESS = re.compile(
+    rf"(?P<before>https://|ssh://(?:{_USER}@)?)(?P<host>{_HOST})(?P<after>(?::[0-9]{{1,5}})?(?:/{_PART})+)"
+    rf"|(?P<user>{_USER}@)(?P<name>{_HOST})(?P<path>:/?{_PART}(?:/{_PART})*)"
+)
+REV = re.compile(rf"(?!-|refs/)[A-Za-z0-9._+/@-]{{1,{MOST_REV}}}")
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # a full id, in a repository with SHA-1 or SHA-256
 # An MCP server's name. "__" ends the server's name in Claude Code's names for its tools, so a _ is only ever
 # between other characters: github_ would give mcp__github___*, which could match the server github's too.
 SERVER = re.compile(r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*")
@@ -413,21 +424,65 @@ def _check_packages(packages: object, filename: str, local: bool) -> Iterator[st
     if len(packages) > MOST_PACKAGES:
         yield f"{filename}: has over {MOST_PACKAGES} packages, more than asink reads. Take some out."
         return
+    if sum(isinstance(fields, dict) and "git" in fields for fields in packages.values()) > MOST_LINKS:
+        yield f"{filename}: has over {MOST_LINKS} packages from links, more than asink reads. Take some out."
+        return
     for name, fields in packages.items():
         where = f"{filename}: [packages.{_safe(_short(name))}]"
         if problem := package_name_problem(name):
             yield f"{where}: {problem}"
         fields = fields if isinstance(fields, dict) else {}
-        unknown = fields.keys() - {"path", "agents"}
+        unknown = fields.keys() - {"path", "git", "rev", "agents"}
         for key in unknown:
-            yield f"{where}: unknown field {_safe(key, "'")}. The fields are path and agents. {NEWER}"
-        path, agents = fields.get("path", "." if unknown else None), fields.get("agents", ["all"])  # a newer asink may know what's there in place of path
-        if not isinstance(path, str) or not path.strip() or not path.isprintable():  # no line break, or character you can't see, is printable
-            yield f'{where}: needs path, the folder the package is in, such as path = "../my-agents"'
-        elif is_address(path):
-            yield f"{where}: path is a link, and links aren't supported yet. Clone the repository next to this project with git, and write that folder's path."
+            yield f"{where}: unknown field {_safe(key, "'")}. The fields are path, git, rev and agents. {NEWER}"
+        yield from (f"{where}: {problem}" for problem in _check_origin(fields, bool(unknown)))
+        agents = fields.get("agents", ["all"])
         if not isinstance(agents, list) or not agents or not all(isinstance(agent, str) and NAME.fullmatch(agent) for agent in agents):
             yield f'{where}: agents must be a list of names of agents in the package, such as ["reviewer"]. Without it, you get all of them.'
+
+
+def _check_origin(fields: dict, unknown: bool) -> Iterator[str]:
+    """What's wrong with where a package's section says it's from. unknown is whether it has a field a newer asink may know, in place of path or git."""
+    if "git" in fields:
+        if "path" in fields:
+            yield "has both path and git. A package is from one place, so take one of them out."
+        try:
+            read_address(fields["git"])
+        except ValueError as error:
+            yield str(error)
+    else:
+        path = fields.get("path", "." if unknown else None)
+        if not isinstance(path, str) or not path.strip() or not path.isprintable():  # no line break, or character you can't see, is printable
+            yield 'needs path, the folder the package is in, such as path = "../my-agents", or git, the address of its repository'
+        elif is_address(path):
+            yield 'path is a link. Write it as git = "...", in place of path.'
+    if "rev" in fields and "git" not in fields and not unknown:
+        yield "rev goes only with git, the address of a repository"
+    elif "rev" in fields and not (isinstance(fields["rev"], str) and REV.fullmatch(fields["rev"])):
+        yield f'rev must be a tag, a branch or a full commit id, such as rev = "v1.0.0": up to {MOST_REV} plain characters, without refs/ in front'
+
+
+def read_address(text: object) -> str:
+    """The address of a repository, with its host in lowercase. An error if it isn't as ADDRESS says, which never repeats it, since it may have a login."""
+    if not isinstance(text, str) or not text:
+        raise ValueError("the address must be a git repository's, such as https://github.com/you/my-agents")
+    if len(text) > MOST_ADDRESS:
+        raise ValueError(f"the address has over {MOST_ADDRESS} characters, more than asink takes")
+    if found := ADDRESS.fullmatch(text):
+        if page := re.fullmatch(r"(https://[^/]+/.+?)(?:/-)?/(?:tree|blob)/.+", text):
+            raise ValueError(f"the address is a page in the repository. The repository's own is {read_address(page[1])}")
+        before, host, after = (one or other for one, other in zip(found.group("before", "host", "after"), found.group("user", "name", "path")))
+        return f"{before}{host.lower()}{after}"
+    kind, there, rest = text.partition("://")
+    if (there and kind not in ("https", "ssh")) or re.match(r"[\w+.-]+::", text):
+        raise ValueError("the address must start with https:// or ssh://, or be like git@github.com:you/my-agents. asink reads no other kind: "
+                         "some can be changed on the way, and some run a command.")
+    login = (rest if there else text).partition("/")[0].rpartition("@")[0]
+    if ":" in login or login and kind == "https":
+        raise ValueError("the address has a login in it, which would be committed. Take it out: git uses the login it has already.")
+    if not there and not login:
+        raise ValueError("the address isn't whole. Write all of it, such as https://github.com/you/my-agents")
+    raise ValueError("the address can have only plain letters, digits, . and - in its host, and also / _ ~ + and %20 after it, with no .. or empty part")
 
 
 def is_address(text: str) -> bool:
@@ -570,20 +625,44 @@ def load_agents(root: Path, new: Mapping[str, str | None] = {}, skip: Collection
 
 
 @dataclass(frozen=True)
+class Origin:
+    """Where a package is from: its folder's path, or its repository's address, and the rev you gave, if any. The lock has git's full name for that,
+    such as refs/tags/v1.0.0, so that a branch can't take a tag's place."""
+    path: str = ""
+    git: str = ""
+    rev: str = ""
+
+    def __str__(self) -> str:
+        """For a message. An address is as it is, since read_address lets nothing through that could pass for asink's words."""
+        rev = re.sub(r"^refs/(tags|heads)/", "", self.rev)
+        return _named(self.path) if not self.git else f"{self.git}@{rev}" if rev else self.git
+
+    def short(self) -> str:
+        """The same, but a long one is cut."""
+        return _short(str(self)) if self.git else _named(_short(self.path))
+
+    def is_locked(self, locked: Origin) -> bool:
+        """Whether the lock's is the same, for one from agents.toml."""
+        revs = [self.rev] if not self.rev or COMMIT.fullmatch(self.rev) else [f"refs/tags/{self.rev}", f"refs/heads/{self.rev}"]
+        return (self.path, self.git) == (locked.path, locked.git) and locked.rev in revs
+
+
+@dataclass(frozen=True)
 class Package:
     """A [packages.<name>] section, and the sections that change its agents."""
     name: str
-    path: str
+    origin: Origin
     agents: tuple[str, ...] | None  # those you chose, or None for all of them
     changes: dict[str, dict]  # by the agent's name
 
 
 @dataclass(frozen=True)
 class Locked:
-    """What the lock says of a package's text here: where it's from, its version, if it has one, and its hash."""
-    path: str
+    """What the lock says of a package's text here: where it's from, its version, if it has one, its hash, and the commit it was in, if it's from a link."""
+    origin: Origin
     version: str
     sum: str
+    commit: str = ""
 
 
 def read_packages(root: Path, new: Mapping[str, str | None] = {}) -> list[Package]:
@@ -591,7 +670,7 @@ def read_packages(root: Path, new: Mapping[str, str | None] = {}) -> list[Packag
     data = parse_sections(_read_source(root, SOURCE, new) or "", SOURCE)
     return [
         Package(
-            name, fields["path"], tuple(fields["agents"]) if "agents" in fields else None,
+            name, Origin(fields.get("path", ""), read_address(fields["git"]) if "git" in fields else "", fields.get("rev", "")), tuple(fields["agents"]) if "agents" in fields else None,
             {agent: section for agent, section in data.get("agents", {}).items() if section.get("from") == name},
         )
         for name, fields in data.get("packages", {}).items()
@@ -625,8 +704,12 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
         return {}
     data = parse_sections(text, LOCK, f"Keep every package once. If both sides changed the same one, keep the side you keep of its text. Then run {_command(root, 'sync')}.")
     try:
-        lock = {name: Locked(entry["path"], entry.get("version", ""), entry["files"]["agents.toml"]) for name, entry in data["packages"].items()}
-        good = all(not name_problem(name) and isinstance(entry.path, str) and VERSION.fullmatch(entry.version or "0") for name, entry in lock.items())
+        lock = {
+            name: Locked(
+                Origin(*(entry.get(key, "") for key in ("path", "git", "rev"))), entry.get("version", ""), entry["files"]["agents.toml"], entry.get("commit", ""))
+            for name, entry in data["packages"].items()
+        }
+        good = all(not name_problem(name) and _good_origin(entry) and VERSION.fullmatch(entry.version or "0") for name, entry in lock.items())
         good = good and all(re.fullmatch("[0-9a-f]{64}", entry.sum) for entry in lock.values()) and load_toml(lock_text(lock) or "") == data
         good = good and (len(lock) <= MOST_PACKAGES or LOCK in new)  # as asink is about to write, one can also have those it then takes out
     except (AttributeError, KeyError, TypeError):
@@ -636,11 +719,25 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
     return lock
 
 
+def _good_origin(entry: Locked) -> bool:
+    """Whether asink could have written where an entry of the lock is from. lock_text then leaves out what doesn't go with a folder, or a link."""
+    origin, rev = entry.origin, re.sub(r"^refs/(tags|heads)/", "", entry.origin.rev)
+    if not origin.git:
+        return isinstance(origin.path, str)
+    try:
+        good = read_address(origin.git) == origin.git
+    except ValueError:
+        return False
+    named = rev == origin.rev  # as it's no tag or branch: then it's the commit itself, or you gave none
+    return good and bool(COMMIT.fullmatch(entry.commit)) and (rev in ("", entry.commit) if named else bool(REV.fullmatch(rev)))
+
+
 def lock_text(lock: dict[str, Locked]) -> str | None:
     """What the lock says for these, or None for none, since it's then not needed."""
     lines = ["# Written by asink add and asink update. Don't edit it. In a merge, keep every package once.", "version = 1"]
     for name, entry in sorted(lock.items()):
-        lines += ["", f"[packages.{name}]", f"path = {_string(entry.path)}", *([f"version = {_string(entry.version)}"] if entry.version else [])]
+        link = {"git": entry.origin.git, "rev": entry.origin.rev, "commit": entry.commit} if entry.origin.git else {"path": entry.origin.path}
+        lines += ["", f"[packages.{name}]", *(f"{key} = {_string(value)}" for key, value in (link | {"version": entry.version}).items() if value or key == "path")]
         lines.append(f'files = {{ "agents.toml" = "{entry.sum}" }}')
     return "\n".join(lines) + "\n" if lock else None
 
@@ -659,8 +756,9 @@ def _package_agents(root: Path, package: Package, entry: Locked | None, text: st
     where, rel, update = f"{SOURCE}: [packages.{package.name}]", package_rel(package.name), _command(root, "update")
     if entry is None:
         raise ValueError(f"{where}: its agents haven't been copied yet. Run {update}.")
-    if entry.path != package.path:
-        raise ValueError(f"{where}: path is {_named(_short(package.path))} here, but its agents were copied from {_named(_short(entry.path))}. Run {update}, or put it back.")
+    if not package.origin.is_locked(entry.origin):
+        what, then = ("its source", f"{update} to read the new one") if package.origin.git or entry.origin.git else ("path", update)
+        raise ValueError(f"{where}: {what} is {package.origin.short()} here, but its agents were copied from {entry.origin.short()}. Run {then}, or put it back.")
     if text is None or text_sum(text) != entry.sum:
         raise ValueError(f"{rel} isn't {'there' if text is None else 'as asink copied it'}. Put it back with git, or run {update}, which shows all of it as new.")
     return changed_agents(package, parse_agents(text, rel), f"isn't among those asink copied. Run {update}, or")

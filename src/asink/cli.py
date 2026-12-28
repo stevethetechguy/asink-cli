@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Collection, Iterator
 
@@ -239,7 +240,7 @@ def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[st
 
 def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[str, str | None]) -> Iterator[str]:
     """What to do about copies edited by hand: for those of your own agents, then for each package's."""
-    paths = {package.name: package.path for package in read_packages(root, new)}
+    origins = {package.name: package.origin for package in read_packages(root, new)}
     for package, (rels, names) in sorted(_by_package(agents, edited).items()):
         one = len(rels) == 1
         them, copies = ("it", "the copy") if one else ("them", "those copies")
@@ -251,7 +252,7 @@ def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[st
             yield f"{start} {keep} {' and '.join(sources)}. Then delete {copies} and run {_command(root, 'sync')}."
             continue
         yield (
-            f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {_named(_short(paths[package]))}, delete {copies} and run {_command(root, 'update')}. "
+            f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {replace(origins[package], rev='').short()}, delete {copies} and run {_command(root, 'update')}. "
             f"If that package isn't yours, make {f'{names[0]} your own agent' if len(names) == 1 else 'them your own agents'}: {OWN_AGENT}"
         )
 

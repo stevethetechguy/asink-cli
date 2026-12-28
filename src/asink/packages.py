@@ -24,7 +24,7 @@ from .paths import (
 )
 from .skills import make_changes
 from .source import (
-    CONFIG, DOES, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Locked, Package, Problems, _and, _count, _safe, _string, changed_agents,
+    CONFIG, DOES, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Locked, Origin, Package, Problems, _and, _count, _safe, _string, changed_agents,
     check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
     package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used,
@@ -393,7 +393,7 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         raise ValueError(f"the package's name can't be {_named(name, chr(34))}: {problem}. Give it one with --name.")
     if other := next((package for package in packages if package.name == name), None):
         update = _command(root, "update")
-        raise ValueError(f"{SOURCE} has a package named {name} already, from {_named(_short(other.path))}. For its changes, run {update}. "
+        raise ValueError(f"{SOURCE} has a package named {name} already, from {other.origin.short()}. For its changes, run {update}. "
                          f"To choose other agents, change its agents line in {SOURCE}, then run {update}. To add this one too, give it a name with --name.")
     _say(shown(f"{_titled(name, offer.version)}, from {offer.where}", root))
     if offer.about:
@@ -404,7 +404,7 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         if other := taken.get(agent.name):
             _say(f"left out  {agent.name}, since you have an agent with that name{f', from {other.package}' if other.package else ''}")
     offered = []
-    for agent in changed_agents(Package(name, path, None, {}), [agent for agent in offer.agents if agent.name not in taken], ""):
+    for agent in changed_agents(Package(name, Origin(path), None, {}), [agent for agent in offer.agents if agent.name not in taken], ""):
         if any(goes_to(agent, tool) for tool in tools):
             offered.append(agent)
         elif agent.tools and not {*agent.tools} & {*tools}:
@@ -429,9 +429,9 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         return
     theirs = [agent for agent in offer.agents if agent.name in names]
     changes = _settled(name, [agent.name for agent in theirs], grok)
-    package = Package(name, path, None if len(theirs) == len(offer.agents) else tuple(agent.name for agent in theirs), changes)
+    package = Package(name, Origin(path), None if len(theirs) == len(offer.agents) else tuple(agent.name for agent in theirs), changes)
     files = {SOURCE: _with_package((before[SOURCE] or b"").decode("utf-8", "surrogateescape"), package), package_rel(name): _text(theirs)}
-    files[LOCK] = lock_text(lock | {name: Locked(path, offer.version, text_sum(files[package_rel(name)]))})
+    files[LOCK] = lock_text(lock | {name: Locked(Origin(path), offer.version, text_sum(files[package_rel(name)]))})
     before[package_rel(name)] = _whole(root, package_rel(name))
     if (there := package_text(root, name)) is not None and (name not in lock or text_sum(there) != lock[name].sum):
         raise ValueError(f"{package_rel(name)} is there already, and isn't as asink copied it, so asink won't replace it. "
@@ -470,7 +470,7 @@ def _will_say(changes: dict[str, dict]) -> list[str]:
 def _with_package(source: str, package: Package) -> str:
     """agents.toml with a package's section at its end, and those of _settled for its agents."""
     agents = f"agents = {json.dumps(package.agents)}\n" if package.agents else ""
-    return _with_changes(source, package.changes, f"[packages.{package.name}]\npath = {_string(package.path)}\n{agents}")
+    return _with_changes(source, package.changes, f"[packages.{package.name}]\npath = {_string(package.origin.path)}\n{agents}")
 
 
 def _with_changes(source: str, changes: dict[str, dict], *sections: str) -> str:
@@ -526,17 +526,19 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
 def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) -> None:
     """Read one package, and show what changed in it. One with a problem is left as it is."""
     rel, entry = package_rel(package.name), so_far.lock.get(package.name)
-    moved, offer = entry is not None and entry.path != package.path, None
+    moved, offer = entry is not None and not package.origin.is_locked(entry.origin), None
     try:
         so_far.before[rel] = _whole(root, rel)
         text = package_text(root, package.name)
         old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
         if moved:  # said before anything there is opened
-            _say(shown(f"{package.name}: NEW SOURCE: {_named(entry.path)} -> {_named(package.path)}", root))
-        offer = read_package(*read_files(root, package.path))
+            _say(shown(f"{package.name}: NEW SOURCE: {entry.origin} -> {package.origin}", root))
+        if package.origin.git:
+            raise ValueError(f"{SOURCE}: [packages.{package.name}]: asink update can't read a link yet, so it stays as it is.")
+        offer = read_package(*read_files(root, package.origin.path))
         here = changed_agents(package, offer.agents, "isn't in the package now, so")
         new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
-        entries = so_far.lock | {package.name: Locked(package.path, offer.version, text_sum(_text(new)))}
+        entries = so_far.lock | {package.name: Locked(package.origin, offer.version, text_sum(_text(new)))}
         planned = so_far.files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
         grok, then = read_by_grok(here, so_far.tools), _by_name(old or [])
         changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
@@ -548,7 +550,7 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
         so_far.code, start = 1, f"{package.name}: {error}, so"
         gone = LOCK if not entry else rel  # with only one of the two, it was copied before
         if moved:
-            so_far.stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}.")
+            so_far.stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {entry.origin}.")
         elif not entry and text is None:
             so_far.stuck.append(f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
                                 f"If not, put the folder there, or delete [packages.{package.name}] and each section with from for it.")
@@ -562,7 +564,7 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
         so_far.said.update(problems)
         if problems and offer and entry and _older(offer.version, entry.version):  # the usual cause is a folder nobody brought up to date
             problems.insert(0, (
-                f"{_named(package.path)} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. Bring that folder up to date, "
+                f"{package.origin} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. Bring that folder up to date, "
                 "such as with git pull. If you do want the older one, here's what to fix first:"
             ))
         _say_problems(root, problems)
