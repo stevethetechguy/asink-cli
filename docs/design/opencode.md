@@ -29,7 +29,7 @@ model: "ollama/gpt-oss:20b"
 - **No `model` line if you give none.** `model: inherit` stops the agent in both versions (T).
 - **The model's name is written as it is,** in OpenCode's form, `provider/model` (T).
 - Both versions read this form (T). Neither fills in text such as `{env:NAME}` or `$ARGUMENTS` in an agent (T).
-- **An agent of yours with the same name in the older folder, `.opencode/agent/`, is an error.** OpenCode 2 took asink's copy 12 times out of 12, but OpenCode 1 took it 10 times out of 24, by chance (T).
+- **An agent of yours with the same name in the older folder, `.opencode/agent/`, is an error.** OpenCode 2 took asink's copy 12 times out of 12, but OpenCode 1 took it 10 times out of 24, by chance (T). It's no error if a link makes the two folders one.
 
 ## What asink refuses
 
@@ -65,6 +65,8 @@ OpenCode 2 reloads a changed agent by itself, and OpenCode 1 reads agents as it 
 
 As in [Change this first](tools.md#change-this-first): a first `asink init` with no terminal still takes the first five (OS5). The line `/.opencode/agents/*.local.md` goes in `.gitignore`, and the folder is checked for network links, only once OpenCode is chosen. OpenCode finds `helper.local.md` as `helper` (T).
 
+People may have copied or linked Claude Code's copies into `.opencode/agents/` before asink knew OpenCode. So while OpenCode isn't chosen, asink takes out only a file with its header, the line `mode: subagent` and a matching fingerprint, and none that a link leads to in another project with asink. That's also what goes when you drop OpenCode. A copy you edited stays, and asink says nothing about it.
+
 A teammate with an older asink gets today's error for an unknown tool, which says to upgrade.
 
 ## Import
@@ -76,7 +78,8 @@ Cheap, about 10 lines, so in the first release.
 - `description`, `model` and the text are kept. `color` and `temperature` go, as for other tools.
 - One with `mode: all` isn't checked, since it would no longer be a main agent too.
 - A file with one of OpenCode's own names is left out, and another tool's agent with such a name doesn't go to OpenCode.
-- A file with `permission`, `permissions` or `tools` isn't checked, and says what it would lose, as today. asink can't read nested fields, so many of these are left out with that reason.
+- A file with `permission`, `permissions` or `tools` is left out, since asink can't keep a limit there.
+- Agents in the older folder get one line, which says to move them.
 
 ## What changes in the code
 
@@ -97,7 +100,7 @@ A new `CONFIG_HEADER` changes `config.toml` at the next `asink init`. Point to t
 4. A project with the first five: `sync` and `check` change nothing after the upgrade, and `init` changes only the comment in `config.toml`, once.
 5. A first `init` with no terminal takes five tools.
 6. `.gitignore` gets the line only with OpenCode chosen. The same for the link check.
-7. Dropping OpenCode removes its copies, and only those.
+7. Dropping OpenCode removes its copies, and only those. Another tool's copies in its folder stay, by hand or by a link.
 8. A hook, a permission rule and an MCP server: two errors and a note.
 9. Import: a plain agent, a main agent, one with `permission`, and one with no `name`.
 

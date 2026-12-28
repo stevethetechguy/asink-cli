@@ -12,7 +12,7 @@ component "entries.py\nasink's entries in the tools' settings:\nsync hooks and y
 component "skills.py\nread_skills, plan_skills, make_changes" as skills
 component "hooks.py\napprove(), run_hooks(), hook_reply()" as hooks
 component "source.py\nload_agents, load_config, read_lock,\nGRANTS, LIMITS" as source
-component "paths.py\nfind_root, _inside, _apply, _named, shown,\nTOOLS, HOOK_FILES" as paths
+component "paths.py\nfind_root, _inside, _apply, _named, shown,\nTOOLS, FORMATS, HOOK_FILES" as paths
 component "~__main~__.py" as main
 
 main --> hooks : asink hook, and nothing else
