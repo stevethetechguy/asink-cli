@@ -12,13 +12,13 @@ from pathlib import Path
 from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
+    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, name_taken, package_rel, parse_agents,
     problems_in,
 )
 
 IMPORTED = ".asink/imported"  # where the originals are saved, each at its own path
 
-# What follows was tested in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25. For Gemini CLI and Antigravity, it's from their docs and source.
+# What follows was tested in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25. For the others, it's from their docs and source.
 # Read it again on each release: a tool that gives one of these another meaning could make asink lose a limit without a word.
 
 # The fields that an agent can do no more without. Any other, one that asink doesn't know included, may be a limit, so an agent with it isn't checked.
@@ -29,6 +29,7 @@ HARMLESS = {
     "cursor": {"is_background"},
     "grok": {"color", "effort", "background"},
     "antigravity": set(),
+    "opencode": {"color", "temperature"},
 }
 LOOSE_SANDBOXES = ("workspace-write", "danger-full-access")  # the sandbox_mode of an agent that nobody meant to limit. Codex ignores the field anyway.
 # Fields that look like limits, but that the tool ignores.
@@ -176,7 +177,7 @@ def _offer(
         agent, limits = own, [f"already in {source}"]
     else:
         # A tool that has another file in the way keeps it, and one that can't enforce the agent's limits doesn't get it.
-        apart += [tool for tool in tools if tool not in apart and in_the_way(tool)]
+        apart += [tool for tool in tools if tool not in apart and (in_the_way(tool) or name_taken(tool, base))]
         weak = [tool for tool in tools if tool not in apart and _unmet(tool, base)]
         goes = tuple(tool for tool in tools if tool not in (*apart, *weak))
         agent = replace(base, model={file.tool: file.agent.model[file.tool] for file in kept if file.agent.model}, tools=() if len(goes) == len(tools) else goes)
@@ -228,7 +229,7 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         _check_text(where, data)  # the whole file, so the line it gives is the file's own
         fields, body = _frontmatter(text)
     said = {"name": fields.pop("name", None), "description": fields.pop("description", None), "instructions": body}
-    if fmt == "cursor" and not said["name"]:
+    if fmt in ("cursor", "opencode") and not said["name"]:
         said["name"] = stem
     for key, value in said.items():
         if not isinstance(value, str) or not value.strip():
@@ -239,8 +240,13 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         raise ValueError(f"a name is lowercase letters, digits and hyphens. Change its name{f' to {_safe(better)}' if better else ''} there, then run asink import.")
     if len(name) > MOST_NAME:
         raise ValueError(f"its name has more than {MOST_NAME} characters. Give it a shorter one there, then run asink import.")
+    if name in FORMATS[fmt].own_names:
+        raise ValueError(f"changes {TOOLS[tool][0]}'s own agent {name}, so asink leaves it there.")
     if fmt == "gemini" and fields.pop("kind", "local") != "local":
         raise ValueError("is a remote agent, which asink can't copy.")
+    mode = fields.pop("mode", None) if fmt == "opencode" else "subagent"
+    if mode not in ("subagent", "all"):
+        raise ValueError("doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.")
     changes, without, model, readonly, can, mcp = [], [], fields.pop("model", None), False, None, None
     if model is not None and not isinstance(model, str):
         raise ValueError("model isn't text on one line.")
@@ -253,6 +259,8 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
             raise ValueError("tools is empty, which means no tools in one tool and every tool in another. List its tools, or take the field out.")
         if fmt in GRANTS:
             can, mcp, changes, without = _limits(fmt, fields.pop("tools"), tools)
+    if mode == "all":
+        changes.append("would be a subagent only, not a main agent too")
     lost = []
     for key in fields:
         shown = _safe(_short(key))

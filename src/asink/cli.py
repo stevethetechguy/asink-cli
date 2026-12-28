@@ -31,7 +31,7 @@ from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
     ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Problems, Unenforced,
-    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
+    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents, name_taken,
     load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used, watched_packages,
 )
@@ -39,12 +39,12 @@ from .source import (
 GITIGNORE_HEADER = "# asink: local agents and their copies"
 CONFIG_HEADER = """\
 # asink settings. Run {init} to change them with checkboxes, or edit this file.
-# tools: the tools that get a copy of each agent. They are claude-code, codex,
-# gemini-cli, grok-build and antigravity.
+# tools: the tools that get a copy of each agent. Their names are in
+# https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md
 """
 STARTER = """\
-# Your AI coding agents. asink copies each one into the format of Claude Code, Codex,
-# Gemini CLI, Grok Build and Antigravity. Add one like this, then run {sync}:
+# Your AI coding agents. asink copies each one into the format of each tool you
+# chose. Add one like this, then run {sync}:
 #
 # [agents.reviewer]
 # description = "Reviews code changes for bugs. Use after making edits."
@@ -176,7 +176,7 @@ def plan(
     agents = load_agents(root, files, skip) if agents is None else agents
     chosen, tools = tools is not None, load_config(root) if tools is None else tools
     refuse(_check_limits(root, agents, tools, chosen), Unenforced)
-    wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
+    wanted, limited, older = {}, {}, []  # the copies' text, the tool and agent of each one with limits, and where a tool may read another agent instead
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
             rel = _copy_path(root, fmt, agent.stem)
@@ -185,6 +185,8 @@ def plan(
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
+                if FORMATS[fmt].older:
+                    older.append((tool, f"{_at(root, FORMATS[fmt].folder).removesuffix('s')}/{agent.name}.md"))
     current, used = {}, _copy_folders(root, tools)
 
     def leads_away(folder: str, rel: str) -> bool:
@@ -237,6 +239,12 @@ def plan(
                f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
+    for _, rel in older:
+        _check_way(root, rel)
+    refuse(
+        f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. Move the file out, then run {_command(root, 'sync')}."
+        for tool, rel in older if os.path.lexists(root / rel)
+    )
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
         raise Problems([*_say_edited(root, edited, agents, files)])
@@ -288,7 +296,8 @@ def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | Non
 
 def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: bool) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
-    limited but not be. It names every such tool, and how to fix it. chosen is whether asink init gave the tools."""
+    limited but not be, or that has its name for an agent of its own. It names every such tool, and how to fix it. chosen is
+    whether asink init gave the tools."""
     unsettled = read_by_grok(agents, tools)
     for agent in agents:
         if agent.name in unsettled:
@@ -297,6 +306,8 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
         unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
         if not unmet:
+            if taken := [tool for tool in dict.fromkeys(tools) if goes_to(agent, tool) and name_taken(tool, agent)]:
+                yield _name_problem(agent, taken, [tool for tool in dict.fromkeys(agent.tools or tools) if tool not in taken])
             continue
         reasons = [f"{TOOLS[tool][0]} can't {ASKS[asks[0]][1].format(one='one' if i else 'an agent')}" for i, (tool, asks) in enumerate(unmet.items())]
         reason = ", and ".join(filter(None, [", ".join(reasons[:-1]), reasons[-1]]))
@@ -324,6 +335,15 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
         if "grok-build" in unmet and "claude-code" in rest and "claude-code" in tools:  # it reads .claude/agents/ too
             fix += f". Without its own copy, Grok Build can still load {agent.name}'s Claude Code copy, without all its limits"
         yield f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {reason}, so {agent.name} can't {limit} there. {fix[0].upper()}{fix[1:]}."
+
+
+def _name_problem(agent: Agent, taken: list[str], rest: list[str]) -> str:
+    """What's wrong with an agent that has the name of one of these tools' own, and how to fix it. rest is the other tools it goes to."""
+    names = _and([TOOLS[tool][0] for tool in taken])
+    fixes = [] if agent.package else ["rename it"]  # you can't rename a package's, only choose where it goes
+    fixes += [f"leave {names} out with tools = {json.dumps(rest)}"] if rest else []
+    fix = ", or ".join(fixes) or f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
+    return f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {agent.name} is the name of an agent of {names}'s own. {fix[0].upper()}{fix[1:]}."
 
 
 def _check_links(root: Path, wanted: dict[str, str]) -> set[tuple[int, int, str]]:
@@ -678,6 +698,16 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
     return make_changes(root, plan(root, tools, files))
 
 
+def no_hook_notes(root: Path, before: list[str]) -> list[str]:
+    """For each tool you've just chosen that can't run asink in a hook, when its copies update. before is the tools you had."""
+    tools = load_config(root)
+    others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
+    return [
+        f"note: {TOOLS[tool][0]} can't run asink by itself. Its copies update {others}when you run {_command(root, 'sync')}. {_command(root, 'watch')} does it as you edit."
+        for tool in tools if tool not in before and not TOOLS[tool][2]
+    ]
+
+
 # Importing the agents you already have.
 
 
@@ -1003,8 +1033,12 @@ def main(argv: list[str] | None = None) -> int:
                 tools = ask_tools(load_config(root, missing_ok=True))
             else:
                 tools = None  # not in a terminal, as in CI: keep config.toml as it is
+            try:
+                before = load_config(root)
+            except (OSError, ValueError):  # there's none yet, or it's broken, and --tools replaces it
+                before = []
             changes = init(root, tools)
-            for change in changes:
+            for change in [*changes, *no_hook_notes(root, before)]:
                 print(shown(change, root))
             code = add_rest(changes)
             if not code:  # or what's wrong is what to do next

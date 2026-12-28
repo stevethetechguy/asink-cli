@@ -71,15 +71,15 @@ Any other tool is withheld too, such as Claude Code's `TodoWrite`. By default, C
 
 asink never writes a limit into a copy for a tool that won't enforce it. If an agent goes to a tool that can't enforce its limits, `sync`, `check` and `init` stop with an error before any file changes:
 
-| | Claude Code | Gemini CLI | Grok Build | Codex | Antigravity |
-|---|---|---|---|---|---|
-| `can = ["read"]` | yes | yes | no | no | no |
-| `can = ["read", "web"]` | yes | yes | yes | no | no |
-| `can = ["read", "shell"]` | yes | yes | no | no | no |
-| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | no | no | no |
-| `can = ["read", "agents"]`, or any with `agents` | yes | no | no | no | no |
-| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no |
-| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no |
+| | Claude Code | Gemini CLI | Grok Build | Codex | Antigravity | OpenCode |
+|---|---|---|---|---|---|---|
+| `can = ["read"]` | yes | yes | no | no | no | no |
+| `can = ["read", "web"]` | yes | yes | yes | no | no | no |
+| `can = ["read", "shell"]` | yes | yes | no | no | no | no |
+| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | no | no | no | no |
+| `can = ["read", "agents"]`, or any with `agents` | yes | no | no | no | no | no |
+| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no |
+| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no |
 
 "Yes" means the tool withholds the tools for everything the agent doesn't list. It doesn't limit what a command does: with `shell`, an agent can still change files and reach the network, whether or not it has `edit` or `web`. Nor does it limit the agents that one with `agents` starts.
 

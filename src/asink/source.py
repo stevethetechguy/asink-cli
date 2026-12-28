@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path
 
-from .paths import FIRST_TOOLS, PACKAGES, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
+from .paths import FIRST_TOOLS, FORMATS, PACKAGES, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
 
 SOURCE = ".asink/agents.toml"
 # Agents in .asink/agents.local.toml are synced like the others, with .local in each
@@ -832,19 +832,28 @@ def _name_clashes(agents: list[Agent]) -> Iterator[str]:
 
 
 def goes_to(agent: Agent, tool: str) -> bool:
-    """Whether an agent goes to a tool in config.toml. A package's agent doesn't go to one that can't hold it to its limits, unless your own
-    tools name it, which is then an error, as for your own agents."""
-    return (not agent.tools or tool in agent.tools) and not (agent.package and not agent.placed and _unmet(tool, agent))
+    """Whether an agent goes to a tool in config.toml. A package's agent doesn't go to one that can't hold it to its limits, or has its name for an
+    agent of its own, unless your own tools name it, which is then an error, as for your own agents."""
+    return (not agent.tools or tool in agent.tools) and not (agent.package and not agent.placed and (_unmet(tool, agent) or name_taken(tool, agent)))
+
+
+def name_taken(tool: str, agent: Agent) -> bool:
+    """Whether a tool has an agent of its own with this one's name, which a copy would replace."""
+    return any(agent.name in FORMATS[fmt].own_names for fmt in TOOLS[tool][1])
 
 
 def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
-    """A line for each tool that asink leaves a package's agents out of, since it can't hold them to their limits."""
+    """A line for each tool that asink leaves a package's agents out of, since it can't hold them to their limits, or has their names for its own."""
     out: dict[tuple[str, str], list[str]] = {}
     for agent in agents:
         for tool in tools:
             if agent.package and (not agent.tools or tool in agent.tools) and not goes_to(agent, tool):
-                out.setdefault((tool, _unmet(tool, agent)[0]), []).append(agent.name)
-    return [f"{_and(names)} {'isn' if len(names) == 1 else 'aren'}'t in {TOOLS[tool][0]}, which can't {ASKS[ask][1].format(one='an agent')}" for (tool, ask), names in out.items()]
+                out.setdefault((tool, next(iter(_unmet(tool, agent)), "")), []).append(agent.name)
+    return [
+        f"{_and(names)} {'isn' if len(names) == 1 else 'aren'}'t in {TOOLS[tool][0]}, which "
+        + (f"can't {ASKS[ask][1].format(one='an agent')}" if ask else f"has {'an agent' if len(names) == 1 else 'agents'} of its own with {'that name' if len(names) == 1 else 'those names'}")
+        for (tool, ask), names in out.items()
+    ]
 
 
 def not_yet(tools: Collection[str], what: str) -> str:
@@ -1002,6 +1011,7 @@ ASKS: dict[str, tuple[Callable[[Agent], bool], str]] = {
     "some MCP": (lambda agent: bool(agent.mcp), "keep {one} to the MCP servers it names"),
     "MCP with _": (lambda agent: any("_" in server for server in agent.mcp or ()), "keep {one} to an MCP server with _ in its name"),
     "agents": (lambda agent: "agents" in (agent.can or ()), "let {one} with limits start other agents"),
+    "your rules": (lambda agent: agent.limited, "limit {one} without overriding your own permission rules"),
 }
 MCP_ASKS = ("some MCP", "MCP with _")
 # What each tool can't enforce, so an agent that asks it is an error there. A wrong gap here writes a copy that
@@ -1017,6 +1027,8 @@ LIMITS = {
     "grok-build": ("some MCP", "edits or commands, but no MCP", "no web", "agents"),
     # With any MCP server set up, it gives every agent every server, whatever the agent's tools say.
     "antigravity": ("no MCP",),
+    # An agent's own permissions come after yours there, and the last match wins. So one limited to reading reads a file that you deny.
+    "opencode": ("your rules",),
 }
 
 

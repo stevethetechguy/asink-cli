@@ -17,7 +17,7 @@ from asink.source import parse_agents
 
 ALL = tuple(cli.TOOLS)
 SAVED = ".asink/imported"
-CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY = (f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents"))
+CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE = (f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode"))
 
 
 def md(name="reviewer", fields="", text="Review it.\n", description="Reviews."):
@@ -482,6 +482,7 @@ def test_what_an_agent_may_do_is_said_in_words(tmp_path, fields, says):
     (CURSOR, "is_background: true", "is_background"),
     (GROK, "color: red\neffort: low\nbackground: true", "color, effort, background"),
     (ANTIGRAVITY, "model: gemini-9", "its model"),
+    (OPENCODE, "mode: subagent\ncolor: accent\ntemperature: 0.2", "color, temperature"),
 ])
 def test_what_an_agent_can_do_no_more_without_is_said_and_stays_checked(tmp_path, rel, fields, without):
     agent, checked, line = one(tmp_path, rel, md(fields=fields))
@@ -506,7 +507,7 @@ def test_every_tool_has_its_own_list_of_fields():
 def test_readonly_in_grok_build(tmp_path, rel):
     agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"))
     assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build")
-    assert "read-only, so not in Codex, Antigravity" in line
+    assert "read-only, so not in Codex, Antigravity, OpenCode" in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
         assert one(tmp_path, rel, md(fields=f"readonly: {unclear}"))[0] is None
@@ -517,10 +518,11 @@ def test_a_list_gemini_cli_would_read_otherwise_is_left_out(tmp_path, tools):
     assert "tools isn't a list asink can read" in one(tmp_path, GEMINI, md(fields=f"tools: {tools}"))[2]
 
 
-def test_a_name_can_come_from_the_file_in_the_agents_window_only(tmp_path):
-    text = md().replace("name: reviewer\n", "")
-    assert one(tmp_path / "1", CURSOR, text)[0].name == "reviewer"
-    assert "needs name" in one(tmp_path / "2", CLAUDE, text)[2]
+def test_a_name_can_come_from_the_file_in_the_agents_window_and_opencode_only(tmp_path):
+    text = md(fields="mode: subagent").replace("name: reviewer\n", "")
+    assert one(tmp_path / "1", CURSOR, text.replace("mode: subagent\n", ""))[0].name == "reviewer"
+    assert one(tmp_path / "2", OPENCODE, text)[0].name == "reviewer"
+    assert "needs name" in one(tmp_path / "3", CLAUDE, text)[2]
 
 
 @pytest.mark.parametrize("model, becomes", [("model: opus", {"claude-code": "opus"}), ("model: inherit", {}), ("model:", {})])
@@ -578,6 +580,51 @@ def test_codex_files_that_are_left_out(tmp_path, text, why):
 
 def test_a_remote_gemini_agent_is_left_out(tmp_path):
     assert "is a remote agent" in one(tmp_path, GEMINI, md(fields="kind: remote"))[2]
+
+
+# OpenCode's.
+
+
+def test_an_opencode_agent_is_imported_with_its_model(tmp_path, monkeypatch, asked):
+    original = md(fields="mode: subagent\nmodel: ollama/gpt-oss:20b")
+    root = project(tmp_path, {OPENCODE: original}, ("claude-code", "opencode"))
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  from {OPENCODE}"}
+    [agent] = parse_agents((root / ".asink/agents.toml").read_text())
+    assert (agent.model, agent.tools, agent.instructions) == ({"opencode": "ollama/gpt-oss:20b"}, (), "Review it.\n")
+    assert (root / SAVED / OPENCODE).read_text() == original and "\nmode: subagent\nmodel: \"ollama/gpt-oss:20b\"\n---\n" in (root / OPENCODE).read_text()
+    assert "\nmodel: inherit\n" in (root / CLAUDE).read_text() and check(root) == []
+
+
+@pytest.mark.parametrize("fields", ["", "mode: primary", "mode:", "mode: Subagent"])
+def test_a_main_agent_of_opencodes_is_left_out(tmp_path, fields):
+    assert one(tmp_path, OPENCODE, md(fields=fields)) == (
+        None, False,
+        f"{OPENCODE}: doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.",
+    )
+
+
+def test_an_opencode_agent_that_can_be_a_main_one_too_isnt_checked(tmp_path):
+    agent, checked, line = one(tmp_path, OPENCODE, md(fields="mode: all"))
+    assert agent.name == "reviewer" and not checked and line == f"would be a subagent only, not a main agent too; from {OPENCODE}"
+
+
+@pytest.mark.parametrize("field", ["permission", "permissions", "tools"])
+def test_an_opencode_agent_with_limits_isnt_checked_or_is_left_out(tmp_path, field):
+    agent, checked, line = one(tmp_path / "1", OPENCODE, md(fields=f"mode: subagent\n{field}: deny"))
+    assert agent and not checked and line == f"would lose {field}; from {OPENCODE}"
+    agent, _, line = one(tmp_path / "2", OPENCODE, md(fields=f"mode: subagent\n{field}:\n  edit: deny"))
+    assert agent is None and "line 6 isn't in the plain form asink reads" in line
+
+
+def test_agents_with_the_names_of_opencodes_own(tmp_path):
+    root = project(tmp_path, {".opencode/agents/plan.md": md("plan", "mode: subagent"), ".claude/agents/plan.md": md("plan"), ".claude/agents/build.md": md("build")}, ("claude-code", "opencode"))
+    found, left = find_agents(root, ["claude-code", "opencode"])
+    assert left == [".opencode/agents/plan.md: changes OpenCode's own agent plan, so asink leaves it there."]
+    assert {one.agent.name: (one.agent.tools, one.checked, one.line.partition("; from")[0]) for one in found} == {
+        name: (("claude-code",), True, "not in OpenCode, which keeps its own") for name in ("plan", "build")
+    }
 
 
 def test_folders_and_other_files(tmp_path):

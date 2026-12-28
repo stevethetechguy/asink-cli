@@ -19,6 +19,7 @@ PUSH = "[permissions.push]\nask = ['git push']\npartial = ['grok-build', 'antigr
 EVERYDAY = "[permissions.everyday]\nallow = ['git status']\nask = ['git push']\ndeny = ['npm publish']\npartial = ['grok-build', 'antigravity']\n"
 KEY = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"  # made up, and in two parts, so no scanner takes it for real
 KINDS = ("allow", "ask", "deny")
+RULED = tuple(tool for tool in cli.TOOLS if tool in permissions.RULED)  # every tool asink writes rules for
 posix = pytest.mark.skipif(os.name == "nt", reason="Windows gets other rules, tested on their own, and has no such modes or links")
 
 
@@ -41,7 +42,7 @@ def home(tmp_path, monkeypatch):
     return home
 
 
-def define(home, *sections, tools=tuple(cli.TOOLS)):
+def define(home, *sections, tools=RULED):
     write(home / ".asink/agents.toml", "".join(sections))
     write(home / ".asink/config.toml", f"tools = {json.dumps(list(tools))}\n")
 
@@ -142,7 +143,7 @@ def test_each_tool_gets_the_rules_it_takes(home, capsys):
 
 
 def test_every_tool_but_grok_build_has_a_place_for_rules():
-    assert {*permissions.SETTINGS, *permissions.OWN_FILES, "grok-build"} == set(cli.TOOLS)
+    assert {*permissions.SETTINGS, *permissions.OWN_FILES, "grok-build"} == {*RULED} == {*cli.TOOLS} - {"opencode"}
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="needs codex, whose execpolicy check only reads a rules file")

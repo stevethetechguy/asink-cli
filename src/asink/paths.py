@@ -28,6 +28,7 @@ class Format:
     model: str | None = "inherit"  # what a copy says if you give no model, or None for no such line
     subfolders: bool = True  # whether the tool finds agents in folders below this one too
     own_names: tuple[str, ...] = ()  # agents of the tool's own, which one of yours with the name would replace
+    older: bool = False  # whether the tool still reads the folder's older name too, without the s, and may take an agent there over a copy
 
 
 FORMATS = {
@@ -37,6 +38,11 @@ FORMATS = {
     "gemini": Format(".gemini/agents", fields=("kind: local",), subfolders=False),
     "antigravity": Format(".agents/agents", home=".gemini/config/agents"),
     "codex": Format(".codex/agents", suffix=".toml", model=None, subfolders=False),
+    # Without a mode, it's a main agent there too. A name of its own changes how each session starts, or replaces one of its agents.
+    "opencode": Format(
+        ".opencode/agents", home=".config/opencode/agents", fields=("mode: subagent",), model=None,
+        own_names=("build", "plan", "general", "explore", "compaction", "title", "summary"), older=True,
+    ),
 }
 MARKDOWN_FOLDERS = {fmt: form.folder for fmt, form in FORMATS.items() if form.suffix == ".md"}
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
@@ -52,6 +58,7 @@ TOOLS = {
     "gemini-cli": ("Gemini CLI", ["gemini"], [".gemini/settings.json"]),
     "grok-build": ("Grok Build", ["cursor", "grok"], [".grok/hooks/asink.json", ".cursor/hooks.json"]),
     "antigravity": ("Antigravity", ["antigravity"], [".agents/hooks.json"]),
+    "opencode": ("OpenCode", ["opencode"], []),  # it runs only plugins, in JavaScript, so no command of asink's
 }
 # Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once
 # you choose it, so an upgrade changes nothing for a project that doesn't use it.

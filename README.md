@@ -85,14 +85,14 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 
 ## What works where
 
-| | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity |
-|---|---|---|---|---|---|
-| Agents | yes | yes | yes | yes | yes |
-| Agents with `can = ["read"]` | yes | no | yes | only with `"web"` too | no |
-| Skills | yes | yes | yes | yes | yes |
-| MCP servers | yes | yes | yes | yes | no `bearer` or `headers` |
-| Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes |
-| Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` |
+| | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity | OpenCode |
+|---|---|---|---|---|---|---|
+| Agents | yes | yes | yes | yes | yes | yes |
+| Agents with `can = ["read"]` | yes | no | yes | only with `"web"` too | no | no |
+| Skills | yes | yes | yes | yes | yes | yes |
+| MCP servers | yes | yes | yes | yes | no `bearer` or `headers` | no |
+| Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes | no |
+| Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` | no |
 
 To limit an agent, list what it can do: `can = ["read"]` for one that only reads, or `can = ["read", "shell"]` for one that also runs commands. With `shell`, a command can still change files and reach the network. In Claude Code, `"agents"` lets it start other agents, even ones with fewer limits, so it can get done what it can't do itself. Where a tool can't enforce that, asink stops with an error. An agent with no limits can use every tool its session has. [More on limits, models and local agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md). Grok Build's limits have gaps: it also reads Claude Code's copies, without all their limits, and a limit has no effect when a whole session runs as that agent.
 
