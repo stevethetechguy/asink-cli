@@ -2734,7 +2734,7 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| A cloned project brings its own `git`, `ssh` or login helper | The project's folders and the active virtual environment's aren't on the PATH that finds git, or on git's own. Tested with `ssh`. | Mitigated |
+| A cloned project brings its own `git`, `ssh` or login helper | No folder of a clone in your home folder or around you, of the project or of the active virtual environment is on the PATH that finds git, or on git's own. Tested with `ssh`. | Partly |
 | An address or `rev` makes git run a command | The closed form, `--` before both, and `GIT_ALLOW_PROTOCOL`. Tested: without `--`, an address such as `--upload-pack=...` ran one. | Mitigated |
 | A project's own `.git/config`, as in a downloaded archive, runs a program | git never runs in the project. Tested: there, it ran one. | Mitigated |
 | Something in the package runs, or a link in it leads to your files | Nothing is checked out, and only plain files are read. Tested with a link and a folder in their place, and with filters. | Mitigated |
@@ -2743,7 +2743,8 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 | A hostile `https` server gets a login of yours | git gives one only to the host it's for, no redirect is followed, nothing asks you, and headers set for every host aren't sent. A setting that would add a login to a look-alike host is an error. A login you set up for every host in another way still goes there. | Partly |
 | On Windows, a server gets a form of your password | Links don't run there until the six tests pass | Mitigated |
 | A login is written to a file or shown | An address with one is refused and not printed. Git's words aren't shown if they have what may be a key. | Partly |
-| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. It asks before [a new host](#new-hosts). At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| A project's environment makes git run another program, or trust another certificate | Only a short list of variables reaches git, and none that leads into a clone or the project | Partly |
 | Someone changes the project's text and the lock together | The next `update` compares the text with the package's, whatever the lock says. Until then, only the pull request shows it. | Partly |
 | A tag is moved to other text, or replaced by a branch | `MOVED` with both full ids, or an error that the tag is gone. Not if the lock was changed too. | Partly |
 | A name that looks like another's, such as `micros0ft` | The whole address is shown, in plain letters. asink doesn't know who owns it. | Partly |
