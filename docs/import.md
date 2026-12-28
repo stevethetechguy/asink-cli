@@ -60,7 +60,7 @@ Other notes don't uncheck a box:
 | `without color` | asink can't write that field, and the agent can do no more without it. In Codex, this includes a `sandbox_mode` of `workspace-write` or `danger-full-access`, which does nothing there. |
 | `already in .asink/agents.toml` | An earlier import stopped before its end. This one finishes it. |
 
-If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
+If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
 
 ## Agents that are left out
 
@@ -68,9 +68,11 @@ asink leaves out an agent it can't read for sure, rather than guess and miss a l
 
 - **Its name** has a capital letter, a space or an underscore, or more than 64 characters. asink doesn't rename it, since other agents may mention it.
 - **Its fields** aren't each on one line, as `name: value`. Put a value with a colon or another symbol in `"double quotes"`. Lists are fine.
-- **Its `tools` is empty,** which means no tools in Claude Code and every tool in Grok Build.
+- **Its `tools` is empty,** which means no tools in Claude Code and every tool in Grok Build and Qwen Code.
 - **It's a main agent in OpenCode,** which is any without `mode: subagent` or `mode: all`, or it changes one of OpenCode's own, such as `plan`.
 - **It sets a limit in OpenCode,** with `permission`, `permissions` or `tools`. asink can't keep limits there.
+- **It lists an MCP server's tools in Qwen Code.** asink can't keep an agent to those there.
+- **Qwen Code doesn't load it,** for its name, or for instructions that are too short: see [Agents](agents.md#asinkagentstoml).
 - **It's a link,** or in a folder below the tool's folder of agents.
 - **Its name is taken** by an agent in `.asink/agents.toml` that isn't the same, or whose `tools` leave this tool out.
 - **It has too many fields, tools or MCP servers** for its line to say what would become of each.

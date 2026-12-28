@@ -45,12 +45,13 @@ Nothing is blocked, and each tool keeps the last good copies until the problem i
 | Grok Build, Terminal UI | You | The AI and you |
 | Grok Build, Agents Window | The AI | The AI |
 | Antigravity | The AI | The AI |
+| Qwen Code | The AI | The AI |
 
 OpenCode has no hook that runs asink, so it shows nothing. There, run `asink sync` or `asink check` yourself.
 
 After an edit, Antigravity's AI sees the problem after the tool's own output, which Antigravity passes to hooks from App 2.38 and CLI 1.5.22. Before those versions, the next session reports it.
 
-`codex exec` runs no session-start hooks, and Codex runs a project's hooks only after you trust them in `/hooks`. To stop a broken file before it reaches anyone else, run `asink check` in CI.
+`codex exec` runs no session-start hooks, and Codex runs a project's hooks only after you trust them in `/hooks`. Qwen Code runs them only after you approve them, or trust the folder. To stop a broken file before it reaches anyone else, run `asink check` in CI.
 
 ## CI and pre-commit
 
