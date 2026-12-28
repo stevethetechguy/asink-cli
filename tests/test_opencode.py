@@ -249,9 +249,9 @@ def test_a_hook_that_would_reach_opencode_is_an_error():
     hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
     start = ".asink/agents.toml: [hooks.guard]: asink doesn't add hooks to "
     for tools, message in [
-        (["codex", "opencode"], 'OpenCode yet, since they haven\'t been tested there. Leave it out with tools = ["codex"].'),
-        (["codex", "gemini-cli", "opencode"], 'Gemini CLI or OpenCode yet, since they haven\'t been tested there. Leave them out with tools = ["codex"].'),
-        (["opencode"], "OpenCode yet, since they haven't been tested there. Give the hook another tool, or remove it."),
+        (["codex", "opencode"], 'OpenCode yet. Leave it out with tools = ["codex"].'),
+        (["codex", "gemini-cli", "opencode"], 'Gemini CLI or OpenCode yet. Leave them out with tools = ["codex"].'),
+        (["opencode"], "OpenCode yet. Give the hook another tool, or remove it."),
     ]:
         with pytest.raises(ValueError) as error:
             hooks.check_hooks(hook, tools)
@@ -268,6 +268,15 @@ def test_a_limit_on_commands_that_would_reach_opencode_is_an_error(fields, tools
     with pytest.raises(ValueError) as error:
         permissions.check_permissions(rules, tools)
     assert str(error.value) == f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for OpenCode yet, so {message}"
+
+
+@pytest.mark.parametrize("command, tools", [
+    ("timeout", ["claude-code", "opencode"]), ("git push", ["grok-build", "opencode"]), ("git push", ["claude-code", "grok-build", "opencode"]),
+])
+def test_no_advice_on_a_limit_on_commands_is_to_give_it_to_opencode(command, tools):
+    # Each has something else wrong too, in a tool that the advice may be to leave out.
+    message = error_of(permissions.check_permissions, permissions.parse_permissions(f'[permissions.x]\ndeny = ["{command}"]\n'), tools)
+    assert message.count("[permissions.x]") == 2 and '"opencode"' not in message
 
 
 def test_partial_cant_accept_opencode():
@@ -298,6 +307,13 @@ def test_an_allow_and_an_mcp_server_that_would_reach_opencode_are_notes(home, mo
     said = run("check")
     assert "note   asink doesn't add MCP servers to OpenCode yet, so one and two aren't there. If you want them there, add them in OpenCode's own settings.\n" in said
     assert "note   [permissions.x]: asink doesn't write allow for Codex and OpenCode, so they may still ask about git status.\n" in said
+
+
+def test_a_server_that_goes_only_to_opencode_is_a_note_on_every_sync(home):  # noqa: F811
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['opencode']\n")
+    set_tools(home, "codex", "opencode")
+    note = "note: asink doesn't add MCP servers to OpenCode yet, so one isn't there. If you want it there, add it in OpenCode's own settings."
+    assert mcp.sync_servers(home) == mcp.sync_servers(home) == ([note], [])
 
 
 def test_a_server_that_a_tool_cant_take_is_never_told_to_go_to_opencode(home):  # noqa: F811

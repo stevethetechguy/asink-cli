@@ -655,7 +655,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
     except (OSError, ValueError) as error:
         return [], [_message(error)]
     changed = {name for plan in plans.values() for name, entry in plan.entries.items() if entry}
-    lines, notes, done = [], _missing_notes([server for server in servers if chosen or server.name in changed], tools), {**during}
+    lines, notes, done = [], _missing_notes([server for server in servers if chosen or server.name in changed or not _tools_of(server, tools)], tools), {**during}
     for tool, planned in plans.items():
         rel = SERVER_FILES[tool]
         try:

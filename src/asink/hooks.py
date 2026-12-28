@@ -153,11 +153,11 @@ def check_hooks(hooks: list[Hook], tools: list[str]) -> None:
     """An error if a hook goes to a tool that can't run it, before any entry is changed."""
     for hook in hooks:
         goes = [tool for tool in dict.fromkeys(tools) if not hook.tools or tool in hook.tools]
-        if untested := [tool for tool in goes if tool not in SHELL_TOOLS]:
+        if missing := [tool for tool in goes if tool not in SHELL_TOOLS]:
             rest = [tool for tool in dict.fromkeys(hook.tools or tools) if tool in SHELL_TOOLS]
             raise ValueError(
-                f"{SOURCE}: [hooks.{hook.name}]: {not_yet(untested, 'add hooks to')}, since they haven't been tested there. "
-                + (f"Leave {'it' if len(untested) == 1 else 'them'} out with tools = {json.dumps(rest)}." if rest else "Give the hook another tool, or remove it.")
+                f"{SOURCE}: [hooks.{hook.name}]: {not_yet(missing, 'add hooks to')}. "
+                + (f"Leave {'it' if len(missing) == 1 else 'them'} out with tools = {json.dumps(rest)}." if rest else "Give the hook another tool, or remove it.")
             )
     for tool in tools:
         hooks_for(tool, hooks)

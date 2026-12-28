@@ -611,11 +611,51 @@ def test_an_opencode_agent_that_can_be_a_main_one_too_isnt_checked(tmp_path):
 
 
 @pytest.mark.parametrize("field", ["permission", "permissions", "tools"])
-def test_an_opencode_agent_with_limits_isnt_checked_or_is_left_out(tmp_path, field):
-    agent, checked, line = one(tmp_path / "1", OPENCODE, md(fields=f"mode: subagent\n{field}: deny"))
-    assert agent and not checked and line == f"would lose {field}; from {OPENCODE}"
-    agent, _, line = one(tmp_path / "2", OPENCODE, md(fields=f"mode: subagent\n{field}:\n  edit: deny"))
-    assert agent is None and "line 6 isn't in the plain form asink reads" in line
+@pytest.mark.parametrize("limit", [": deny", ": {edit: deny}", ":\n  edit: deny", ":\n  - action: edit\n    effect: deny"])
+def test_an_opencode_agent_with_limits_is_left_out(tmp_path, field, limit):
+    assert one(tmp_path, OPENCODE, md(fields=f"mode: subagent\n{field}{limit}")) == (
+        None, False, f"{OPENCODE}: sets {field}, a limit that asink can't keep in OpenCode, so asink leaves it there.",
+    )
+
+
+def test_an_opencode_agent_whose_text_is_about_permissions_is_no_limit(tmp_path):
+    agent, checked, _ = one(tmp_path, OPENCODE, md(fields="mode: subagent", text="Write this:\npermission:\n  edit: deny\n"))
+    assert agent and checked
+
+
+def test_agents_in_opencodes_older_folder_get_a_line(home, tmp_path, monkeypatch, capsys, asked):  # noqa: F811
+    root = project(tmp_path / "project", {".opencode/agent/reviewer.md": md(fields="mode: subagent"), ".opencode/agent/more/tester.md": md("tester")}, ["claude-code", "opencode"])
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert capsys.readouterr().out == (
+        "left out  .opencode/agent/: OpenCode's older folder. Move its agents to .opencode/agents/, then run asink import.\nasink found no agents to import.\n"
+    )
+    project(home, {".config/opencode/agent/reviewer.md": md(fields="mode: subagent")}, ["opencode"])
+    assert cli.main(["import", "--global"]) == 0
+    assert capsys.readouterr().out.startswith("left out  ~/.config/opencode/agent/: OpenCode's older folder. Move its agents to ~/.config/opencode/agents/, then run asink import --global.\n")
+    (root / ".opencode/agent/reviewer.md").unlink()
+    assert len(find_agents(root, ["opencode"])[1]) == 1  # OpenCode reads the folders in it too
+    assert find_agents(root, ["claude-code"]) == ([], [])
+    (root / ".opencode/agent/more/tester.md").unlink()
+    assert find_agents(root, ["opencode"]) == ([], [])
+
+
+@pytest.mark.parametrize("to", [".opencode/agents", ".claude/agents"])
+def test_an_older_folder_that_links_to_one_asink_reads_gets_no_line(tmp_path, to):
+    root = project(tmp_path, {f"{to}/reviewer.md": md(fields="mode: subagent" if "opencode" in to else "")}, ["claude-code", "opencode"])
+    symlink(root / ".opencode/agent", root / to)
+    [found], left = find_agents(root, ["claude-code", "opencode"])
+    assert [file.rel for file in found.files] == [f"{to}/reviewer.md"] and left == []
+
+
+def test_an_import_that_an_agent_in_opencodes_older_folder_stops_says_to_import_again(tmp_path, monkeypatch, capsys, asked):
+    root = project(tmp_path, {CLAUDE: md(), ".opencode/agent/reviewer.md": md(fields="mode: subagent")}, ["claude-code", "opencode"])
+    before = everything(root)
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 1 and everything(root) == before
+    assert capsys.readouterr().err == (
+        "asink: OpenCode may read .opencode/agent/reviewer.md, in its older folder, instead of asink's copy of that agent. Move the file out, then run asink import again.\n"
+    )
 
 
 def test_agents_with_the_names_of_opencodes_own(tmp_path):
@@ -631,7 +671,8 @@ def test_folders_and_other_files(tmp_path):
     root = project(tmp_path, {
         ".claude/agents/team/a.md": md("a"), ".claude/agents/notes.txt": "", ".gemini/agents/_draft.md": md("b"), ".gemini/agents/sub/c.md": md("c"), ".claude/agents/.d.md": md("d"),
     })
-    assert find_agents(root, ["claude-code", "gemini-cli"]) == ([], [".claude/agents: asink doesn't read the 1 folder in it. Move an agent there up to .claude/agents itself."])
+    write(root / ".codex/agents/sub/e.toml", codex("e"))  # which Codex doesn't read, and nor does Gemini CLI its own
+    assert find_agents(root, ["claude-code", "codex", "gemini-cli"]) == ([], [".claude/agents: asink doesn't read the 1 folder in it. Move an agent there up to .claude/agents itself."])
 
 
 # The same name more than once.

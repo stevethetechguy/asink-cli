@@ -30,7 +30,7 @@ Your originals are in .asink/imported/. Delete it once the new copies work for y
 - **Commit** `.asink/agents.toml` and the copies.
 - **Delete `.asink/imported/`** once the new copies work for you.
 
-asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
+asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. The import says so if it finds any. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
 
 If a project isn't yours, read an agent before you import it. Its text then goes to every tool you use.
 
@@ -70,7 +70,7 @@ asink leaves out an agent it can't read for sure, rather than guess and miss a l
 - **Its fields** aren't each on one line, as `name: value`. Put a value with a colon or another symbol in `"double quotes"`. Lists are fine.
 - **Its `tools` is empty,** which means no tools in Claude Code and every tool in Grok Build.
 - **It's a main agent in OpenCode,** which is any without `mode: subagent` or `mode: all`, or it changes one of OpenCode's own, such as `plan`.
-- **It sets permissions in OpenCode,** which take several lines. asink can't write limits there.
+- **It sets a limit in OpenCode,** with `permission`, `permissions` or `tools`. asink can't keep limits there.
 - **It's a link,** or in a folder below the tool's folder of agents.
 - **Its name is taken** by an agent in `.asink/agents.toml` that isn't the same, or whose `tools` leave this tool out.
 - **It has too many fields, tools or MCP servers** for its line to say what would become of each.

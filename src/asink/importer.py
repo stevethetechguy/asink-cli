@@ -3,13 +3,14 @@ do there that it can't now, or would lose. cli.py asks you which to take, and ma
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home
+from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home, read_folders
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
     ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, name_taken, package_rel, parse_agents,
@@ -55,6 +56,7 @@ MCP_TOOL = {"claude": re.compile(r"mcp__(.+?)(?:__(.+))?"), "gemini": re.compile
 # A tool's name in a list. Claude Code splits text at commas and spaces too, but not in brackets.
 TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.compile(r"[\w*.-]+")}
 TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"]}
+OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2
 NAME_LINE = re.compile(rb"""^[ \t]*["']?name["']?[ \t]*[:=][ \t]*["']?([\w-]+)""", re.MULTILINE)
 
 
@@ -123,6 +125,11 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
             taken.setdefault(rel.casefold(), []).append(rel)
         if below:
             left.append(f"{folder}: asink doesn't read the {below} folder{'' if below == 1 else 's'} in it. Move an agent there up to {folder} itself.")
+    for tool, fmt, older in [(tool, fmt, older) for tool in TOOLS if tool in tools for fmt in TOOLS[tool][1] for older in read_folders(root, fmt)[1:]]:
+        with contextlib.suppress(OSError, ValueError):  # it isn't there, or a link takes it out of the project
+            place = _inside(root, older)
+            if (place.stat().st_dev, place.stat().st_ino) not in shared and any(place.glob("**/*.md")):  # not a folder read above, through a link
+                left.append(f"{older}/: {TOOLS[tool][0]}'s older folder. Move its agents to {_at(root, FORMATS[fmt].folder)}/, then run {_command(root, 'import')}.")
     for folders in shared.values():
         if len(folders) > 1 and any(original.rel.rpartition("/")[0] in folders for original in originals):  # replacing one would replace the other
             raise ValueError(f"{' and '.join(folders)} are one folder, through a link, so asink can't import from them. Remove the link, then run {_command(root, 'import')}.")
@@ -227,6 +234,8 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         body = fields.pop("developer_instructions", None)
     else:
         _check_text(where, data)  # the whole file, so the line it gives is the file's own
+        if fmt == "opencode" and (limit := OPENCODE_LIMIT.search(text.partition("\n---\n")[0])):  # first, since most take several lines
+            raise ValueError(f"sets {limit[1]}, a limit that asink can't keep in OpenCode, so asink leaves it there.")
         fields, body = _frontmatter(text)
     said = {"name": fields.pop("name", None), "description": fields.pop("description", None), "instructions": body}
     if fmt in ("cursor", "opencode") and not said["name"]:
