@@ -1,5 +1,5 @@
-"""Packages from a link: the address, what's written for it, running git, and reading a repository. Every server is on this computer, and nothing
-reads your git settings or ~/.ssh."""
+"""Packages from a link: the address, what's written for it, running git, reading a repository, and asink add. Every server is on this computer, and
+nothing reads your git settings or ~/.ssh."""
 import base64
 import http.server
 import itertools
@@ -17,12 +17,14 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from test_asink import QA, home, snapshot, write  # noqa: F401, home is a fixture
-from test_packages import LOCK, REVIEWER, SECTION, TESTER, TEXT, add_to, copied, dev, error_of, make, swap  # noqa: F401, dev is a fixture
+from test_packages import ABOUT, LOCK, PLANNER, REVIEWER, SECTION, TESTER, TEXT, add_to, asked, copied, dev, error_of, make, rows, swap  # noqa: F401, asked and dev are fixtures
+from test_packages import run as asink  # noqa: F401, a fixture too: git has the name run here
 
-from asink import cli, links, source
+from asink import cli, links, packages, source
 from asink.cli import check, sync
 from asink.source import NEWER, Locked, Origin
 
@@ -915,7 +917,7 @@ def test_a_big_answer_and_a_compressed_one(server, monkeypatch):
     git_at(folder, "config", "uploadpack.allowFilter", "true")
     assert read(server.address)[0].files == {"agents.toml": AGENTS}  # since the rest is never asked for
     monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
-    commit(folder, {"agents.toml": bytes(100 * 1024 ** 2)})  # 100 KB on the way
+    commit(folder, {"agents.toml": bytes(400 * 1024 ** 2)})  # 400 KB on the way, and over the limit for more than a second, since asink looks every 0.2 seconds
     assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
 
 
@@ -1077,3 +1079,228 @@ def test_a_key_with_a_passphrase_isnt_asked_for(sshd, home, tmp_path, monkeypatc
     use(key="locked")
     said = refused(address)
     assert "Permission denied (publickey)" in said and said.endswith(f"If your ssh key has a passphrase, run ssh-add first. {OFFLINE}\ngit ls-remote {address}") and not (home / "asked").exists()
+
+
+# asink add: packages.py.
+
+
+def shared(server, *agents, about=ABOUT, name="my-agents"):
+    """Commit a package in the server's repository, and give its id."""
+    return commit(server.root / name, {"agents.toml": "\n".join(agents or (REVIEWER, TESTER)).encode()} | ({"config.toml": about.encode()} if about else {}))
+
+
+@not_on_windows
+def test_add_copies_the_agents_from_a_repository(server, dev, asked, asink):  # noqa: F811
+    one, root, address = shared(server), dev / "shop", server.address
+    code, out, err = asink("add", address)
+    assert (code, err) == (0, "") and out.startswith(
+        f'Reading {address}\nmy-agents 1.0.0, from {address} at {one[:12]}\nIt says: "The agents I use everywhere."\n== reviewer\n+description = "Reviews code for bugs. Use after making changes."\n')
+    assert rows(out) == ["NEW          reviewer  read-only", "NEW          tester    can read, edit files and run commands"] and asked["question"] == "Copy 2 new agents into files you commit?"
+    assert out.endswith("updated .asink/agents.toml\ncopied  .asink/agent-packages/my-agents/agents.toml\nwrote .asink/agent-packages/lock.toml\n" + "".join(
+        f"wrote {folder}/agents/{name}.md\n" for name in ("reviewer", "tester") for folder in (".claude", ".gemini")))
+    assert (root / ".asink/agents.toml").read_text() == f'\n[packages.my-agents]\ngit = "{address}"\n'
+    assert source.read_lock(root) == {"my-agents": Locked(Origin("", address), "1.0.0", source.text_sum(f"{REVIEWER}\n{TESTER}"), one)}
+    # A teammate needs nothing but the project.
+    visits = len(server.seen)
+    shutil.rmtree(root / ".claude")
+    assert asink("sync")[:2] == (0, "wrote .claude/agents/reviewer.md\nwrote .claude/agents/tester.md\n") and check(root) == [] and len(server.seen) == visits
+    assert asink("add", address)[::2] == (1, (
+        f"asink: .asink/agents.toml has a package named my-agents already, from {address}. For its changes, run asink update. To choose other agents, change its agents line in "
+        ".asink/agents.toml, then run asink update. To add this one too, give it a name with --name.\n"))
+
+
+@not_on_windows
+@pytest.mark.parametrize("typed, rev, named", [
+    ("{address}?tab=readme-ov-file", "", ""), ("{address}#install", "", ""), ("{address}/", "", ""), ("{address}/?a=1#b", "", ""), ("{address}@v1.0.0", "v1.0.0", ", tag v1.0.0"), ("{address}/@v1.0.0#x", "v1.0.0", ", tag v1.0.0"),
+    ("{address}@main", "main", ", branch main"), ("{address}@a@b/c", "a@b/c", ", branch a@b/c"), ("{address}@{commit}", "{commit}", ""),
+])
+def test_what_you_can_paste_after_asink_add(server, dev, asked, asink, typed, rev, named):  # noqa: F811
+    one, root = shared(server, REVIEWER), dev / "shop"
+    git_at(server.root / "my-agents", "tag", "v1.0.0")
+    git_at(server.root / "my-agents", "branch", "a@b/c")
+    typed, rev = typed.format(address=server.address, commit=one), rev.format(commit=one)
+    code, out, _ = asink("add", typed)
+    fork = "asink can't tell whether that commit is in this repository or in someone's copy of it.\n" if rev == one else ""  # GitHub gives both
+    assert code == 0 and out.startswith(f"Reading {server.address}\nmy-agents 1.0.0, from {server.address}{named} at {one[:12]}\n{fork}It says: ")
+    assert (root / ".asink/agents.toml").read_text() == "\n[packages.my-agents]\n" + (f'rev = "{rev}"\n' if rev else "") + f'git = "{server.address}"\n'
+    assert source.read_lock(root)["my-agents"].origin.rev == {"": "", "v1.0.0": "refs/tags/v1.0.0", one: one}.get(rev, f"refs/heads/{rev}") and sync(root) == [] and check(root) == []
+
+
+AFTER = "after the @ goes a tag, a branch or a full commit id, such as @v1.0.0: up to 100 plain characters, without refs/ in front"
+
+
+@pytest.mark.parametrize("typed, said", [
+    ("https://github.com/you/x/tree/main", "the address is a page in the repository. The repository's own is https://github.com/you/x"), ("https://github.com/you/x/tree/main@v1", "the address is a page in the repository. The repository's own is https://github.com/you/x"),
+    ("https://me:hunter2@example.com/x", LOGIN), ("https://hunter2@example.com/x@v1", LOGIN), ("ssh://me:hunter2@example.com/x", LOGIN), ("me:hunter2@example.com/x", LOGIN), ("https://me:hunt/er2@github.com/x", FORM), ("https://hunt/er2@github.com/x", LOGIN),
+    ("http://example.com/hunter2", KIND), ("file:///hunter2", KIND), ("github.com/hunter2/x", WHOLE), ("gitlab.example.com/hunter2@v1", WHOLE), ("https://github.com", FORM), ("https://github.com/a/../x", FORM), ("https://-x/y", FORM),
+    ("https://github.com/you/x@", AFTER), ("https://github.com/you/x@-hunter2", AFTER), ("https://github.com/you/x@refs/heads/main", AFTER), ("git@github.com:you/x@v1^{}", AFTER), (f"https://github.com/you/x@{'x' * 101}", AFTER),
+])
+def test_an_address_add_doesnt_take_is_neither_visited_nor_repeated(shop, home, tmp_path, asked, asink, typed, said):  # noqa: F811
+    program(tmp_path / "bin/git", f'touch "{home}/ran"')
+    before = snapshot(shop)
+    assert asink("add", typed) == (1, "", f"asink: {said}\n") and "hunter2" not in said and not (home / "ran").exists() and snapshot(shop) == before
+
+
+@pytest.mark.parametrize("mark", [None, "CLAUDECODE"])
+def test_add_contacts_nothing_unless_a_person_runs_it(shop, home, tmp_path, asked, asink, monkeypatch, mark):  # noqa: F811
+    program(tmp_path / "bin/git", f'touch "{home}/ran"')
+    if mark:
+        monkeypatch.setenv(mark, "1")
+    else:
+        monkeypatch.setattr(packages, "by_hand", lambda: False)
+    do = "CLAUDECODE is set here, as an AI tool sets it for the commands it runs. Run this yourself, in a terminal of your own" if mark else "Run this in one"
+    before = snapshot(shop)
+    for typed, again in [
+        ([LINK], LINK), ([f"{LINK}@v1.0.0", "--name", "mine"], f"--name mine {LINK}@v1.0.0"), (["git@GitHub.com:you/a+b%20c.git@x@y"], "git@github.com:you/a+b%20c.git@x@y"), ([f"{LINK}?tab=$(x)"], LINK),
+    ]:
+        assert asink("add", *typed) == (1, "", f"asink: nothing changed, since asink add asks you first, in a terminal. {do}:\n asink add {again}\n")
+    assert asink("add", LINK, "--name", "x;y")[2] == "asink: the package's name can't be \"x;y\": a name is lowercase letters, digits and hyphens. Give it one with --name.\n"
+    assert not (home / "ran").exists() and snapshot(shop) == before
+
+
+def test_links_dont_work_on_windows_yet(shop, home, tmp_path, asked, asink, monkeypatch):  # noqa: F811
+    program(tmp_path / "bin/git", f'touch "{home}/ran"')
+    monkeypatch.setattr(packages, "LINKS_WORK", False)
+    for words, command in [(["add", LINK], "asink add"), (["add", "https://me:hunter2@example.com/x"], "asink add"), (["add", "--global", LINK], "asink add --global")]:
+        make(home)
+        assert asink(*words) == (1, "", f"asink: links don't work on Windows yet. Clone the repository with git, then add its folder: {command} ..\\my-agents\n")
+    assert not (home / "ran").exists()
+
+
+@not_on_windows
+def test_add_tries_once_more_with_git_at_the_end(server, dev, asked, asink):  # noqa: F811
+    # As GitLab sends an address without it to the one with it.
+    server.answers["mine"] = server.answers["gone"] = lambda answer: answer.reply(301, b"", ("Location", answer.path.replace("mine", "mine.git")), ("Content-Length", 0))
+    shared(server, about="", name="mine.git")
+    address = server.address.replace("my-agents", "mine")
+    code, out, _ = asink("add", f"{address}@main")
+    assert code == 0 and out.startswith(f"Reading {address}\nReading {address}.git\nmine, from {address}.git, branch main at ")
+    assert (dev / "shop/.asink/agents.toml").read_text() == f'\n[packages.mine]\nrev = "main"\ngit = "{address}.git"\n' and check(dev / "shop") == []
+    before = snapshot(dev)
+    address = server.address.replace("my-agents", "gone")
+    assert asink("add", address) == (1, f"Reading {address}\nReading {address}.git\n", (
+        f"asink: can't read {address}.git\n  Git or the server said: repository '{address}.git/' not found\n  {OFFLINE}\n  git ls-remote {address}.git\n"))
+    server.seen.clear()
+    server.answers["mine.git"] = server.answers["mine"]  # one that already has it isn't tried again
+    assert asink("add", server.address.replace("my-agents", "mine.git"))[0] == 1 and len(server.seen) == 1 and snapshot(dev) == before
+
+
+@not_on_windows
+def test_add_says_why_it_cant_read_a_repository(server, shop, asked, asink, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("COLUMNS", "60")
+    server.login = "x"
+    before = snapshot(shop)
+    code, out, err = asink("add", server.address)
+    assert (code, out) == (1, f"Reading {server.address}\n") and snapshot(shop) == before
+    # Each row starts with spaces, so it can't pass for a line of asink's, and the command is in one piece.
+    assert err.startswith(f"asink: can't read {server.address}\n  Git or the server said: ") and err.endswith(f"\n  git ls-remote {server.address}\n") and len(err.splitlines()) > 5
+    assert all(row.startswith("  ") and len(row) < 60 for row in err.splitlines()[1:-1])
+    assert [len(row) for row in packages._rows("  ", "x" * 60)] == [59, 5]
+
+
+@not_on_windows
+@pytest.mark.parametrize("files, said", [
+    ({"README.md": b"x"}, "{address} has no agents.toml, and no .asink/agents.toml, so it isn't a package, or a project that uses asink."),
+    ({"agents.toml": AGENTS, ".asink/agents.toml": AGENTS}, "{address} has both agents.toml and .asink/agents.toml, and a link can't say which one you mean. Clone the repository, and add the folder you want."),
+    ({".asink/agents.toml": b"[agents.x]\n"}, ".asink/agents.toml in {address}: [agents.x]: needs description"),
+    ({"agents.toml": AGENTS, "config.toml": b"[package]\nname = 1\n"}, "config.toml in {address}: [package]: name must be text"),
+    ({"agents.toml": AGENTS.replace(b"Write tests", b"Use ghp_abcdefgh1234")}, "agents.toml in {address}: [agents.tester]: has what may be a key, which asink won't show or copy. Take it out."),
+])
+def test_a_repository_that_isnt_a_package(server, shop, asked, asink, files, said):  # noqa: F811
+    commit(server.root / "my-agents", files)
+    before = snapshot(shop)
+    code, _, err = asink("add", server.address)
+    assert code == 1 and err.splitlines()[0].startswith(f"asink: {said.format(address=server.address)}") and "ghp_" not in err and snapshot(shop) == before
+
+
+@not_on_windows
+def test_a_package_from_a_link_is_named_by_itself_or_its_address(server, dev, asked, asink):  # noqa: F811
+    shared(server, REVIEWER, about="", name="Mine.git")
+    address = server.address.replace("my-agents", "Mine.git")
+    assert "the package's name can't be \"Mine\"" in asink("add", address)[2]
+    assert asink("add", address, "--name", "mine")[0] == 0 and [*source.read_lock(dev / "shop")] == ["mine"]
+
+
+@not_on_windows
+def test_links_that_two_branches_added_are_both_there_after_a_merge(server, dev, asked, asink):  # noqa: F811
+    # With the same version and the same choice of agents, only the address differs, so it's the last line of each section.
+    root = dev / "shop"
+    for name, agent in (("api", REVIEWER), ("docs", TESTER)):
+        shared(server, agent.replace("[agents.", f"[agents.{name}-"), PLANNER, about="", name=name)
+        git_at(server.root / name, "tag", "v1.0.0")
+    git_at(root, "init", "-q", "-b", "main"), git_at(root, "add", "-A"), git_at(root, "commit", "-qm", "x")
+    asked["choose"] = ["api-reviewer", "docs-tester"]
+    for name in ("api", "docs"):
+        git_at(root, "checkout", "-qb", name, "main")
+        assert asink("add", server.address.replace("my-agents", name) + "@v1.0.0")[0] == 0
+        git_at(root, "add", "-A"), git_at(root, "commit", "-qm", "x")
+    with pytest.raises(subprocess.CalledProcessError):
+        git_at(root, "merge", "-q", "api")
+    for rel in (".asink/agents.toml", LOCK):
+        write(root / rel, re.sub(r"(?m)^(<<<<<<<|=======|>>>>>>>).*\n", "", (root / rel).read_text()))
+    assert asink("sync")[0] == 0 and check(root) == [] and [package.origin.rev for package in source.read_packages(root)] == ["v1.0.0"] * 2
+
+
+@not_on_windows
+def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home):  # noqa: F811
+    over = threading.Event()
+
+    def answer(_):
+        write(home / "started", "1\n")
+        over.wait(40)
+
+    server.answers["my-agents"] = answer
+    before = snapshot(shop)
+    ours, its = os.openpty()
+    program = [sys.executable, "-c", "import sys; from asink import cli; sys.exit(cli.main())", "add", server.address]
+    process = subprocess.Popen([sys.executable, "-c", f"import os; os.login_tty({its}); os.execv({sys.executable!r}, {program!r})"], pass_fds=[its])
+    os.close(its)
+    started(home)
+    first = os.read(ours, 10_000)  # or the key throws it away
+    os.write(ours, b"\x03")
+    try:
+        said, code = ended(process, ours)
+    finally:
+        over.set()
+    assert code == 130 and (first + said).replace(b"\r", b"").decode().replace("^C", "") == f"Reading {server.address}\n\nCancelled. Nothing changed.\n"  # after what the terminal shows for the key
+    assert len(server.seen) == 1 and left_running(server) == [] and snapshot(shop) == before
+
+
+# Everything else in asink.
+
+
+ONLY_ADD_AND_UPDATE = """
+import sys
+used = open(sys.argv.pop(1), "w", buffering=1)  # each line at once, since asink hook ends without a last one
+sys.addaudithook(lambda event, given: event == "subprocess.Popen" and print("ran", given[0], file=used) or event == "import" and given[0].endswith("links") and print("loaded", given[0], file=used))
+from asink import cli
+print("started", file=used)
+if sys.argv[1] == "links":
+    from asink import links
+    links._git("x").__enter__()
+elif sys.argv[1] == "watch":
+    from test_asink import run_watch
+    from pathlib import Path
+    run_watch(Path.cwd(), lambda: Path(".asink/agents.toml").write_text(Path(".asink/agents.toml").read_text() + "\\n"))
+else:
+    try:
+        cli.main(sys.argv[1:])
+    except SystemExit:
+        pass
+"""
+
+
+@pytest.mark.parametrize("words", [["sync"], ["check"], ["watch"], ["sync", "--hook", "SessionStart"], ["sync", "--hook", "PostToolUse"], ["init", "--tools", "claude-code"], ["hook", "--global", "claude-code", "before-tool"], ["update"], ["add", LINK], pytest.param(["links"], marks=not_on_windows)])
+@pytest.mark.parametrize("edit", ["", "v1.1.0"])
+def test_nothing_else_loads_links_or_starts_git(shop, tmp_path, words, edit):
+    # Nor do add and update, if nobody is at a terminal. edit is a rev that isn't the lock's, which only update can put right.
+    linked(shop, rev="v1.0.0")
+    sync(shop)
+    if edit:
+        swap(shop / ".asink/agents.toml", "v1.0.0", edit)
+    if words != ["links"]:
+        program(tmp_path / "bin/git", "exit 1")  # so no real host is asked, if this ever fails
+    path = os.pathsep.join([str(Path(links.__file__).parents[1]), str(Path(__file__).parent)])
+    subprocess.run([sys.executable, "-c", ONLY_ADD_AND_UPDATE, tmp_path / "used", *words], env={**os.environ, "PYTHONPATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    said = (tmp_path / "used").read_text()
+    assert ("loaded asink.links\nran " in said) if words == ["links"] else said == "started\n"

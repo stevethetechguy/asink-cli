@@ -63,6 +63,7 @@ ADDRESS = re.compile(
     rf"|(?P<user>{_USER}@)(?P<name>{_HOST})(?P<path>:/?{_PART}(?:/{_PART})*)"
 )
 REV = re.compile(rf"(?!-|refs/)[A-Za-z0-9._+/@-]{{1,{MOST_REV}}}")
+HAS_LOGIN = "the address has a login in it, which would be committed. Take it out: git uses the login it has already."
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # a full id, in a repository with SHA-1 or SHA-256
 # An MCP server's name. "__" ends the server's name in Claude Code's names for its tools, so a _ is only ever
 # between other characters: github_ would give mcp__github___*, which could match the server github's too.
@@ -480,7 +481,7 @@ def read_address(text: object) -> str:
                          "some can be changed on the way, and some run a command.")
     login = (rest if there else text).partition("/")[0].rpartition("@")[0]
     if ":" in login or login and kind == "https":
-        raise ValueError("the address has a login in it, which would be committed. Take it out: git uses the login it has already.")
+        raise ValueError(HAS_LOGIN)
     if not there and not login:
         raise ValueError("the address isn't whole. Write all of it, such as https://github.com/you/my-agents")
     raise ValueError("the address can have only plain letters, digits, . and - in its host, and also / _ ~ + and %20 after it, with no .. or empty part")

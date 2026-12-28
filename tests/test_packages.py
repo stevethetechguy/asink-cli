@@ -1021,7 +1021,8 @@ def test_a_network_path_is_never_opened(dev, asked, run, home, away, monkeypatch
 def test_a_folder_is_known_by_how_it_starts(dev, asked, run, typed):
     package(dev / "shop" / typed)
     beside, inside = (f'"{path}"' if "@" in path else path for path in (f"../{typed}", f"./{typed}"))
-    assert run("add", typed) == (1, "", f"asink: Give the folder's path: {beside} if it's next to this project, {inside} if it's inside it.\n")
+    more = " For a repository, give its whole address, such as https://github.com/you/my-agents." if typed == "acme/reviewer" else ""  # as some tools take for GitHub's
+    assert run("add", typed) == (1, "", f"asink: Give the folder's path: {beside} if it's next to this project, {inside} if it's inside it.{more}\n")
 
 
 @pytest.mark.parametrize("typed, path", [
@@ -1046,14 +1047,6 @@ def test_a_path_is_from_the_project_wherever_you_type_it(dev, asked, run, monkey
     monkeypatch.chdir(dev / "my-agents/project")
     assert run("add", "..")[0] == 0
 
-
-@pytest.mark.parametrize("link", [
-    "https://github.com/acme/x", "https://me:hunter2@example.com/x", "ssh://git@hunter2/x", "git@github.com:hunter2/x", "hunter2@example.com:x", "me:hunter2@example.com/x", "github.com/hunter2/x", "file:///hunter2", "gitlab.example.com/hunter2",
-])
-def test_a_link_isnt_supported_yet_and_isnt_repeated(dev, asked, run, link):
-    # People paste ones with a token in them.
-    assert run("add", link) == (1, "", (
-        "asink: links aren't supported yet. Clone the repository next to this project with git, then add its folder: asink add ../my-agents\n"))
 
 
 # What you see.

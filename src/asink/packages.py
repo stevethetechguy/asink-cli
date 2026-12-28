@@ -1,5 +1,6 @@
-"""Packages: agents from a folder outside the project. asink add and asink update read that folder, show you the text and what changed, and copy it into
-.asink/agent-packages/ once you say yes. Everything else in asink reads only that copy, through source.py. cli.py gives plan(), and the checkboxes."""
+"""Packages: agents from a folder outside the project, or from a git repository. asink add and asink update read it, show you the text and what changed, and
+copy it into .asink/agent-packages/ once you say yes. Everything else in asink reads only that copy, through source.py. cli.py gives plan(), and the
+checkboxes, and links.py reads a repository."""
 
 from __future__ import annotations
 
@@ -24,9 +25,9 @@ from .paths import (
 )
 from .skills import make_changes
 from .source import (
-    CONFIG, DOES, FILES, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Locked, Origin, Package, Problems, _and, _count, _safe, _string, changed_agents,
-    check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
-    package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages,
+    COMMIT, CONFIG, DOES, FILES, HAS_LOGIN, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_REV, MOST_SOURCE, OWN_AGENT, REV, SOURCE, Agent, Locked, Origin, Package, Problems, _and,
+    _count, _safe, _string, changed_agents, check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
+    package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_address, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used,
 )
 
@@ -41,10 +42,17 @@ LOOSE, NOWHERE = f"; may have {NO_LIMITS} in Grok Build", "; in none of your too
 HAS_KEY = "has what may be a key, which asink won't show or copy. Take it out."  # so all that's copied is on the screen
 KINDS = ("CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows for agents, in this order, so what matters most is last
 TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes as it is
+LINKS_WORK = os.name != "nt"  # not on Windows yet: ARCHITECTURE.md says what's missing there
+ANY_COPY = "asink can't tell whether that commit is in this repository or in someone's copy of it."  # as GitHub gives both
 
 
 class NotHere(ValueError):
-    """A package's folder that isn't on this computer."""
+    """A package's folder that isn't on this computer, or its repository, if git can't read it. rows are what more to say of that, and command is what you
+    can try yourself, or "". moved is whether the server sent git to another address."""
+
+    def __init__(self, said: str, rows: Iterable[str] = (), command: str = "", moved: bool = False) -> None:
+        super().__init__(said)
+        self.rows, self.command, self.moved = [*rows], command, moved
 
 
 class InTerminal(ValueError):
@@ -63,13 +71,15 @@ class Unchanged(Problems):
 
 @dataclass(frozen=True)
 class Offer:
-    """A package as its folder has it now."""
+    """A package as its folder or its repository has it now."""
     where: str  # its agents.toml, as shown
     name: str
     version: str
     about: str
     agents: list[Agent]
     left: list[str]  # what asink leaves out of it, a line for each
+    commit: str = ""  # the one it's in, and git's full name for the rev you gave, if it's from a repository
+    rev: str = ""
 
 
 @dataclass(frozen=True)
@@ -98,6 +108,22 @@ class Update:
 
 
 # Reading a package.
+
+
+def read_origin(root: Path, origin: Origin, locked: str = "") -> Offer:
+    """What a package has now. locked is the lock's full name for its rev, if that's still the one in agents.toml."""
+    if not origin.git:
+        return read_package(*read_files(root, origin.path))
+    from . import links  # only here, so nothing but asink add and asink update can start git
+
+    try:
+        found = links.read(origin.git, origin.rev, locked, _say)
+    except links.CantRead as error:
+        raise NotHere(str(error), error.rows, error.command, error.moved) from None
+    except KeyboardInterrupt:
+        print("\nCancelled. Nothing changed.")
+        raise
+    return replace(read_package(found.place, found.files, found.name), commit=found.commit, rev=found.rev)
 
 
 def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
@@ -137,13 +163,15 @@ def _same(one: Path, other: Path) -> bool:
 
 def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     """What a package's files say, or an error. place is where they're from, as shown, and name is the package's if it gives none itself."""
-    found = [above for above in ("", ".asink/") if f"{above}agents.toml" in files]
+    found, link = [above for above in ("", ".asink/") if f"{above}agents.toml" in files], is_address(place)
     if not found:
-        raise ValueError(f"{_named(place)} has no agents.toml, and no .asink/agents.toml, so it isn't a package, or a project that uses asink.")
+        raise ValueError(f"{place if link else _named(place)} has no agents.toml, and no .asink/agents.toml, so it isn't a package, or a project that uses asink.")
+    if len(found) > 1 and link:
+        raise ValueError(f"{place} has both agents.toml and .asink/agents.toml, and a link can't say which one you mean. Clone the repository, and add the folder you want.")
     if len(found) > 1:
         second = _named(f"{place}/.asink")
         raise ValueError(f"{_named(place)} has both agents.toml and .asink/agents.toml. Which one do you mean? For the second, name {second}. For the first, move the second away.")
-    where, config = (_named(f"{place}/{found[0]}{name}") for name in ("agents.toml", "config.toml"))
+    where, config = (f"{found[0]}{name} in {place}" if link else _named(f"{place}/{found[0]}{name}") for name in ("agents.toml", "config.toml"))
     text = decoded(files[f"{found[0]}agents.toml"], where)
     data = parse_sections(text, where, "Resolve the conflict there first.")
     if refused := [f"[{kind}]" for kind in ("mcp", "hooks", "permissions") if kind in data]:
@@ -188,12 +216,13 @@ def show_text(name: str, old: Agent | None, new: Agent | None, compare: bool = T
         print(*_rows(sign, line) if sign else [line], sep="\n")
 
 
-def _say(line: str, file: TextIO | None = None, command: str = "") -> None:
+def _say(line: str, file: TextIO | None = None, command: str = "", rows: Iterable[str] = ()) -> None:
     """Print a line of asink's own that has some of a package's words in it, or a path. Each row after its first starts with a space, so it
-    can't pass for one of asink's. asink's own link gets a row of its own, and so does the command of InTerminal, so that each is in one piece to
-    click or copy."""
+    can't pass for one of asink's. asink's own link gets a row of its own, and so does a command to run, so that each is in one piece to click or copy.
+    rows are what more there is to say of it, each on a new row, and those are set apart by one more space."""
     text, *link = _own_rows(line)
-    print("\n".join(_rows(" ", text))[1:], *link, *([command] if command else []), sep="\n ", file=file)
+    more = ["\n".join(_rows("  ", row))[1:] for row in rows]
+    print("\n".join(_rows(" ", text))[1:], *link, *more, *([f" {command}" if more else command] if command else []), sep="\n ", file=file)
 
 
 def _own_rows(line: str) -> list[str]:
@@ -234,7 +263,7 @@ def _changed_part(old: str, new: str) -> Iterator[tuple[str, str]]:
 
 def _rows(sign: str, line: str) -> Iterator[str]:
     """A line on as many rows as it needs, each with its sign, so that no terminal has to make a row of its own, without one."""
-    row, width, columns = sign, 1, max(shutil.get_terminal_size().columns - 1, 20)
+    row, width, columns = sign, len(sign), max(shutil.get_terminal_size().columns - 1, 20)
     for char in escaped(line):
         if width + _columns(char) > columns:
             cut = row.rfind(" ", len(row) // 2) + 1 or len(row)  # between words, if there's a space
@@ -339,6 +368,33 @@ def _agreed(question: str) -> bool:
 # asink add and asink update.
 
 
+def typed_address(text: str) -> Origin:
+    """The repository you typed, with the version after the first @ in its path, if there's one. What a browser adds is left out: all from a ? or # on, and
+    a / at the end."""
+    text = re.split("[?#]", text)[0]
+    host = re.match(r"[^:/]*://[^/]*|[^:/]*@[^:/]*:|", text)[0]  # and what's before it, in either form
+    path, at, rev = text[len(host):].partition("@") if host else (text, "", "")
+    origin = Origin("", read_address(f"{host}{path}".removesuffix("/")), rev)
+    if is_address(rev.rpartition("@")[2]):  # what's before it is a login with a / in it
+        raise ValueError(HAS_LOGIN)
+    if at and not REV.fullmatch(rev):
+        raise ValueError(f"after the @ goes a tag, a branch or a full commit id, such as @v1.0.0: up to {MOST_REV} plain characters, without refs/ in front")
+    return origin
+
+
+def _from(offer: Offer, origin: Origin, first: bool = True) -> str:
+    """Where a package's text is from, for its title. At first, that says whether rev is a tag or a branch, since either can be called v1.0.0."""
+    if not origin.git:
+        return offer.where
+    kind, _, name = offer.rev.removeprefix("refs/").partition("/")
+    return f"{origin.git}{f', {dict(tags="tag", heads="branch")[kind]} {name}' if name and first else ''} at {offer.commit[:12]}"
+
+
+def _check_name(name: str) -> None:
+    if problem := package_name_problem(name):
+        raise ValueError(f"the package's name can't be {_named(name, chr(34))}: {problem}. Give it one with --name.")
+
+
 def _write_all(root: Path, before: dict[str, bytes | None], files: dict[str, str], plan: Callable) -> None:
     """Write what you said yes to: agents.toml, then the packages' text, then the lock, then the copies. Stopped before the end, asink update finishes."""
     if changed := [rel for rel, data in before.items() if _whole(root, rel) != data]:
@@ -364,12 +420,11 @@ def _write_all(root: Path, before: dict[str, bytes | None], files: dict[str, str
 def typed_path(root: Path, folder: str) -> str:
     """The path to write in agents.toml for the folder you typed: from the project's folder, or if you typed it in full, or it's for every project, from ~/
     if it's in your home folder."""
-    if is_address(folder):  # first, since it isn't to be repeated
-        raise ValueError("links aren't supported yet. Clone the repository next to this project with git, then add its folder: asink add ../my-agents")
     folder_outside(root, folder)  # an error for a network path, before anything else is asked of it
     starts = ("./", "../", "/", "~/") + ((".\\", "..\\", "~\\") if os.name == "nt" else ())
     if folder not in (".", "..", "~") and not folder.startswith(starts) and not os.path.isabs(folder):
-        raise ValueError(f"Give the folder's path: {_named(f'../{folder}')} if it's next to this project, {_named(f'./{folder}')} if it's inside it.")
+        repository = " For a repository, give its whole address, such as https://github.com/you/my-agents." if re.fullmatch(r"[\w.-]+/[\w.-]+", folder) else ""
+        raise ValueError(f"Give the folder's path: {_named(f'../{folder}')} if it's next to this project, {_named(f'./{folder}')} if it's inside it.{repository}")
     here = Path.cwd().resolve()  # as root is
     path = folder_outside(here, folder)
     if os.path.isabs(folder) or folder.startswith("~") or is_home(root):
@@ -379,22 +434,36 @@ def typed_path(root: Path, folder: str) -> str:
 
 
 def add_package(root: Path, folder: str, given: str | None, plan: Callable, choose: Callable) -> None:
-    """asink add: show the agents in a folder, ask which you want, show their text, ask once more, then copy them. given is the name to use here, in place of the package's own."""
-    path = typed_path(root, folder)
+    """asink add: show the agents in a folder or a repository, ask which you want, show their text, ask once more, then copy them. given is the name to use
+    here, in place of the package's own."""
+    if is_address(folder) and not LINKS_WORK:
+        raise ValueError(f"links don't work on Windows yet. Clone the repository with git, then add its folder: {_command(root, 'add')} ..\\my-agents")
+    origin = typed_address(folder) if is_address(folder) else Origin(typed_path(root, folder))
+    if given:
+        _check_name(given)
+    mark, again = ai_mark(), f"{_command(root, 'add')}{f' --name {given}' if given else ''} {origin if origin.git else folder}"
+    if origin.git and (mark or not by_hand()):  # before anything is visited
+        raise InTerminal("add", mark, again)
     before = {rel: _whole(root, rel) for rel in (SOURCE, CONFIG, LOCK)}  # which can't change while asink asks you
     taken, packages, lock, tools = {agent.name: agent for agent in load_agents(root)}, read_packages(root), read_lock(root), load_config(root)
     try:
-        offer = read_package(*read_files(root, path))
+        offer = read_origin(root, origin)
     except NotHere as error:
-        raise ValueError(f"{error}. Check the path.") from None
+        if not origin.git:
+            raise ValueError(f"{error}. Check the path.") from None
+        if not error.moved or origin.git.endswith(".git"):
+            raise
+        origin = replace(origin, git=f"{origin.git}.git")  # where GitLab sends git
+        offer = read_origin(root, origin)
     name = given or offer.name
-    if problem := package_name_problem(name):
-        raise ValueError(f"the package's name can't be {_named(name, chr(34))}: {problem}. Give it one with --name.")
+    _check_name(name)
     if other := next((package for package in packages if package.name == name), None):
         update = _command(root, "update")
         raise ValueError(f"{SOURCE} has a package named {name} already, from {other.origin.short()}. For its changes, run {update}. "
                          f"To choose other agents, change its agents line in {SOURCE}, then run {update}. To add this one too, give it a name with --name.")
-    _say(shown(f"{_titled(name, offer.version)}, from {offer.where}", root))
+    _say(shown(f"{_titled(name, offer.version)}, from {_from(offer, origin)}", root))
+    if COMMIT.fullmatch(origin.rev):
+        _say(ANY_COPY)
     if offer.about:
         _say(f"It says: {json.dumps(offer.about, ensure_ascii=False)}")
     for line in offer.left:
@@ -403,7 +472,7 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         if other := taken.get(agent.name):
             _say(f"left out  {agent.name}, since you have an agent with that name{f', from {other.package}' if other.package else ''}")
     offered = []
-    for agent in changed_agents(Package(name, Origin(path), None, {}), [agent for agent in offer.agents if agent.name not in taken], ""):
+    for agent in changed_agents(Package(name, origin, None, {}), [agent for agent in offer.agents if agent.name not in taken], ""):
         if any(goes_to(agent, tool) for tool in tools):
             offered.append(agent)
         elif agent.tools and not {*agent.tools} & {*tools}:
@@ -417,20 +486,19 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         print(about_grok)
     width = min(max(len(agent.name) for agent in offered), 30)
     choices = [(f"{agent.name:<{width}}  {_limits(agent)}{LOOSE if agent.name in grok else ''}", agent, True) for agent in offered]
-    mark = ai_mark()
     if mark or not by_hand():
         for line, _, _ in choices:
             _say(f"[x] {line}")
-        raise InTerminal("add", mark, f"{_command(root, 'add')}{f' --name {given}' if given else ''} {folder}" if TO_PASTE.fullmatch(folder) else "")
+        raise InTerminal("add", mark, again if TO_PASTE.fullmatch(folder) else "")
     names = {agent.name for agent in choose("Which agents do you want?", choices)}
     if not names:
         print("Nothing changed.")
         return
     theirs = [agent for agent in offer.agents if agent.name in names]
     changes = _settled(name, [agent.name for agent in theirs], grok)
-    package = Package(name, Origin(path), None if len(theirs) == len(offer.agents) else tuple(agent.name for agent in theirs), changes)
+    package = Package(name, origin, None if len(theirs) == len(offer.agents) else tuple(agent.name for agent in theirs), changes)
     files = {SOURCE: _with_package((before[SOURCE] or b"").decode("utf-8", "surrogateescape"), package), package_rel(name): _text(theirs)}
-    files[LOCK] = lock_text(lock | {name: Locked(Origin(path), offer.version, text_sum(files[package_rel(name)]))})
+    files[LOCK] = lock_text(lock | {name: Locked(replace(origin, rev=offer.rev), offer.version, text_sum(files[package_rel(name)]), offer.commit)})
     before[package_rel(name)] = _whole(root, package_rel(name))
     if (there := package_text(root, name)) is not None and (name not in lock or text_sum(there) != lock[name].sum):
         raise ValueError(f"{package_rel(name)} is there already, and isn't as asink copied it, so asink won't replace it. "
@@ -467,9 +535,11 @@ def _will_say(changes: dict[str, dict]) -> list[str]:
 
 
 def _with_package(source: str, package: Package) -> str:
-    """agents.toml with a package's section at its end, and those of _settled for its agents."""
-    agents = f"agents = {json.dumps(package.agents)}\n" if package.agents else ""
-    return _with_changes(source, package.changes, f"[packages.{package.name}]\npath = {_string(package.origin.path)}\n{agents}")
+    """agents.toml with a package's section at its end, and those of _settled for its agents. A link is the last line, for the reason in _with_changes."""
+    origin, agents = package.origin, f"agents = {json.dumps(package.agents)}\n" if package.agents else ""
+    rev = f"rev = {_string(origin.rev)}\n" if origin.rev else ""
+    fields = f"{agents}{rev}git = {_string(origin.git)}\n" if origin.git else f"path = {_string(origin.path)}\n{agents}"
+    return _with_changes(source, package.changes, f"[packages.{package.name}]\n{fields}")
 
 
 def _with_changes(source: str, changes: dict[str, dict], *sections: str) -> str:

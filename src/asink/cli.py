@@ -15,7 +15,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterable, Iterator
 
 from . import __version__
 from .entries import _check_hook_commands, _check_python, _hook_files, _hook_notice, _hook_problems, _python, _sync_hooks, _version_from, gate_notice, report_gates, review_codex, switched_off, sync_gates
@@ -900,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
     add_command = commands.add_parser("add", parents=[home])
-    add_command.add_argument("folder", metavar="FOLDER", help="the folder with the agents, such as ../my-agents, or another project's")
+    add_command.add_argument("folder", metavar="FOLDER", help="the folder with the agents, such as ../my-agents, or another project's, or the address of a git repository")
     add_command.add_argument("--name", metavar="NAME", help="what to call the package here, if its own name is taken")
     update_command = commands.add_parser("update", parents=[home])
     update_command.add_argument("name", nargs="?", metavar="NAME", help="one package, instead of all of them")
@@ -911,13 +911,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0 if args.command else 2
 
-    def failed(error: Exception, command: str = "") -> int:
-        """Say what's wrong: to a hook's tool as its reply, so the hook never fails, or else on stderr."""
+    def failed(error: Exception, command: str = "", rows: Iterable[str] = ()) -> int:
+        """Say what's wrong: to a hook's tool as its reply, so the hook never fails, or else on stderr. command and rows are as _say takes them."""
         if getattr(args, "hook", None):
             print(hook_reply(args.hook, error))
             return 0
         if args.command in ("add", "update"):  # it can have a package's words in it
-            _say(f"asink: {error}", sys.stderr, command)
+            _say(f"asink: {error}", sys.stderr, command, rows)
         else:
             print(*_own_rows(f"asink: {error}"), sep="\n ", file=sys.stderr)
         return 1
@@ -1033,7 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
                 problems[MOST_TOLD:] = [f"There are more problems. Run {_command(root, 'check')} to see them."]
             return failed(ValueError("\n".join(problems)))
         for problem in problems:
-            failed(ValueError(problem), getattr(error, "command", ""))
+            failed(ValueError(problem), getattr(error, "command", ""), getattr(error, "rows", ()))
         if args.command == "init" and isinstance(error, Unenforced):  # which init finds before it changes any file
             command = _command(root, "init")
             print(f"{command} changed nothing. Fix the agents above, then run {command} again.", file=sys.stderr)
