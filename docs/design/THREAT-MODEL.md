@@ -45,7 +45,7 @@ asink is a command-line program that one person runs on their own computer, with
 |---|---|---|
 | A project's symlink sends a write or a removal outside the project, into `.git`, or over an original that import saves | `_inside` refuses every such path, and any link below `.asink/`. Temporary files follow no link. | Mitigated |
 | On Windows, a project's link or a package's `path` leads to a network or device path, and opening it can sign you in there | asink reads each link before it follows it, and refuses these. It doesn't check your home folder's own links. Tested only with places on the same computer. | Partly |
-| asink deletes or overwrites your own file | It touches only files with its header and a matching fingerprint. Shared settings files keep what isn't asink's. In the folder of OpenCode or Qwen Code, if you didn't choose that tool, it takes out only copies it wrote for it, and none through a link to another project. | Mitigated |
+| asink deletes or overwrites your own file | It touches only files with its header and a matching fingerprint. Shared settings files keep what isn't asink's. In the folder of OpenCode, Qwen Code or Kilo Code, if you didn't choose that tool, it takes out only copies it wrote for it, and none through a link to another project. | Mitigated |
 | `asink import` loses an agent you wrote | Each original is saved and read back first, never over another, and replaced only if it hasn't changed | Partly |
 | A name in `[packages]` or the lock makes asink write or delete another file | Names follow the rule for agents. The lock can name only `agents.toml`, and only matching text is removed. | Mitigated |
 | Another account leaves a `.git` or `.asink/` in a shared folder above you | On macOS and Linux, it doesn't count | Mitigated |
@@ -56,8 +56,9 @@ asink is a command-line program that one person runs on their own computer, with
 | Threat | What stops it | Status |
 |---|---|---|
 | A copy is looser than the agent you wrote | A closed list of fields. A limit that a tool can't enforce is an error, or for a package's agent, leaves that tool out. A whole Grok Build session is the exception. | Partly |
-| A limit in OpenCode loosens your own rules, since an agent's permissions come after yours there, and the last match wins | An agent with a limit is an error there, or for a package's agent, leaves OpenCode out. One without follows your rules, as tested. | Mitigated |
-| A copy replaces one of OpenCode's own agents, such as `plan` | asink refuses those names there | Mitigated |
+| A limit in OpenCode or Kilo Code loosens your own rules, since an agent's permissions come after yours there, and the last match wins | An agent with a limit is an error there, or for a package's agent, leaves that tool out. One without follows your rules, as tested. | Mitigated |
+| A copy replaces one of OpenCode's or Kilo Code's own agents, such as `plan` | asink refuses those names there | Mitigated |
+| Kilo Code puts a key of yours, or a file's text, in a prompt, since it fills in `{env:NAME}` and `{file:path}` in an agent's instructions, a package's too | asink refuses just the text that it would fill in, as tested, or for a package's agent, leaves Kilo Code out | Mitigated |
 | Qwen Code loads no agent with some names or very short instructions, and doesn't say so, or takes an empty list of tools for every tool | asink refuses such agents there, and never writes an empty list. Each word of `can` was tested there. | Mitigated |
 | A tool reads another tool's copy, and ignores its limits | asink refuses folders linked together. Grok Build still reads `.claude/agents/`: `import` warns, and a package needs your `tools`, or your yes to `may have NO LIMITS in Grok Build`. Goose does too, as only [docs/agents.md](../agents.md) says. | Partly |
 | An imported agent can do more than before, without you knowing | It starts unchecked, and its line says what changes. An unknown field counts as a limit, and an unclear file is left out. For Gemini CLI and Antigravity, what fields do is from docs and source, not tested. | Partly |
