@@ -2498,7 +2498,7 @@ A short commit id can't be looked up, so the error asks for all of it. If a tag 
 | `https://github.com/you/my-agents`, with or without `.git` | Works |
 | `git@github.com:you/my-agents.git`, or `ssh://...` | Works |
 | The same with `?tab=readme` or `#install`, copied from a browser | `add` drops that part, and a `/` at the end |
-| `https://github.com/you/my-agents/tree/main` | An error that gives the repository's own address |
+| `https://github.com/you/my-agents/tree/main`, or the page of a file, a commit or a release | An error that gives the repository's own address |
 | `https://name:password@...`, or anything before an `@` in an `https` address, or what may be a key anywhere in it | An error: it would be committed. asink doesn't print it back. |
 | `http://`, `git://`, `file://`, `ext::` | An error. The first two can be changed on the way, and `ext::` runs a command. |
 | `you/my-agents`, or `github.com/you/my-agents` | An error that asks for the whole address (LK4). For the first, it also gives `../you/my-agents` and `./you/my-agents`, in case you meant a folder. |
@@ -2651,7 +2651,7 @@ my-agents: v1.0.0 MOVED, or someone changed the lock here. A version isn't meant
   Now it's at 81d0e4c2b7f3a9d6581e0c4f7b2a8d3e96f1c5b0
 ```
 
-Then come the changes and the question, as always. If the agents' text is the same, those lines are all, and nothing is written.
+Then come the changes and the question, as always. If the agents' text is the same, it still asks, as for a new source: `The agents are the same. Update .asink/agent-packages/lock.toml?` A yes records the new commit. Without that, every `update` would say `MOVED` again.
 
 **asink never shows the default branch's name.** It comes from the server, and in a test it could hold characters that change how a line looks.
 
@@ -2713,7 +2713,7 @@ asink: links don't work on Windows yet. Clone the repository with git, then add 
 | A tag is moved to other text, or replaced by a branch | `MOVED` with both full ids, or an error that the tag is gone. Not if the lock was changed too. | Partly |
 | A name that looks like another's, such as `micros0ft` | The whole address is shown, in plain letters. asink doesn't know who owns it. | Partly |
 | Someone takes over a repository, or its old name | Nothing changes until you see it and say yes. asink checks no signatures. | Partly |
-| A commit id that's only in a stranger's copy (a fork) | GitHub serves it at the original's address too. Tested. `add`, and `update` when `rev` becomes a new commit id, say: `asink can't tell whether that commit is in this repository or in someone's copy of it.` | Partly |
+| A commit id that's only in a stranger's copy (a fork) | GitHub serves it at the original's address too. Tested. `add`, and `update` when `rev` becomes a new commit id, say: `asink can't tell whether that commit is in this repository or in someone's copy of it. Use it only if its author gave you that id.` | Partly |
 | A huge or endless answer | The four limits. Memory can go somewhat over before asink sees it. | Partly |
 | A bug in git itself, met by a hostile server | Only a small part of git is used, and nothing is checked out. Keep git up to date. | Partly |
 | A server's words pass for asink's | One line, escaped, up to 200 characters, after `Git or the server said:`. It can still give bad advice. | Partly |

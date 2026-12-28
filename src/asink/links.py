@@ -103,7 +103,7 @@ class CantRead(ValueError):
         why = "You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:"
         if self.moved:
             maybe = "Open it" if address.endswith(".git") else f"That may be {address}.git, or open it"  # as at GitLab
-            why, self.command = f"It leads to another address, and asink visits only the one you give. {maybe} in a browser to see where it is now, and give that one.", ""
+            why, self.command = f"It leads to another address, and asink visits only the one you give. {maybe} in a browser to see where it is now, and use that address instead.", ""
         elif "HOST IDENTIFICATION HAS CHANGED" in own:
             why, self.command = "The server's key isn't the one that ssh has for it. Find out why before you connect to it.", ""
         elif "Host key verification failed." in own:
@@ -111,10 +111,6 @@ class CantRead(ValueError):
         elif "Permission denied (" in own:
             why = f"If your ssh key has a passphrase, run ssh-add first. {why}"
         self.rows = [_last_words(said), why]
-
-
-class _Stopped(KeyboardInterrupt):
-    """Ctrl+C, a closed terminal or SIGTERM, while git ran."""
 
 
 # What git says.
@@ -242,7 +238,7 @@ class Git:
             except subprocess.TimeoutExpired:
                 now = time.monotonic()
             if self.came:
-                raise _Stopped
+                raise KeyboardInterrupt
             if now > self.until:
                 raise ValueError(f"reading {self.address} took over {MOST_SECONDS} seconds, so asink stopped it")
             if now > look:

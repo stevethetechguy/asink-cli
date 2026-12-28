@@ -776,6 +776,14 @@ def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     assert run("sync")[0] == 0 and not (root / ".asink/agent-packages").exists() and check(root) == []
 
 
+def test_text_here_that_cant_be_read_is_an_error_and_not_a_bug(dev, asked, run):
+    assert run("add", "../my-agents")[0] == 0
+    (dev / "shop" / TEXT).unlink()
+    symlink(dev / "shop" / TEXT, dev / "my-agents/agents.toml")
+    code, out, err = run("update")
+    assert code == 1 and ".asink/agent-packages/my-agents/agents.toml" in err and err.endswith("Nothing changed. Fix this, then run asink update again.\n") and "== Summary" not in out
+
+
 def test_the_page_has_the_heading_that_asinks_link_leads_to():
     # 1.1.0 prints this one, so the heading has to stay for as long as anyone uses that.
     assert source.OWN_AGENT == "https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md#make-an-agent-your-own"

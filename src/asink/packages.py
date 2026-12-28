@@ -43,7 +43,7 @@ HAS_KEY = "has what may be a key, which asink won't show or copy. Take it out." 
 KINDS = ("CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows for agents, in this order, so what matters most is last
 TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes as it is
 LINKS_WORK = os.name != "nt"  # not on Windows yet: ARCHITECTURE.md says what's missing there
-ANY_COPY = "asink can't tell whether that commit is in this repository or in someone's copy of it."  # as GitHub gives both
+ANY_COPY = "asink can't tell whether that commit is in this repository or in someone's copy of it. Use it only if its author gave you that id."  # GitHub gives both
 
 
 class NotHere(ValueError):
@@ -106,6 +106,7 @@ class Update:
     notes: list[str] = field(default_factory=list)
     said: set[str] = field(default_factory=set)  # each problem, since one in a file that they share comes up for every package
     stuck: list[tuple[str, NotHere]] = field(default_factory=list)  # what to say of each package that isn't here, and that can't stay as it is
+    blocked: bool = False  # whether one has a problem, and can't stay as it is
     code: int = 0
 
 
@@ -466,7 +467,8 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
     _check_name(name)
     if other := next((package for package in packages if package.name == name), None):
         update = _command(root, "update")
-        raise ValueError(f"{SOURCE} has a package named {name} already, from {other.origin.short()}. For its changes, run {update}. "
+        version = f"For another version, change its rev in {SOURCE}, then run {update}. " if other.origin.git else ""
+        raise ValueError(f"{SOURCE} has a package named {name} already, from {other.origin.short()}. For its changes, run {update}. {version}"
                          f"To choose other agents, change its agents line in {SOURCE}, then run {update}. To add this one too, give it a name with --name.")
     _say(shown(f"{_titled(name, offer.version)}, from {_from(offer, origin)}", root))
     if COMMIT.fullmatch(origin.rev):
@@ -580,7 +582,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         _update_one(root, package, so_far, plan)
     for line, error in so_far.stuck:
         _say_not_here(root, line, error)
-    if so_far.stuck or so_far.said and not so_far.files:
+    if so_far.stuck or so_far.blocked or so_far.said and not so_far.files:
         raise Unchanged([])
     if not so_far.files and not so_far.unread:
         return so_far.code
@@ -602,7 +604,7 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
 def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) -> None:
     """Read one package, and show what changed in it. One with a problem is left as it is."""
     rel, entry = package_rel(package.name), so_far.lock.get(package.name)
-    moved, offer = entry is not None and not package.origin.is_locked(entry.origin), None
+    moved, offer, old = entry is not None and not package.origin.is_locked(entry.origin), None, None
     try:
         so_far.before[rel] = _whole(root, rel)
         text = package_text(root, package.name)
@@ -652,23 +654,21 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
                 "If you do want the older one, here's what to fix first:"
             ))
         _say_problems(root, problems)
-        so_far.code = 1
+        so_far.code, so_far.blocked = 1, so_far.blocked or moved or old is None
         return
     so_far.waiting.discard(package.name)
     same_version = entry is not None and entry.version == offer.version
     others = sorted({agent.name for agent in offer.agents} - {agent.name for agent in new})
     others = f"Not chosen here: {', '.join(others[:10])}{f' and {len(others) - 10} more' if len(others) > 10 else ''}" if others else ""
-    same = old is not None and _by_name(old) == _by_name(new) and same_version and not moved
     known, rev = entry is not None and not moved, package.origin.rev
     tag_moved = known and offer.rev.startswith("refs/tags/") and offer.commit != entry.commit
     if tag_moved:
-        why = "Its agents are the same, so there's nothing to copy. But a version isn't meant to change." if same else "A version isn't meant to change, so find out why before you say yes."
-        _say(f"{package.name}: {rev} MOVED, or someone changed the lock here. {why}", rows=[f"It was at {entry.commit}", f"Now it's at {offer.commit}"])
-    if same:
+        _say(f"{package.name}: {rev} MOVED, or someone changed the lock here. A version isn't meant to change, so find out why before you say yes.",
+             rows=[f"It was at {entry.commit}", f"Now it's at {offer.commit}"])
+    elif old is not None and _by_name(old) == _by_name(new) and same_version and not moved:
         fixed = offer.rev and not offer.rev.startswith("refs/heads/")
         stays = f" It stays at {rev[:12] if COMMIT.fullmatch(rev) else rev}. For another version, change its rev in {SOURCE}, then run {_command(root, 'update')}." if fixed else ""
-        if not tag_moved:
-            _say(shown(f"{_titled(package.name, offer.version)}: nothing new.{stays}{f' {others}' if others else ''}", root))
+        _say(shown(f"{_titled(package.name, offer.version)}: nothing new.{stays}{f' {others}' if others else ''}", root))
         return
     theirs = _by_name(offer.agents)
     edited = entry is not None and offer.commit != "" and offer.commit == entry.commit and any(theirs.get(agent.name) != agent for agent in old or [])

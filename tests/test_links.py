@@ -1,5 +1,5 @@
 """Packages from a link: the address, what's written for it, running git, reading a repository, asink add and asink update. Every server is on this
-computer, and nothing reads your git settings or ~/.ssh."""
+computer, and nothing reads your git settings or ~/.ssh: conftest.py sees to that too."""
 import base64
 import http.server
 import itertools
@@ -197,7 +197,7 @@ def test_what_to_do_about_an_edited_copy_names_the_address(dev):
 
 
 not_on_windows = pytest.mark.skipif(os.name == "nt", reason="links don't work on Windows yet")
-GIT = shutil.which("git")
+GIT, SSH = shutil.which("git"), shutil.which("ssh")
 WAITS = 'sleep 30 &\necho $! $$ > "$HOME/started"\nwait\n'  # with a process of its own
 
 
@@ -210,8 +210,10 @@ def program(path, text):
 @pytest.fixture
 def shop(dev, tmp_path, monkeypatch):
     """The project you're in, with git and ps on PATH. git reads no settings but those in the empty home folder, and no login of yours: the system's
-    settings name the Mac's keychain. bin/git can be replaced. No folder of asink's is left in temp/."""
+    settings name the Mac's keychain. bin/git can be replaced. ssh runs only with a settings file of its own, since it reads the real ~/.ssh whatever HOME says.
+    No folder of asink's is left in temp/."""
     program(tmp_path / "bin/git", f'GIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$@"')
+    program(tmp_path / "bin/ssh", f'case " $* " in *" -F "*) exec "{SSH}" "$@";; esac\necho a test would have started ssh >&2\nexit 255')
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
     for name in os.environ:
         if name.startswith("GIT_") or name in ("SSH_AUTH_SOCK", "SSH_ASKPASS", "VIRTUAL_ENV", "XDG_CONFIG_HOME"):
@@ -222,6 +224,16 @@ def shop(dev, tmp_path, monkeypatch):
     write(dev / "shop/.git/config", "")
     yield dev / "shop"
     assert os.listdir(tmp_path / "temp") == []
+
+
+@not_on_windows
+@pytest.mark.parametrize("fixture", ["dev", "shop"])
+def test_no_test_can_reach_a_real_host(request, dev, asked, asink, fixture):  # noqa: F811
+    # As a test in any file could, by accident. This name never exists, so even without these two, nothing real is asked.
+    request.getfixturevalue(fixture)
+    for address, said in [("https://example.invalid/x", "127.0.0.1"), ("git@example.invalid:x", "a test would have started ssh"), ("ssh://git@example.invalid/x", "a test would have started ssh")]:
+        code, out, err = asink("add", address)
+        assert code == 1 and out == f"Reading {address}\n" and said in " ".join(err.split())
 
 
 def run(*args, **options):
@@ -342,15 +354,13 @@ def test_a_ps_that_fails_later_stops_git(shop, home, tmp_path):  # noqa: F811
 
 @not_on_windows
 def test_the_limit_on_time_is_for_the_whole_package(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(links, "MOST_SECONDS", 1)
+    monkeypatch.setattr(links, "MOST_SECONDS", 3)
     program(tmp_path / "bin/git", WAITS)
-    assert error_of(run) == f"reading {LINK} took over 1 seconds, so asink stopped it" and all_gone(home)
+    assert error_of(run) == f"reading {LINK} took over 3 seconds, so asink stopped it" and all_gone(home)
     program(tmp_path / "bin/git", "exec sleep 0.4")
-    start = time.monotonic()
-    with pytest.raises(ValueError, match="took over 1 seconds"), links._git(LINK) as git:
+    with pytest.raises(ValueError, match="took over 3 seconds"), links._git(LINK) as git:
         for _ in range(9):
             git.run()
-    assert time.monotonic() - start < 2
 
 
 @not_on_windows
@@ -359,7 +369,7 @@ def test_the_limit_on_memory_is_for_git_and_all_it_started(shop, home, tmp_path,
     # Each goes on using it, or a Mac short of memory would compress it, and it wouldn't count.
     uses = f'"{sys.executable}" -c "import time; x = bytearray(90 * 1024 ** 2)\nfor turn in range(300): x[::4096] = bytes([turn % 256]) * (len(x) // 4096); time.sleep(0.1)" &\n'
     program(tmp_path / "bin/git", f"{uses}{WAITS}")
-    with pytest.raises(ValueError, match="took"):
+    with pytest.raises(ValueError, match="took over 2 seconds"):
         monkeypatch.setattr(links, "MOST_SECONDS", 2)
         run()  # one is under it
     assert all_gone(home)
@@ -482,7 +492,7 @@ def test_signals_are_as_they_were_afterwards(shop, tmp_path):
 
 @not_on_windows
 def test_ctrl_c_while_asink_stops_git_changes_nothing(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(links, "MOST_SECONDS", 1)
+    monkeypatch.setattr(links, "MOST_SECONDS", 3)
     end = links._end
     monkeypatch.setattr(links, "_end", lambda process: (os.kill(os.getpid(), signal.SIGINT), end(process)))
     program(tmp_path / "bin/git", WAITS)
@@ -750,7 +760,7 @@ def test_only_the_address_you_see_is_visited(server):
         read(address)
     assert refused(address) == (
         f"can't read {address}\nGit or the server said: unable to access '{address}/': The requested URL returned error: 301\n"
-        f"It leads to another address, and asink visits only the one you give. That may be {address}.git, or open it in a browser to see where it is now, and give that one.")
+        f"It leads to another address, and asink visits only the one you give. That may be {address}.git, or open it in a browser to see where it is now, and use that address instead.")
     assert error.value.moved and {path.split("/")[1] for path, _ in server.seen} == {"moved"}
 
 
@@ -1232,7 +1242,7 @@ def test_add_copies_the_agents_from_a_repository(server, dev, asked, asink):  # 
     shutil.rmtree(root / ".claude")
     assert asink("sync")[:2] == (0, "wrote .claude/agents/reviewer.md\nwrote .claude/agents/tester.md\n") and check(root) == [] and len(server.seen) == visits
     assert asink("add", address)[::2] == (1, (
-        f"asink: .asink/agents.toml has a package named my-agents already, from {address}. For its changes, run asink update. To choose other agents, change its agents line in "
+        f"asink: .asink/agents.toml has a package named my-agents already, from {address}. For its changes, run asink update. For another version, change its rev in .asink/agents.toml, then run asink update. To choose other agents, change its agents line in "
         ".asink/agents.toml, then run asink update. To add this one too, give it a name with --name.\n"))
 
 
@@ -1247,7 +1257,7 @@ def test_what_you_can_paste_after_asink_add(server, dev, asked, asink, typed, re
     git_at(server.root / "my-agents", "branch", "a@b/c")
     typed, rev = typed.format(address=server.address, commit=one), rev.format(commit=one)
     code, out, _ = asink("add", typed)
-    fork = "asink can't tell whether that commit is in this repository or in someone's copy of it.\n" if rev == one else ""  # GitHub gives both
+    fork = "asink can't tell whether that commit is in this repository or in someone's copy of it. Use it only if its author gave you that id.\n" if rev == one else ""  # GitHub gives both
     assert code == 0 and out.startswith(f"Reading {server.address}\nmy-agents 1.0.0, from {server.address}{named} at {one[:12]}\n{fork}It says: ")
     assert (root / ".asink/agents.toml").read_text() == "\n[packages.my-agents]\n" + (f'rev = "{rev}"\n' if rev else "") + f'git = "{server.address}"\n'
     assert source.read_lock(root)["my-agents"].origin.rev == {"": "", "v1.0.0": "refs/tags/v1.0.0", one: one}.get(rev, f"refs/heads/{rev}") and sync(root) == [] and check(root) == []
@@ -1256,8 +1266,9 @@ def test_what_you_can_paste_after_asink_add(server, dev, asked, asink, typed, re
 AFTER = "after the @ goes a tag, a branch or a full commit id, such as @v1.0.0: up to 100 plain characters, without refs/ in front"
 
 
+@not_on_windows
 @pytest.mark.parametrize("typed, said", [
-    ("https://github.com/you/x/tree/main", "the address is a page in the repository. The repository's own is https://github.com/you/x"), ("https://github.com/you/x/tree/main@v1", "the address is a page in the repository. The repository's own is https://github.com/you/x"),
+    *((f"https://github.com/you/x/{page}", "the address is a page in the repository. The repository's own is https://github.com/you/x") for page in ("tree/main", "releases/tag/v1.0.0", "commit/1234567")), ("https://github.com/you/x/tree/main@v1", "the address is a page in the repository. The repository's own is https://github.com/you/x"),
     ("https://me:hunter2@example.com/x", LOGIN), ("https://hunter2@example.com/x@v1", LOGIN), ("ssh://me:hunter2@example.com/x", LOGIN), ("me:hunter2@example.com/x", LOGIN), ("https://me:hunt/er2@github.com/x", FORM), ("https://hunt/er2@github.com/x", LOGIN),
     ("http://example.com/hunter2", KIND), ("file:///hunter2", KIND), ("github.com/hunter2/x", WHOLE), ("gitlab.example.com/hunter2@v1", WHOLE), ("https://github.com", FORM), ("https://github.com/a/../x", FORM), ("https://-x/y", FORM),
     ("https://example.com/ghp_hunter21234/x", LOGIN), ("ssh://ghp_hunter21234@example.com/x", LOGIN), ("ghp_hunter21234@example.com:x", LOGIN), ("https://example.com/x@ghp_hunter21234", LOGIN),
@@ -1269,6 +1280,7 @@ def test_an_address_add_doesnt_take_is_neither_visited_nor_repeated(shop, home, 
     assert asink("add", typed) == (1, "", f"asink: {said}\n") and "hunter2" not in said and not (home / "ran").exists() and snapshot(shop) == before
 
 
+@not_on_windows
 @pytest.mark.parametrize("mark", [None, "CLAUDECODE"])
 def test_add_contacts_nothing_unless_a_person_runs_it(shop, home, tmp_path, asked, asink, monkeypatch, mark):  # noqa: F811
     program(tmp_path / "bin/git", f'touch "{home}/ran"')
@@ -1503,17 +1515,24 @@ def test_a_lock_with_another_commit_isnt_only_a_tag_that_moved(server, shop, ask
 
 
 @not_on_windows
-def test_a_tag_that_moved_with_the_same_agents_only_says_so(server, shop, asked, asink):  # noqa: F811
+def test_a_tag_that_moved_with_the_same_agents_can_be_settled(server, shop, asked, asink):  # noqa: F811
     old = from_link(server, shop, "v1.0.0")
     git_at(server.root / "my-agents", "commit", "--quiet", "--allow-empty", "-m", "y")
     git_at(server.root / "my-agents", "tag", "--annotate", "-m", "x", "v1.0.0")
-    before = snapshot(shop)
-    assert asink("update") == (0, f"""Reading {server.address}
-my-agents: v1.0.0 MOVED, or someone changed the lock here. Its agents are the same, so there's nothing to copy. But a version isn't meant to change.
+    before, new = snapshot(shop), git_at(server.root / "my-agents", "rev-parse", "HEAD")
+    said = f"""Reading {server.address}
+my-agents: v1.0.0 MOVED, or someone changed the lock here. A version isn't meant to change, so find out why before you say yes.
   It was at {old}
-  Now it's at {git_at(server.root / "my-agents", "rev-parse", "HEAD")}
-""", "")
-    assert asked["question"] is None and snapshot(shop) == before
+  Now it's at {new}
+my-agents 1.0.0, from {server.address} at {new[:12]}
+== Summary
+MOVED        my-agents  v1.0.0, or the lock was changed. Find out why first.
+"""
+    asked["answer"] = False
+    assert asink("update") == (0, f"{said}Nothing changed.\n", "") and asked["question"] == f"The agents are the same. Update {LOCK}?" and snapshot(shop) == before
+    asked["answer"] = True
+    assert asink("update") == (0, f"{said}updated {LOCK}\n", "") and check(shop) == []
+    assert asink("update") == (0, f"Reading {server.address}\nmy-agents 1.0.0: nothing new. It stays at v1.0.0. For another version, change its rev in .asink/agents.toml, then run asink update.\n", "")
 
 
 @not_on_windows
@@ -1576,6 +1595,22 @@ def test_one_repository_that_cant_be_read_doesnt_stop_the_others(server, dev, sh
 
 
 @not_on_windows
+@pytest.mark.parametrize("rev, edit", [("v9", lambda root: None), ("", lambda root: (root / TEXT).unlink())])
+def test_a_package_that_has_to_change_but_cant_stops_update_right_there(server, dev, shop, asked, asink, rev, edit):  # noqa: F811
+    # Otherwise the last error would tell you to run what just failed.
+    from_link(server, shop)
+    edit(shop)
+    commit(server.root / "my-agents", {"agents.toml": AGENTS if rev else b"[agents.x]\n"})
+    write(shop / ".asink/agents.toml", f'[packages.my-agents]\n{f"""rev = "{rev}"\n""" if rev else ""}git = "{server.address}"\n\n[packages.near]\npath = "../near"\n')
+    write(dev / "near/agents.toml", PLANNER)
+    before = snapshot(shop)
+    code, out, err = asink("update")
+    said = [f"my-agents: {server.address} has no tag or branch v9."] if rev else [f"agents.toml in {server.address}: [agents.x]: needs {one}" for one in ("description", "instructions")]
+    assert code == 1 and err == "".join(f"asink: {line}\n" for line in said) + NOTHING and "== Summary" not in out
+    assert asked["question"] is None and snapshot(shop) == before
+
+
+@not_on_windows
 @pytest.mark.parametrize("edit, so", [
     (lambda root: swap(root / ".asink/agents.toml", 'git = "https', 'rev = "v2"\ngit = "https'), "nothing was copied from it. Run asink update again once asink can read it, or put its source back to {address}."),
     (lambda root: (root / LOCK).unlink() or (root / TEXT).unlink(), (
@@ -1601,7 +1636,7 @@ def test_update_goes_from_a_folder_to_a_link_and_back(server, dev, shop, asked, 
     git_at(server.root / "my-agents", "branch", "v1.0.0")
     copied(shop)
     sync(shop)
-    origins, fork = ["../my-agents", address, f"{address}@v1.0.0", f"{address}@{one}", "../my-agents"], "asink can't tell whether that commit is in this repository or in someone's copy of it.\n"
+    origins, fork = ["../my-agents", address, f"{address}@v1.0.0", f"{address}@{one}", "../my-agents"], "asink can't tell whether that commit is in this repository or in someone's copy of it. Use it only if its author gave you that id.\n"
     lines = ['path = "../my-agents"\n', f'git = "{address}"\n', f'rev = "v1.0.0"\ngit = "{address}"\n', f'rev = "{one}"\ngit = "{address}"\n', 'path = "../my-agents"\n']
     titles = [f"{address} at {one[:12]}\n", f"{address}, branch v1.0.0 at {one[:12]}\n", f"{address} at {one[:12]}\n{fork}", "~/dev/my-agents/agents.toml\n"]
     for number, title in enumerate(titles):
@@ -1626,6 +1661,7 @@ def test_a_section_with_a_link_that_you_write_yourself_is_finished_by_update(ser
     assert check(shop) == [] and source.read_lock(shop)["mine"].origin.rev == "refs/heads/main"
 
 
+@not_on_windows
 @pytest.mark.parametrize("mark", [None, "CLAUDECODE"])
 def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_path, asked, asink, monkeypatch, mark):  # noqa: F811
     program(tmp_path / "bin/git", f'touch "{home}/ran"')

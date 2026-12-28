@@ -473,7 +473,7 @@ def read_address(text: object) -> str:
     if has_key(text):  # anywhere in it
         raise ValueError(HAS_LOGIN)
     if found := ADDRESS.fullmatch(text):
-        if page := re.fullmatch(r"(https://[^/]+/.+?)(?:/-)?/(?:tree|blob)/.+", text):
+        if page := re.fullmatch(r"(https://[^/]+/.+?)(?:/-)?/(?:tree|blob|commit|releases/tag)/.+", text):
             raise ValueError(f"the address is a page in the repository. The repository's own is {read_address(page[1])}")
         before, host, after = (one or other for one, other in zip(found.group("before", "host", "after"), found.group("user", "name", "path")))
         return f"{before}{host.lower()}{after}"
