@@ -280,7 +280,7 @@ Then run `asink sync`, which also puts right the tools' copies. You don't need t
 
 ## When a link doesn't work
 
-The agents you copied before still work, whatever happens to the repository. `asink update` goes on with the other packages, unless this one's `git` or `rev` changed, or it was never copied. asink says what to do about each problem. A few need more than that:
+The agents you copied before still work, whatever happens to the repository. `asink update` goes on with the other packages, unless this one's `git` or `rev` changed, it was never copied, or someone changed or deleted its files in `.asink/agent-packages/`. asink says what to do about each problem. A few need more than that:
 
 | asink says | What to do |
 |---|---|
