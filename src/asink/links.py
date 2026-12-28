@@ -31,6 +31,7 @@ except ImportError:  # on Windows, where links don't work yet
 MOST_SECONDS = 60
 MOST_MEMORY = 300 * 1024  # KB, for git and all it started. macOS has no limit of its own that works, so asink looks every LOOK seconds.
 LOOK = 0.2
+MOST_PIECE = 100  # MB, for any one piece of memory. git itself refuses a bigger one, since asink's look could come too late. In tests, it then kept to 200 MB.
 PS_SECONDS = 5  # that ps itself can take, which is usually 20 ms
 MOST_FILE = 20 * 1024 * 1024  # bytes in any file they write, their messages too. They inherit this one, so it holds even if asink is gone.
 
@@ -41,6 +42,8 @@ KEPT = ("GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH")  # of git's own v
 VARIABLES = {
     "GIT_ALLOW_PROTOCOL": "https:ssh",  # no other kind of address, wherever it comes from
     "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0",  # no question about a login. The settings below have the rest of it.
+    "GIT_NO_LAZY_FETCH": "1",  # git doesn't go back to the server by itself for what it misses
+    "GIT_ALLOC_LIMIT": f"{MOST_PIECE}m", "MallocLargeCache": "0",  # the second is macOS's own. Otherwise it keeps much of what git has let go.
     "LC_ALL": "C",
 }
 SETTINGS = {
@@ -52,6 +55,7 @@ SETTINGS = {
     "http.sslVerify": "true",
     "core.hooksPath": os.devnull, "maintenance.auto": "false", "gc.auto": "0",  # nothing else runs, or is left running
     "fetch.unpackLimit": "1",  # each fetch in one file, for MOST_FILE
+    "pack.threads": "1",  # or each thread has pieces of memory of its own
 }
 # No question from ssh, and no key of yours for a server it doesn't know. ssh takes the first value it's given, so these win over your settings.
 SSH_OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no"
@@ -60,6 +64,7 @@ SSH_PROGRAM = re.compile(rf"\s*(?:[A-Za-z_]\w*=(?:{_WORD})?\s+)*({_WORD})(?=\s|\
 FETCH = ("fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head")
 WITHOUT_CONTENTS = "--filter=blob:none"
 NOT_LISTED = "does not allow request for unadvertised object"  # git's words for a server that gives only what a branch or tag leads to
+PROGRESS = re.compile(r"^(?:[A-Z][a-z]+ [a-z]+: +\d+% \(\d+/\d+\)[^\r\n]*\r)+", re.MULTILINE)  # git's own, on the same row as an error after it
 KINDS = {"120000": "a link", "040000": "a folder", "160000": "another repository"}  # what isn't a file, by git's number for it
 
 
@@ -92,17 +97,18 @@ class CantRead(ValueError):
 
     def __init__(self, address: str, said: str) -> None:
         super().__init__(f"can't read {address}")
-        self.command = f"git ls-remote {address}"
-        self.moved = bool(re.search(r"^fatal: .* returned error: 30[12378]$", said, re.MULTILINE))
+        self.command = f"git -C / ls-remote {address}"  # as asink does, without the settings of the project you're in, which can name a program
+        own, fatal = _own_words(said)
+        self.moved = bool(re.fullmatch(r"fatal: unable to access '.*': The requested URL returned error: 30[12378]", fatal))
         why = "You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:"
         if self.moved:
             maybe = "Open it" if address.endswith(".git") else f"That may be {address}.git, or open it"  # as at GitLab
             why, self.command = f"It leads to another address, and asink visits only the one you give. {maybe} in a browser to see where it is now, and give that one.", ""
-        elif "HOST IDENTIFICATION HAS CHANGED" in said:
+        elif "HOST IDENTIFICATION HAS CHANGED" in own:
             why, self.command = "The server's key isn't the one that ssh has for it. Find out why before you connect to it.", ""
-        elif "Host key verification failed." in said:
+        elif "Host key verification failed." in own:
             why, self.command = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Connect to it once with ssh, or use the https address.", ""
-        elif "Permission denied (" in said:
+        elif "Permission denied (" in own:
             why = f"If your ssh key has a passphrase, run ssh-add first. {why}"
         self.rows = [_last_words(said), why]
 
@@ -116,6 +122,13 @@ class _Stopped(KeyboardInterrupt):
 
 def _without_login(text: str) -> str:
     return re.sub(r"(?<=://)[^/\s]*@", "", text)
+
+
+def _own_words(said: str) -> tuple[str, str]:
+    """What git and ssh said themselves, up to git's first fatal error, and that error. asink's advice goes by these alone, since the rest can be the
+    server's words: git puts remote: before them, or they're in or after an error."""
+    before, fatal, rest = f"\n{PROGRESS.sub('', said)}".partition("\nfatal: ")
+    return "\n".join(line for line in before.split("\n") if not line.startswith("remote: ")), f"{fatal}{rest}".strip("\n").partition("\n")[0]
 
 
 def _last_words(said: str) -> str:
@@ -144,11 +157,11 @@ def _path() -> str:
 
 @contextmanager
 def _held() -> Iterator[list[int]]:
-    """Hold back Ctrl+C, a closed terminal and SIGTERM until git is stopped and its folder is gone. Then each does what it does without asink. Gives the
-    list of those that came. Ctrl+Z does nothing meanwhile, since it would pause asink and its limits, but not git."""
+    """Hold back Ctrl+C, Ctrl+\\, a closed terminal and SIGTERM until git is stopped and its folder is gone. Then each does what it does without asink. Gives
+    the list of those that came. Ctrl+Z does nothing meanwhile, since it would pause asink and its limits, but not git."""
     came: list[int] = []
     before = {}
-    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for number in (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) is not signal.SIG_IGN:  # as nohup leaves it
             before[number] = signal.signal(number, lambda number, _: came.append(number))
     before[signal.SIGTSTP] = signal.signal(signal.SIGTSTP, signal.SIG_IGN)
@@ -214,7 +227,10 @@ class Git:
             if max(printed, os.fstat(out.fileno()).st_size, self._biggest()) >= MOST_FILE:
                 raise ValueError(f"reading {self.address} took a file of over {MOST_FILE // 1024 ** 2} MB, so asink stopped it")
             err.seek(max(printed - 100_000, 0))
-            raise GitFailed(err.read().decode("utf-8", "replace"))
+            said = err.read().decode("utf-8", "replace")
+            if re.search(r"^(?:error|fatal): attempting to allocate ", "\n".join(_own_words(said)), re.MULTILINE):
+                raise ValueError(f"reading {self.address} took git over {MOST_PIECE} MB of memory at once, so asink stopped it")
+            raise GitFailed(said)
 
     def _watch(self, process: subprocess.Popen) -> None:
         """Wait for git to end, and see that it stays in its limits."""

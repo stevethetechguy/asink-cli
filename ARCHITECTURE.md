@@ -2499,7 +2499,7 @@ A short commit id can't be looked up, so the error asks for all of it. If a tag 
 | `git@github.com:you/my-agents.git`, or `ssh://...` | Works |
 | The same with `?tab=readme` or `#install`, copied from a browser | `add` drops that part, and a `/` at the end |
 | `https://github.com/you/my-agents/tree/main` | An error that gives the repository's own address |
-| `https://name:password@...`, or anything before an `@` in an `https` address | An error: it would be committed. asink doesn't print it back. |
+| `https://name:password@...`, or anything before an `@` in an `https` address, or what may be a key anywhere in it | An error: it would be committed. asink doesn't print it back. |
 | `http://`, `git://`, `file://`, `ext::` | An error. The first two can be changed on the way, and `ext::` runs a command. |
 | `you/my-agents`, or `github.com/you/my-agents` | An error that asks for the whole address (LK4). For the first, it also gives `../you/my-agents` and `./you/my-agents`, in case you meant a folder. |
 
@@ -2531,7 +2531,7 @@ asink runs the git you have. [`08-links-sequence.puml`](diagrams/08-links-sequen
 5. **Fetch that one commit without the files' contents:** `git fetch --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head --filter=blob:none -- <address> <id>`.
 6. **List the four names a package can have:** `git ls-tree`. Each must be a plain file. A link, a folder or a submodule is an error.
 7. **Fetch those files alone:** `git fetch` again, with the files' ids. It asks only for those that `git rev-list --objects --missing=print` says aren't there, since a server that can't leave contents out has sent them already. Then ask for each one's size with `git cat-file -s`, and read it with `git cat-file blob` only if it's under 1 MiB (F9).
-8. **Delete the temporary folder,** also after an error, Ctrl+C, a closed terminal or `SIGTERM`.
+8. **Delete the temporary folder,** also after an error, Ctrl+C, Ctrl+\, a closed terminal or `SIGTERM`.
 
 **`update` does all of it each time, even if the commit is the locked one** (F4), and compares the text. It takes about a second for each package. So it also finds text in the project that never came from the package, even if someone changed the lock to match:
 
@@ -2565,6 +2565,8 @@ A server of your own, with `sshd` as it comes, doesn't pass on git's newer proto
 | `http.extraHeader=` | A header you set for every host, which may hold a login, isn't sent (F8). One set for a single host still is. |
 | `http.emptyAuth=false`, `http.allowNTLMAuth=false` | On Windows, a server can otherwise get a form of your password that can be cracked (CVE-2025-66413) |
 | `http.sslVerify=true` | No unchecked certificate |
+| `GIT_ALLOC_LIMIT=100m`, `pack.threads=1`, and `MallocLargeCache=0` for a Mac | git itself refuses a big piece of memory, as [below](#limits-for-links) |
+| `GIT_NO_LAZY_FETCH=1` | git doesn't go back to the server by itself for what it misses. asink's own second fetch is all there is. |
 | `LC_ALL=C`, and no `LANGUAGE` | git doesn't tell the server your language. With `LANGUAGE` set, it did, even with `LC_ALL=C`. |
 | `core.hooksPath` to nothing, `--template=`, `maintenance.auto=false`, `gc.auto=0` | Fewer surprises, and nothing left running. A hook set in git's own settings can still run: it's yours, as for any git command. |
 | `GIT_DEFAULT_HASH`, by the commit id's length | If your git makes SHA-256 repositories, a fetch from a usual one fails, and the other way round |
@@ -2574,14 +2576,19 @@ A server of your own, with `sshd` as it comes, doesn't pass on git's newer proto
 - **Of the other `GIT_*` variables, only `GIT_SSH_VARIANT`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH` are passed on.** An inherited `GIT_DIR` points git at another repository.
 - **If your settings send the address elsewhere,** such as from `https` to `ssh` or to a company's copy, the first line says so: `Reading https://github.com/you/my-agents (your git settings: git@github.com:you/my-agents)`. `git ls-remote --get-url` tells asink, and contacts nobody. A login in it isn't shown.
 
-**The limits, for each package** (F9):
+##### Limits for links
+
+For each package (F9):
 
 | Limit | How |
 |---|---|
 | 60 seconds | asink stops git and everything it started |
-| 300 MB of memory, for git and what it started | Looked up with `ps` every 0.2 seconds, which takes 20 ms. macOS has no limit that works. A quick answer can go somewhat over it. |
+| 300 MB of memory, for git and what it started | Looked up with `ps` every 0.2 seconds, which takes 20 ms. macOS has no limit that works. |
+| 100 MB for any one piece of memory | git refuses a bigger one itself, since a few KB on the way can become hundreds of MB between two looks. With one thread, it has at most two such pieces at a time: 197 MB in tests on a Mac, and 194 MB on Linux. A Mac also keeps much of what a program lets go, up to 738 MB here, unless `MallocLargeCache=0` tells it not to. |
 | 20 MB for any file git writes, its messages too | A limit that git inherits, so it holds even if asink is gone. `fetch.unpackLimit=1` keeps each fetch in one file: without it, git wrote 30 MB as separate ones. A fetch that leaves contents out is one file anyway, so there it's a second guard. |
 | 1 MiB for each of the package's files | Its size is asked first, since 400 KB on the way can be 400 MB |
+
+`GIT_ALLOC_LIMIT` isn't in git's manual, and `MallocLargeCache` isn't in Apple's. If either stops working, the look with `ps` is still there, and a test fails. The cost: a repository with a file of over 100 MB can't be read from a server that can't leave contents out.
 
 git and all it starts run apart from your terminal, as one group, so asink can stop all of it. What git prints goes to files, so a process that's left can't keep asink waiting.
 
@@ -2595,7 +2602,7 @@ git and all it starts run apart from your terminal, as one group, so asink can s
 
 **If git can already read it, so can asink.** asink runs git with your settings, so the login you use every day works: `gh`, the Mac's keychain, Git Credential Manager or an `ssh` key. asink never sees it, asks for it or keeps it.
 
-If git has no login for it, asink says so and names the one test that counts: `git ls-remote <address>` has to work without asking you anything.
+If git has no login for it, asink says so and names the one test that counts: `git -C / ls-remote <address>` has to work without asking you anything. With `-C /`, git doesn't read the settings of the project you're in, as it doesn't for asink. They can name a program to run.
 
 The agents' text goes into files you commit, as the question says. So agents from a private repository become public if your project is.
 
@@ -2627,17 +2634,19 @@ One message covers the first three:
 asink: my-agents: can't read https://github.com/you/my-agents, so it stays as it is. The agents copied from it still work.
   Git or the server said: unable to get password from user
   You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:
-  git ls-remote https://github.com/you/my-agents
+  git -C / ls-remote https://github.com/you/my-agents
 ```
 
 `Git or the server said` is the line that says what went wrong, escaped, up to 200 characters. It's git's last one. After an `ssh` error, git always ends with the same three lines, from `Could not read from remote repository` on, so it's the one before those. A server can put any words there (F10). If it has what may be a key, asink shows none of it: `What git or the server said isn't shown, in case it has a key.` The command below it shows you the rest.
 
+asink picks its own advice, the line after that, only by what git and `ssh` said themselves, up to git's first error. A server's words come in or after that error, or with `remote:` in front.
+
 If the lock or the package's text here is gone as well, the first line says to put that file back with git, [as for a folder](#when-somethings-wrong).
 
-**A tag that moved** gets a line of its own, above the changes and again in the summary. It has the full ids, since two commits with the same first letters can be made on purpose. Elsewhere, asink shows 12 characters.
+**A tag that moved** gets a line of its own, above the changes and again in the summary. If someone changed the commit in the lock instead, it looks the same to asink, so the line says both. It has the full ids, since two commits with the same first letters can be made on purpose. Elsewhere, asink shows 12 characters.
 
 ```text
-my-agents: v1.0.0 MOVED. A version isn't meant to change, so find out why before you say yes.
+my-agents: v1.0.0 MOVED, or someone changed the lock here. A version isn't meant to change, so find out why before you say yes.
   It was at 3f9c2ab04d1c5b7e9a6f8d2b3c4e5f60718293a4
   Now it's at 81d0e4c2b7f3a9d6581e0c4f7b2a8d3e96f1c5b0
 ```

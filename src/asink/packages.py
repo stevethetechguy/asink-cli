@@ -382,7 +382,7 @@ def typed_address(text: str) -> Origin:
     host = re.match(r"[^:/]*://[^/]*|[^:/]*@[^:/]*:|", text)[0]  # and what's before it, in either form
     path, at, rev = text[len(host):].partition("@") if host else (text, "", "")
     origin = Origin("", read_address(f"{host}{path}".removesuffix("/")), rev)
-    if is_address(rev.rpartition("@")[2]):  # what's before it is a login with a / in it
+    if is_address(rev.rpartition("@")[2]) or has_key(rev):  # in the first case, what's before it is a login with a / in it
         raise ValueError(HAS_LOGIN)
     if at and not REV.fullmatch(rev):
         raise ValueError(f"after the @ goes a tag, a branch or a full commit id, such as @v1.0.0: up to {MOST_REV} plain characters, without refs/ in front")
@@ -663,7 +663,7 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
     tag_moved = known and offer.rev.startswith("refs/tags/") and offer.commit != entry.commit
     if tag_moved:
         why = "Its agents are the same, so there's nothing to copy. But a version isn't meant to change." if same else "A version isn't meant to change, so find out why before you say yes."
-        _say(f"{package.name}: {rev} MOVED. {why}", rows=[f"It was at {entry.commit}", f"Now it's at {offer.commit}"])
+        _say(f"{package.name}: {rev} MOVED, or someone changed the lock here. {why}", rows=[f"It was at {entry.commit}", f"Now it's at {offer.commit}"])
     if same:
         fixed = offer.rev and not offer.rev.startswith("refs/heads/")
         stays = f" It stays at {rev[:12] if COMMIT.fullmatch(rev) else rev}. For another version, change its rev in {SOURCE}, then run {_command(root, 'update')}." if fixed else ""
@@ -688,7 +688,7 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
     fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
     so_far.rows += changed
     if tag_moved:
-        so_far.rows.append(Row("MOVED", package.name, f"{rev}, which isn't meant to change. Find out why before you say yes."))
+        so_far.rows.append(Row("MOVED", package.name, f"{rev}, or the lock was changed. Find out why first."))
     if offer.version and same_version and not edited and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
         so_far.rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
     if entry and _older(offer.version, entry.version):

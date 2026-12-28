@@ -470,6 +470,8 @@ def read_address(text: object) -> str:
         raise ValueError("the address must be a git repository's, such as https://github.com/you/my-agents")
     if len(text) > MOST_ADDRESS:
         raise ValueError(f"the address has over {MOST_ADDRESS} characters, more than asink takes")
+    if has_key(text):  # anywhere in it
+        raise ValueError(HAS_LOGIN)
     if found := ADDRESS.fullmatch(text):
         if page := re.fullmatch(r"(https://[^/]+/.+?)(?:/-)?/(?:tree|blob)/.+", text):
             raise ValueError(f"the address is a page in the repository. The repository's own is {read_address(page[1])}")

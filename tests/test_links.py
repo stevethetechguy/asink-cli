@@ -17,6 +17,8 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
+from hashlib import sha1
 from pathlib import Path
 
 import pytest
@@ -271,12 +273,12 @@ def test_no_program_comes_from_the_project_or_the_active_environment(shop, home,
 
 @not_on_windows
 def test_what_asink_sets_wins_over_your_settings(shop, home):  # noqa: F811
-    other = {"http.followRedirects": "true", "fetch.uriProtocols": "http,https", "promisor.acceptFromServer": "all", "core.askPass": "x", "http.extraHeader": "X: y", "core.hooksPath": "/x", "fetch.unpackLimit": "100"}
+    other = {"http.followRedirects": "true", "fetch.uriProtocols": "http,https", "promisor.acceptFromServer": "all", "core.askPass": "x", "http.extraHeader": "X: y", "core.hooksPath": "/x", "fetch.unpackLimit": "100", "pack.threads": "8"}
     for name in links.SETTINGS:
         subprocess.run([GIT, "config", "--file", home / ".gitconfig", name, other.get(name, "false" if links.SETTINGS[name] == "true" else "true")], check=True)
     assert {name: run("config", "--get", name).removesuffix("\n") for name in links.SETTINGS} == {
         "http.followRedirects": "false", "transfer.bundleURI": "false", "fetch.uriProtocols": "", "promisor.acceptFromServer": "none", "core.askPass": "", "credential.interactive": "false",
-        "http.extraHeader": "", "http.emptyAuth": "false", "http.allowNTLMAuth": "false", "http.sslVerify": "true", "core.hooksPath": "/dev/null", "maintenance.auto": "false", "gc.auto": "0", "fetch.unpackLimit": "1",
+        "http.extraHeader": "", "http.emptyAuth": "false", "http.allowNTLMAuth": "false", "http.sslVerify": "true", "core.hooksPath": "/dev/null", "maintenance.auto": "false", "gc.auto": "0", "fetch.unpackLimit": "1", "pack.threads": "1",
     }
     assert run("config", "--get-all", "http.extraHeader") == "X: y\n\n"  # an empty one takes away those before it
 
@@ -285,11 +287,12 @@ def test_what_asink_sets_wins_over_your_settings(shop, home):  # noqa: F811
 def test_only_some_of_gits_variables_reach_it(shop, home, tmp_path, monkeypatch):  # noqa: F811
     for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_SSL_NO_VERIFY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "LANGUAGE", "LC_ALL", "MINE"):
         monkeypatch.setenv(name, "x")
-    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
+    for name in ("GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ALLOC_LIMIT", "MallocLargeCache"):
+        monkeypatch.setenv(name, "9")
     program(tmp_path / "bin/git", "env")
     given = dict(line.split("=", 1) for line in run().splitlines() if "=" in line)
-    assert {name: value for name, value in given.items() if name.startswith(("GIT_", "GCM_", "LANGUAGE", "LC_ALL", "MINE"))} == {
-        "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "LC_ALL": "C", "GIT_SSH_VARIANT": "x", "GIT_SSL_CAINFO": "x", "GIT_SSL_CAPATH": "x", "MINE": "x",
+    assert {name: value for name, value in given.items() if name.startswith(("GIT_", "GCM_", "LANGUAGE", "LC_ALL", "MINE", "Malloc"))} == {
+        "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOC_LIMIT": "100m", "MallocLargeCache": "0", "LC_ALL": "C", "GIT_SSH_VARIANT": "x", "GIT_SSL_CAINFO": "x", "GIT_SSL_CAPATH": "x", "MINE": "x",
     }
     assert given["HOME"] == str(home)  # where your logins are
 
@@ -433,13 +436,13 @@ def ended(process, terminal):
 
 
 @not_on_windows
-@pytest.mark.parametrize("end, code", [("Ctrl+C", -signal.SIGINT), ("closed", -1), ("SIGTERM", -signal.SIGTERM)])
+@pytest.mark.parametrize("end, code", [("Ctrl+C", -signal.SIGINT), ("Ctrl+\\", -3), ("closed", -1), ("SIGTERM", -signal.SIGTERM)])
 def test_nothing_is_left_when_asink_is_stopped(shop, home, tmp_path, end, code):  # noqa: F811
     program(tmp_path / "bin/git", WAITS)
     process, terminal = in_terminal(home)
     assert len(os.listdir(tmp_path / "temp")) == 1
-    if end == "Ctrl+C":
-        os.write(terminal, b"\x03")
+    if end.startswith("Ctrl"):
+        os.write(terminal, b"\x03" if end == "Ctrl+C" else b"\x1c")
     elif end == "closed":
         os.close(terminal)
         terminal = None
@@ -467,7 +470,7 @@ def test_a_signal_you_had_turned_off_changes_nothing(shop, home, tmp_path, key, 
 
 @not_on_windows
 def test_signals_are_as_they_were_afterwards(shop, tmp_path):
-    numbers = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP)
+    numbers = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP)
     before = [signal.getsignal(number) for number in numbers]
     run("--version")
     assert [signal.getsignal(number) for number in numbers] == before
@@ -761,7 +764,7 @@ def test_a_server_that_asks_for_a_login(server, shop, home, tmp_path, monkeypatc
     write(home / ".gitconfig", f'[core]\n\taskPass = "{asks}"\n')
     helper = "!f() {{ [ $1 = get ] && printf \"username=me\\\\npassword={}\\\\n\"; touch {}; }}; f"
     write(shop / ".git/config", f"[credential]\n\thelper = {json.dumps(helper.format('hunter2', home / 'asked')).replace(chr(92) * 4, chr(92) * 2)}\n")
-    assert refused(server.address) == f"can't read {server.address}\nGit or the server said: unable to get password from user\n{OFFLINE}\ngit ls-remote {server.address}"
+    assert refused(server.address) == f"can't read {server.address}\nGit or the server said: unable to get password from user\n{OFFLINE}\ngit -C / ls-remote {server.address}"
     assert not (home / "asked").exists() and not [headers for _, headers in server.seen if headers["Authorization"]]
     # One that git has already works, and asink doesn't see it.
     keeps = program(tmp_path / "keeps", f'[ "$1" = get ] && printf "username=me\\npassword=hunter2\\n"\ntouch "{home}/helped"')
@@ -858,13 +861,43 @@ def words(text):
 ])
 def test_a_servers_words_are_one_row_and_never_a_key(server, text, shown):
     server.answers["my-agents"] = words(text)
-    assert refused(server.address) == f"can't read {server.address}\n{shown}\n{OFFLINE}\ngit ls-remote {server.address}"
+    assert refused(server.address) == f"can't read {server.address}\n{shown}\n{OFFLINE}\ngit -C / ls-remote {server.address}"
+
+
+@not_on_windows
+@pytest.mark.parametrize("text", [
+    "Host key verification failed.", "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @", "me@example.com: Permission denied (publickey).", "fatal: unable to access 'https://x/': The requested URL returned error: 301",
+    "fatal: attempting to allocate 9 over limit 1",
+])
+def test_a_server_cant_choose_what_asink_says_next(server, text):
+    for said in (text, f"x\n{text}\nx", f"x\r{text}"):
+        for answer in (words(said), lambda answer: answer.reply(403, said.encode(), ("Content-Type", "text/plain"), ("Content-Length", len(said)))):
+            server.answers["my-agents"] = answer
+            with pytest.raises(links.CantRead) as error:
+                read(server.address)
+            assert error.value.rows[1:] == [OFFLINE] and error.value.command == f"git -C / ls-remote {server.address}" and not error.value.moved
+
+
+@not_on_windows
+def test_what_asink_tells_you_to_run_doesnt_use_the_projects_settings(server, shop, home, tmp_path):  # noqa: F811
+    server.login = "x"
+    program(tmp_path / "bin/ssh", "exit 1")
+    git_at(shop, "init", "--quiet")
+    write(shop / ".git/config", f'[core]\n\trepositoryformatversion = 0\n\tsshCommand = touch "{home}/ran"; false\n[credential]\n\thelper = "!touch {home}/ran; false"\n')
+    for address in (server.address, "git@localhost:x"):
+        with pytest.raises(links.CantRead) as error:
+            read(address)
+        command = error.value.command
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "false"}
+        assert subprocess.run(command, shell=True, env=env, capture_output=True).returncode and not (home / "ran").exists()
+        assert subprocess.run(command.replace("-C / ", ""), shell=True, env=env, capture_output=True).returncode and (home / "ran").exists()  # as git does there
+        (home / "ran").unlink()
 
 
 @not_on_windows
 def test_a_repository_that_cant_be_read(server, tmp_path):
     address = server.address.replace("my-agents", "gone")
-    assert refused(address) == f"can't read {address}\nGit or the server said: repository '{address}/' not found\n{OFFLINE}\ngit ls-remote {address}"
+    assert refused(address) == f"can't read {address}\nGit or the server said: repository '{address}/' not found\n{OFFLINE}\ngit -C / ls-remote {address}"
     with socket.socket() as other:
         other.bind(("127.0.0.1", 0))
         address = f"https://127.0.0.1:{other.getsockname()[1]}/x"
@@ -893,6 +926,58 @@ def endless(answer):
         answer.wfile.write(b"".join(b"003f%040x refs/heads/%06x\n" % (each + 1, each) for each in range(number * 1000, number * 1000 + 1000)))
 
 
+def gives(refs, pack):
+    """An answer to git that lists these names, each with its id, and sends this pack, whatever it's asked for."""
+    line, about = lambda text: b"%04x%s" % (len(text) + 4, text), "application/x-git-upload-pack-"
+    first = [f"{one} {name}\n" for name, one in refs.items()]
+    first[0] = first[0].replace("\n", "\0shallow filter allow-tip-sha1-in-want allow-reachable-sha1-in-want\n")
+
+    def answer(request):
+        if request.command == "GET":
+            body, kind = line(b"# service=git-upload-pack\n") + b"0000" + b"".join(line(each.encode()) for each in first) + b"0000", "advertisement"
+        else:
+            asked = request.rfile.read(int(request.headers["Content-Length"]))
+            body, kind = line(f"shallow {next(iter(refs.values()))}".encode()) + b"0000" + (line(b"NAK\n") + pack if b"done" in asked else b""), "result"
+        request.reply(200, body, ("Content-Type", about + kind), ("Content-Length", len(body)))
+
+    return answer
+
+
+def packed(*objects):
+    """A pack of git's, of objects that are each a kind and its bytes. Kind 6 is one made from another, whose place in the pack comes third."""
+    data, starts = b"PACK" + (2).to_bytes(4, "big") + len(objects).to_bytes(4, "big"), []
+    for kind, content, *other in objects:
+        start, size = len(data), len(content)
+        starts.append(start)
+        head = [kind << 4 | size & 15]
+        size >>= 4
+        while size:
+            head[-1] |= 128
+            head.append(size & 127)
+            size >>= 7
+        if kind == 6:  # then how far back that is
+            back = start - starts[other[0]]
+            far = [back & 127]
+            while back := back >> 7:
+                back -= 1
+                far.append(back & 127 | 128)
+            head += reversed(far)
+        data += bytes(head) + zlib.compress(content)
+    return data + sha1(data).digest()
+
+
+def times(number, size=1, other=0):
+    """An object of so many MB: the first MB of another one, which has this size in MB, again and again. That takes 2 bytes for each."""
+    def length(value):
+        said = [value & 127]
+        while value := value >> 7:
+            said[-1] |= 128
+            said.append(value & 127)
+        return bytes(said)
+
+    return 6, length(size * 1024 ** 2) + length(number * 1024 ** 2) + b"\xc0\x10" * number, other
+
+
 def left_running(server):
     return [line for line in subprocess.run(["ps", "-A", "-o", "command="], capture_output=True, text=True).stdout.splitlines() if server.address in line]
 
@@ -916,9 +1001,51 @@ def test_a_big_answer_and_a_compressed_one(server, monkeypatch):
     assert refused(server.address) == f"reading {server.address} took a file of over 20 MB, so asink stopped it" and left_running(server) == []
     git_at(folder, "config", "uploadpack.allowFilter", "true")
     assert read(server.address)[0].files == {"agents.toml": AGENTS}  # since the rest is never asked for
-    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
-    commit(folder, {"agents.toml": bytes(400 * 1024 ** 2)})  # 400 KB on the way, and over the limit for more than a second, since asink looks every 0.2 seconds
-    assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
+    commit(folder, {"agents.toml": bytes(120 * 1024 ** 2)})  # 120 KB on the way
+    assert refused(server.address) == f"reading {server.address} took git over 100 MB of memory at once, so asink stopped it" and left_running(server) == []
+
+
+INDEX_PACK = """
+import resource, sys
+from asink import links
+with links._git("https://example.com/x") as git:
+    git.start()
+    try:
+        git.run("index-pack", "-o", "x.idx", sys.argv[1])
+    except ValueError as error:
+        print(error)
+print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // (1024 ** 2 if sys.platform == "darwin" else 1024))
+"""
+
+
+@not_on_windows
+def test_a_small_pack_never_takes_git_much_memory(server, tmp_path):
+    # A few KB on the way can be hundreds of MB in memory. This has the system's own count of the most that git had, for objects just under its limit.
+    first = [(3, os.urandom(1024 ** 2)) for _ in range(8)]
+    for name, objects in {
+        "each bigger than the last": [first[0], *map(times, range(89, 96))],  # a Mac would keep what git lets go of
+        "each made from another": [*first, *(times(88 + number, other=number) for number in range(8))],  # which git would do at the same time
+        "each made from the last": [first[0], times(88), *(times(89 + number, 88 + number, 1 + number) for number in range(7))],
+    }.items():
+        (tmp_path / "pack").write_bytes(packed(*objects))
+        most = int(subprocess.run([sys.executable, "-c", INDEX_PACK, tmp_path / "pack"], capture_output=True, text=True, check=True).stdout)
+        assert most < 300, name
+    pack = packed(first[0], *map(times, range(400, 404)))
+    (tmp_path / "pack").write_bytes(pack)
+    said, most = subprocess.run([sys.executable, "-c", INDEX_PACK, tmp_path / "pack"], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert int(most) < 50 and "over 100 MB of memory at once" in said
+    server.answers["my-agents"] = gives({"HEAD": server.commit}, pack)
+    assert refused(server.address) == f"reading {server.address} took git over 100 MB of memory at once, so asink stopped it" and left_running(server) == []
+
+
+@not_on_windows
+def test_git_never_goes_back_to_the_server_by_itself(server):
+    # The tag is there, but the server doesn't send the commit it leads to.
+    text = f"object {'1' * 40}\ntype commit\ntag v1\ntagger x <x@example.com> 1 +0000\n\nx\n".encode()
+    tag = sha1(b"tag %d\0" % len(text) + text).hexdigest()
+    server.answers["my-agents"] = gives({"refs/tags/v1": tag, "refs/tags/v1^{}": "1" * 40}, packed((4, text)))
+    assert refused(server.address, "v1").startswith(f"can't read {server.address}\nGit or the server said: git cat-file: could not get object info\n")
+    assert len([path for path, _ in server.seen if path.endswith("/git-upload-pack")]) == 2  # git's two requests for one fetch
 
 
 @not_on_windows
@@ -1078,7 +1205,7 @@ def test_a_key_with_a_passphrase_isnt_asked_for(sshd, home, tmp_path, monkeypatc
     monkeypatch.setenv("DISPLAY", ":0")
     use(key="locked")
     said = refused(address)
-    assert "Permission denied (publickey)" in said and said.endswith(f"If your ssh key has a passphrase, run ssh-add first. {OFFLINE}\ngit ls-remote {address}") and not (home / "asked").exists()
+    assert "Permission denied (publickey)" in said and said.endswith(f"If your ssh key has a passphrase, run ssh-add first. {OFFLINE}\ngit -C / ls-remote {address}") and not (home / "asked").exists()
 
 
 # asink add: packages.py.
@@ -1133,6 +1260,7 @@ AFTER = "after the @ goes a tag, a branch or a full commit id, such as @v1.0.0: 
     ("https://github.com/you/x/tree/main", "the address is a page in the repository. The repository's own is https://github.com/you/x"), ("https://github.com/you/x/tree/main@v1", "the address is a page in the repository. The repository's own is https://github.com/you/x"),
     ("https://me:hunter2@example.com/x", LOGIN), ("https://hunter2@example.com/x@v1", LOGIN), ("ssh://me:hunter2@example.com/x", LOGIN), ("me:hunter2@example.com/x", LOGIN), ("https://me:hunt/er2@github.com/x", FORM), ("https://hunt/er2@github.com/x", LOGIN),
     ("http://example.com/hunter2", KIND), ("file:///hunter2", KIND), ("github.com/hunter2/x", WHOLE), ("gitlab.example.com/hunter2@v1", WHOLE), ("https://github.com", FORM), ("https://github.com/a/../x", FORM), ("https://-x/y", FORM),
+    ("https://example.com/ghp_hunter21234/x", LOGIN), ("ssh://ghp_hunter21234@example.com/x", LOGIN), ("ghp_hunter21234@example.com:x", LOGIN), ("https://example.com/x@ghp_hunter21234", LOGIN),
     ("https://github.com/you/x@", AFTER), ("https://github.com/you/x@-hunter2", AFTER), ("https://github.com/you/x@refs/heads/main", AFTER), ("git@github.com:you/x@v1^{}", AFTER), (f"https://github.com/you/x@{'x' * 101}", AFTER),
 ])
 def test_an_address_add_doesnt_take_is_neither_visited_nor_repeated(shop, home, tmp_path, asked, asink, typed, said):  # noqa: F811
@@ -1179,7 +1307,7 @@ def test_add_tries_once_more_with_git_at_the_end(server, dev, asked, asink):  # 
     before = snapshot(dev)
     address = server.address.replace("my-agents", "gone")
     assert asink("add", address) == (1, f"Reading {address}\nReading {address}.git\n", (
-        f"asink: can't read {address}.git\n  Git or the server said: repository '{address}.git/' not found\n  {OFFLINE}\n  git ls-remote {address}.git\n"))
+        f"asink: can't read {address}.git\n  Git or the server said: repository '{address}.git/' not found\n  {OFFLINE}\n  git -C / ls-remote {address}.git\n"))
     server.seen.clear()
     server.answers["mine.git"] = server.answers["mine"]  # one that already has it isn't tried again
     assert asink("add", server.address.replace("my-agents", "mine.git"))[0] == 1 and len(server.seen) == 1 and snapshot(dev) == before
@@ -1193,7 +1321,7 @@ def test_add_says_why_it_cant_read_a_repository(server, shop, asked, asink, monk
     code, out, err = asink("add", server.address)
     assert (code, out) == (1, f"Reading {server.address}\n") and snapshot(shop) == before
     # Each row starts with spaces, so it can't pass for a line of asink's, and the command is in one piece.
-    assert err.startswith(f"asink: can't read {server.address}\n  Git or the server said: ") and err.endswith(f"\n  git ls-remote {server.address}\n") and len(err.splitlines()) > 5
+    assert err.startswith(f"asink: can't read {server.address}\n  Git or the server said: ") and err.endswith(f"\n  git -C / ls-remote {server.address}\n") and len(err.splitlines()) > 5
     assert all(row.startswith("  ") and len(row) < 60 for row in err.splitlines()[1:-1])
     assert [len(row) for row in packages._rows("  ", "x" * 60)] == [59, 5]
 
@@ -1348,16 +1476,30 @@ def test_a_tag_that_moved_is_said_first_and_last(server, shop, asked, asink):  #
     asked["answer"] = False
     code, out, _ = asink("update")
     assert code == 0 and out.startswith(f"""Reading {server.address}
-my-agents: v1.0.0 MOVED. A version isn't meant to change, so find out why before you say yes.
+my-agents: v1.0.0 MOVED, or someone changed the lock here. A version isn't meant to change, so find out why before you say yes.
   It was at {old}
   Now it's at {new}
 my-agents 1.0.0, from {server.address} at {new[:12]}
 == reviewer
 """)
-    assert rows(out)[0] == "MOVED        my-agents  v1.0.0, which isn't meant to change. Find out why before you say yes."
+    assert rows(out)[0] == "MOVED        my-agents  v1.0.0, or the lock was changed. Find out why first."
     assert rows(out)[1].startswith("SAME VERSION my-agents  1.0.0") and asked["question"] == "Copy 1 changed agent into files you commit?" and check(shop) == []
     asked["answer"] = True
     assert asink("update")[0] == 0 and source.read_lock(shop)["my-agents"].commit == new and "MOVED" not in asink("update")[1]
+
+
+@not_on_windows
+def test_a_lock_with_another_commit_isnt_only_a_tag_that_moved(server, shop, asked, asink):  # noqa: F811
+    # The text, its hash and the commit were all changed here. asink can't tell that from a tag that moved, so it names both.
+    one = from_link(server, shop, "v1.0.0")
+    git_at(server.root / "my-agents", "tag", "v1.0.0")
+    text = f"{BETTER}\n{TESTER}"
+    write(shop / TEXT, text)
+    write(shop / LOCK, source.lock_text({"my-agents": source.replace(source.read_lock(shop)["my-agents"], sum=source.text_sum(text), commit="1" * 40)}))
+    sync(shop)
+    code, out, _ = asink("update")
+    assert code == 0 and f"my-agents: v1.0.0 MOVED, or someone changed the lock here. A version isn't meant to change, so find out why before you say yes.\n  It was at {'1' * 40}\n  Now it's at {one}\n" in out
+    assert (shop / TEXT).read_text() == f"{REVIEWER}\n{TESTER}"
 
 
 @not_on_windows
@@ -1367,7 +1509,7 @@ def test_a_tag_that_moved_with_the_same_agents_only_says_so(server, shop, asked,
     git_at(server.root / "my-agents", "tag", "--annotate", "-m", "x", "v1.0.0")
     before = snapshot(shop)
     assert asink("update") == (0, f"""Reading {server.address}
-my-agents: v1.0.0 MOVED. Its agents are the same, so there's nothing to copy. But a version isn't meant to change.
+my-agents: v1.0.0 MOVED, or someone changed the lock here. Its agents are the same, so there's nothing to copy. But a version isn't meant to change.
   It was at {old}
   Now it's at {git_at(server.root / "my-agents", "rev-parse", "HEAD")}
 """, "")
@@ -1425,7 +1567,7 @@ def test_one_repository_that_cant_be_read_doesnt_stop_the_others(server, dev, sh
     write(dev / "near/agents.toml", QA)
     code, out, err = asink("update")
     assert code == 1 and err == (
-        f"asink: my-agents: can't read {gone}, so it stays as it is. The agents copied from it still work.\n  Git or the server said: repository '{gone}/' not found\n  {OFFLINE}\n  git ls-remote {gone}\n")
+        f"asink: my-agents: can't read {gone}, so it stays as it is. The agents copied from it still work.\n  Git or the server said: repository '{gone}/' not found\n  {OFFLINE}\n  git -C / ls-remote {gone}\n")
     assert [line for line in out.splitlines() if line.startswith("Reading")] == [f"Reading {gone}", f"Reading {more}"] and [row.split()[:2] for row in rows(out)] == [["NEW", "planner"], ["NEW", "demo-qa"]]
     assert check(shop) == [] and {*source.read_lock(shop)} == {"my-agents", "more", "near"}
     # With nothing else to change, that's all.
@@ -1449,7 +1591,7 @@ def test_a_repository_that_cant_be_read_when_it_has_to_be(server, shop, asked, a
     before = snapshot(shop)
     code, out, err = asink("update")
     assert code == 1 and err == (
-        f"asink: my-agents: can't read {address}, so {so.format(address=address)}\n  Git or the server said: repository '{address}/' not found\n  {OFFLINE}\n  git ls-remote {address}\n{NOTHING}")
+        f"asink: my-agents: can't read {address}, so {so.format(address=address)}\n  Git or the server said: repository '{address}/' not found\n  {OFFLINE}\n  git -C / ls-remote {address}\n{NOTHING}")
     assert out == ("" if "its source" not in so else f"my-agents: NEW SOURCE: {address} -> {address}@v2\n") + f"Reading {address}\n" and snapshot(shop) == before
 
 
@@ -1531,6 +1673,7 @@ def test_what_every_link_needs_is_said_once(server, shop, asked, asink, monkeypa
     assert asink("update") == (1, "", f"asink: links need git, and it isn't installed. See https://git-scm.com.\n{NOTHING}")
     monkeypatch.setenv("PATH", path)
     monkeypatch.setattr(links, "MOST_SECONDS", 0)  # but this is each one's own
+    program(tmp_path / "bin/git", "exec sleep 5")
     err = asink("update")[2]
     assert err == "".join(f"asink: {name}: reading {server.address} took over 0 seconds, so asink stopped it\n" for name in ("my-agents", "more")) + NOTHING
 
