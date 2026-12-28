@@ -24,13 +24,12 @@ from .paths import (
 )
 from .skills import make_changes
 from .source import (
-    CONFIG, DOES, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Locked, Origin, Package, Problems, _and, _count, _safe, _string, changed_agents,
+    CONFIG, DOES, FILES, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Locked, Origin, Package, Problems, _and, _count, _safe, _string, changed_agents,
     check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
     package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used,
 )
 
-FILES = ("agents.toml", "config.toml", ".asink/agents.toml", ".asink/config.toml")  # all that asink opens in a package
 LONG, AROUND = 300, 60  # characters in a line that's shown only where it changed, and how many are shown on each side of that
 MOST_COMPARED = 500_000  # each agent's old lines times its new, added up over a package, since one made to be slow to compare could take hours
 MOST_ROWS = 20  # in the summary

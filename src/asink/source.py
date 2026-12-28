@@ -21,6 +21,7 @@ LOCAL_SOURCE = ".asink/agents.local.toml"
 LOCAL = ".local"
 CONFIG = ".asink/config.toml"
 LOCK = f"{PACKAGES}/lock.toml"  # where each package's text came from, and its hash
+FILES = ("agents.toml", "config.toml", ".asink/agents.toml", ".asink/config.toml")  # all that asink opens in a package
 MOST_SOURCE = 1024 * 1024  # bytes in any of them, since asink hook reads agents.toml before every shell command
 MOST_PARTS = 50  # in one TOML key or [header], with dots between them. Python's reader takes time that grows with their number squared.
 MOST_PROBLEMS, MOST_SAID = 20, 2000  # reported at once, and characters in each, which only a name or list made to be long reaches

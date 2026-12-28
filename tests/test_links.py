@@ -1,14 +1,21 @@
 """Packages from a link: the address, what's written for it, running git, and reading a repository. Every server is on this computer, and nothing
 reads your git settings or ~/.ssh."""
+import base64
+import http.server
+import itertools
 import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import pytest
@@ -344,7 +351,8 @@ def test_the_limit_on_time_is_for_the_whole_package(shop, home, tmp_path, monkey
 @not_on_windows
 def test_the_limit_on_memory_is_for_git_and_all_it_started(shop, home, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(links, "MOST_MEMORY", 150 * 1024)
-    uses = f'"{sys.executable}" -c "import time; x = b\'x\' * 90 * 1024 ** 2; time.sleep(30)" &\n'
+    # Each goes on using it, or a Mac short of memory would compress it, and it wouldn't count.
+    uses = f'"{sys.executable}" -c "import time; x = bytearray(90 * 1024 ** 2)\nfor turn in range(300): x[::4096] = bytes([turn % 256]) * (len(x) // 4096); time.sleep(0.1)" &\n'
     program(tmp_path / "bin/git", f"{uses}{WAITS}")
     with pytest.raises(ValueError, match="took"):
         monkeypatch.setattr(links, "MOST_SECONDS", 2)
@@ -495,3 +503,553 @@ def test_git_has_no_terminal_to_ask_you_in(shop, home, tmp_path):  # noqa: F811
     program(tmp_path / "bin/git", f"(: < /dev/tty) 2> /dev/null && touch ~/terminal\n{WAITS.replace('wait', 'ls')}")
     process, terminal = in_terminal(home, "links = os.system('(: < /dev/tty) && touch asink-has-one')")
     assert ended(process, terminal)[1] == 0 and (home / "asink-has-one").exists() and not (home / "terminal").exists()
+
+
+# Reading a repository: links.py. A server on this computer answers, by https with git's own http-backend, and by ssh with a real sshd.
+
+
+AGENTS = f"{REVIEWER}\n{TESTER}".encode()
+
+
+class Answer(http.server.BaseHTTPRequestHandler):
+    """What the server says: the repository in the folder that the address names, or what a test put in server.answers for its first part."""
+
+    def do_GET(self):  # and POST
+        self.server.seen.append((self.path, self.headers))
+        name = self.path.split("/")[1]
+        if self.server.login and self.headers["Authorization"] != self.server.login:
+            self.reply(401, b"", ("WWW-Authenticate", 'Basic realm="x"'), ("Content-Length", 0))
+        elif name in self.server.answers:
+            self.server.answers[name](self)
+        else:
+            path, _, query = self.path.partition("?")
+            sent = self.rfile.read(int(self.headers["Content-Length"] or 0))
+            env = {
+                "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(self.server.root), "GIT_PROJECT_ROOT": str(self.server.root), "GIT_HTTP_EXPORT_ALL": "1", "PATH_INFO": path, "QUERY_STRING": query,
+                "REQUEST_METHOD": self.command, "CONTENT_TYPE": self.headers["Content-Type"] or "", "CONTENT_LENGTH": str(len(sent)), "HTTP_CONTENT_ENCODING": self.headers["Content-Encoding"] or "",
+                "GIT_PROTOCOL": self.headers["Git-Protocol"] or "",
+            }
+            head, _, body = subprocess.run([GIT, "http-backend"], input=sent, env=env, capture_output=True).stdout.partition(b"\r\n\r\n")
+            headers = [tuple(line.split(": ", 1)) for line in head.decode().split("\r\n")]
+            self.reply(int(dict(headers).get("Status", "200")[:3]), body, *headers, ("Content-Length", len(body)))
+
+    do_POST = do_GET
+
+    def reply(self, code, body, *headers):
+        self.server.sent += len(body)
+        self.send_response(code)
+        for header in headers:
+            self.send_header(*header)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, root, certificate):
+        super().__init__(("127.0.0.1", 0), Answer)
+        self.root, self.seen, self.answers, self.sent, self.login = root, [], {}, 0, ""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate)
+        self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+        self.address = f"https://localhost:{self.server_port}/my-agents"
+
+    def handle_error(self, *_):  # git went away, or was stopped
+        pass
+
+
+@pytest.fixture(scope="module")
+def certificate(tmp_path_factory):
+    path = tmp_path_factory.mktemp("certificate") / "both.pem"
+    write(path.parent / "settings", "[req]\ndistinguished_name = name\nx509_extensions = more\n[name]\n[more]\nsubjectAltName = DNS:localhost, IP:127.0.0.1\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-config", path.parent / "settings", "-keyout", path, "-out", path.parent / "cert"], check=True, capture_output=True)
+    write(path, path.read_text() + (path.parent / "cert").read_text())
+    return path
+
+
+@pytest.fixture
+def server(shop, tmp_path, monkeypatch, certificate):
+    """With one repository, my-agents, whose newest commit is server.commit."""
+    server = Server(tmp_path / "repos", certificate)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    monkeypatch.setenv("GIT_SSL_CAINFO", str(certificate))
+    server.commit = commit(server.root / "my-agents", {"agents.toml": AGENTS})
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def git_at(folder, *args, sent=None):
+    """git as the author of a repository runs it, with none of your settings either."""
+    who = {f"GIT_{who}_{what}": "a@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1", **who}
+    return subprocess.run([GIT, "-C", folder, *args], env=env, input=sent, check=True, capture_output=True).stdout.decode().strip()
+
+
+def commit(folder, files, kind="sha1"):
+    """Commit these files, and no others, in a repository, and its id. An item can also be git's number for something else, and what it leads to."""
+    if not folder.exists():
+        folder.mkdir(parents=True)
+        git_at(folder, "init", "--quiet", "--initial-branch=main", f"--object-format={kind}")
+        git_at(folder, "config", "uploadpack.allowFilter", "true")
+    git_at(folder, "read-tree", "--empty")
+    for name, what in files.items():
+        number, one = what if isinstance(what, tuple) else ("100644", git_at(folder, "hash-object", "-w", "--stdin", sent=what))
+        git_at(folder, "update-index", "--add", "--cacheinfo", f"{number},{one},{name}")
+    git_at(folder, "commit", "--quiet", "--allow-empty", "-m", "x")
+    return git_at(folder, "rev-parse", "HEAD")
+
+
+def read(address, rev="", locked=""):
+    """What a read gives, and what it says."""
+    said = []
+    return links.read(address, rev, locked, said.append), said
+
+
+def refused(address, rev="", locked=""):
+    """The error, and what more there is to say of it."""
+    with pytest.raises(ValueError) as error:
+        links.read(address, rev, locked, lambda line: None)
+    return "\n".join([str(error.value), *getattr(error.value, "rows", []), *filter(None, [getattr(error.value, "command", "")])])
+
+
+OFFLINE = "You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:"
+
+
+@not_on_windows
+@pytest.mark.parametrize("kind", ["sha1", "sha256"])
+@pytest.mark.parametrize("filters", [True, False])
+def test_a_repository_is_read_at_what_you_name(server, kind, filters):
+    folder, address = server.root / "team/of.mine", server.address.replace("my-agents", "team/of.mine")
+    first = commit(folder, {"agents.toml": b"old", "other": os.urandom(300_000)}, kind)
+    git_at(folder, "tag", "v1.0.0")
+    git_at(folder, "tag", "--annotate", "-m", "x", "v1.0.1")
+    git_at(folder, "tag", "both")
+    git_at(folder, "update-ref", "refs/x/HEAD", first)  # which git lists too, asked for HEAD
+    git_at(folder, "update-ref", "refs/x/refs/tags/main", first)
+    if not filters:
+        git_at(folder, "config", "uploadpack.allowFilter", "false")
+    files = {"agents.toml": AGENTS, "config.toml": b"tools = []\r\n"}
+    second = commit(folder, {**files, "README.md": b"x", "sub/agents.toml": b"x", "agents.toml.bak": b"x"}, kind)
+    git_at(folder, "branch", "both")
+    git_at(folder, "branch", "a/b", first)
+    assert len(second) == (40 if kind == "sha1" else 64)
+    for rev, one, name in [
+        ("", second, ""), ("main", second, "refs/heads/main"), ("a/b", first, "refs/heads/a/b"), ("v1.0.0", first, "refs/tags/v1.0.0"), ("v1.0.1", first, "refs/tags/v1.0.1"),
+        ("both", first, "refs/tags/both"), (first, first, first), (second, second, second),
+    ][:None if filters else 5]:
+        server.sent = 0
+        found, said = read(address, rev)
+        assert found == links.Found(address, files if one == second else {"agents.toml": b"old"}, "of.mine", one, name) and said == [f"Reading {address}"]
+        # Nothing but the package's own files, if the server can leave the others out, and never what's only in an older commit.
+        assert server.sent < 20_000 or not filters and one == first
+
+
+@not_on_windows
+def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
+    program(tmp_path / "bin/git", f'shift {2 * len(links.SETTINGS) + 1}\necho "$*" >> "{home}/asked"\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" --git-dir="$PWD/sha1" "$@"')
+    folder, address = server.root / "my-agents.git", f"{server.address}.git"
+    (server.root / "my-agents").rename(folder)
+    git_at(folder, "tag", "v1")
+    assert read(address, "v1")[0].name == "my-agents"
+    one = git_at(folder, "rev-parse", "HEAD:agents.toml")
+    fetch = "fetch --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head --filter=blob:none"
+    assert {os.path.dirname(place) for place in (home / "places").read_text().splitlines()} == {str(tmp_path / "temp")}
+    # The address is after a --, so it can never be an option.
+    assert (home / "asked").read_text().splitlines() == [
+        "init --quiet --bare --template=", r"config -z --get-regexp ^(url\..*\.insteadof|core\.sshcommand)$", f"ls-remote --get-url -- {address}",
+        f"ls-remote -- {address} refs/tags/v1^{{}} refs/tags/v1 refs/heads/v1", f"{fetch} -- {address} {server.commit}", f"cat-file -t {server.commit}", f"ls-tree -z {server.commit} {' '.join(links.FILES)}",
+        f"rev-list --objects --missing=print {server.commit} -- agents.toml", f"{fetch} -- {address} {one}", f"cat-file -s {one}", f"cat-file blob {one}",
+    ]
+
+
+@not_on_windows
+def test_a_project_that_uses_asink_is_a_package_too(server):
+    one = {".asink/agents.toml": AGENTS, ".asink/config.toml": b"x = 1", ".asink/hooks/x": b"x"}
+    commit(server.root / "my-agents", {**one, "config.toml": b"another program's"})
+    assert read(server.address)[0].files == {".asink/agents.toml": AGENTS, ".asink/config.toml": b"x = 1"}
+    commit(server.root / "my-agents", {**one, "agents.toml": b"both", "config.toml": ("120000", git_at(server.root / "my-agents", "hash-object", "-w", "--stdin", sent=b"/etc/passwd"))})
+    assert refused(server.address) == f"config.toml in {server.address} is a link, not a file, so asink won't read it."
+    commit(server.root / "my-agents", {"README.md": b"x", ".asink": ("120000", git_at(server.root / "my-agents", "hash-object", "-w", "--stdin", sent=b"/etc"))})
+    assert read(server.address)[0].files == {}
+
+
+@not_on_windows
+@pytest.mark.parametrize("name", links.FILES)
+def test_only_plain_files_are_read(server, name):
+    folder = server.root / "my-agents"
+    beside = {name.replace("config", "agents"): AGENTS}
+    link = git_at(folder, "hash-object", "-w", "--stdin", sent=b"../../../../etc/passwd")
+    for what, kind in [({name: ("120000", link)}, "a link"), ({f"{name}/x": b"x"}, "a folder"), ({name: ("160000", "1" * 40)}, "another repository")]:
+        commit(folder, {other: text for other, text in beside.items() if other != name} | what)
+        assert refused(server.address) == f"{name} in {server.address} is {kind}, not a file, so asink won't read it."
+    commit(folder, beside | {name: ("100755", git_at(folder, "hash-object", "-w", "--stdin", sent=b"x = 1"))})  # one you can run is still a file
+    assert read(server.address)[0].files[name] == b"x = 1"
+
+
+@not_on_windows
+def test_a_tag_or_branch_that_isnt_there(server):
+    folder, address = server.root / "my-agents", server.address
+    assert refused(address, "v9") == f"{address} has no tag or branch v9."
+    assert refused(address, server.commit[:12]) == f"{address} has no tag or branch {server.commit[:12]}. If it's a commit, give its full id."
+    assert refused(address, "1" * 40) == f"{address} has no commit {'1' * 40}."
+    # What the lock names, and nothing else: a branch can't take a tag's place, or a tag a branch's.
+    git_at(folder, "branch", "v1.0.0")
+    git_at(folder, "tag", "stable")
+    gone = "isn't a {} there any more. Set rev to another version, then run asink update."
+    assert refused(address, "v1.0.0", "refs/tags/v1.0.0") == f"v1.0.0 {gone.format('tag')}"
+    assert refused(address, "stable", "refs/heads/stable") == f"stable {gone.format('branch')}"
+    old = commit(folder, {"agents.toml": b"new"})
+    git_at(folder, "tag", "v1.0.0", old)
+    assert read(address, "v1.0.0", "refs/heads/v1.0.0")[0].commit == server.commit
+    # A tag that moved is for asink update to say, since it has the lock's commit.
+    found = read(address, "v1.0.0", "refs/tags/v1.0.0")[0]
+    assert (found.commit, found.files, found.rev) == (old, {"agents.toml": b"new"}, "refs/tags/v1.0.0")
+
+
+@not_on_windows
+def test_what_isnt_a_commit(server):
+    folder = server.root / "my-agents"
+    git_at(folder, "tag", "tree", "HEAD^{tree}")
+    git_at(folder, "tag", "--annotate", "-m", "x", "note")
+    for rev in ("tree", git_at(folder, "rev-parse", "note"), git_at(folder, "rev-parse", "HEAD:agents.toml")):
+        assert refused(server.address, rev) == f"{rev} isn't a commit in {server.address}, and doesn't lead to one."
+    (server.root / "empty").mkdir()
+    git_at(server.root / "empty", "init", "--quiet")
+    address = server.address.replace("my-agents", "empty")
+    assert refused(address) == f"{address} has no commits on its default branch."
+
+
+@not_on_windows
+def test_a_file_is_read_only_up_to_1_mib(server, monkeypatch):
+    folder = server.root / "my-agents"
+    commit(folder, {"agents.toml": b"#" * source.MOST_SOURCE})
+    assert len(read(server.address)[0].files["agents.toml"]) == source.MOST_SOURCE
+    commit(folder, {"agents.toml": AGENTS, "config.toml": b"#" * (source.MOST_SOURCE + 1)})  # a few KB on the way
+    ran = []
+    run = links.Git.run
+    monkeypatch.setattr(links.Git, "run", lambda self, *args, **options: ran.append(args) or run(self, *args, **options))
+    assert refused(server.address) == f"config.toml in {server.address} is over 1 MiB, more than asink reads."
+    assert not [args for args in ran if args[:2] == ("cat-file", "blob")]
+
+
+@not_on_windows
+def test_only_the_address_you_see_is_visited(server):
+    server.answers["moved"] = lambda answer: answer.reply(301, b"", ("Location", answer.path.replace("moved", "my-agents")), ("Content-Length", 0))
+    address = server.address.replace("my-agents", "moved")
+    with pytest.raises(links.CantRead) as error:
+        read(address)
+    assert refused(address) == (
+        f"can't read {address}\nGit or the server said: unable to access '{address}/': The requested URL returned error: 301\n"
+        "It leads to another address, and asink visits only the one you give. Open it in a browser to see where it is now, and give that one.")
+    assert error.value.moved and {path.split("/")[1] for path, _ in server.seen} == {"moved"}
+
+
+@not_on_windows
+def test_a_server_that_asks_for_a_login(server, shop, home, tmp_path, monkeypatch):  # noqa: F811
+    server.login = "Basic " + base64.b64encode(b"me:hunter2").decode()
+    asks = program(tmp_path / "asks", f'touch "{home}/asked"\necho x')
+    for name in ("GIT_ASKPASS", "SSH_ASKPASS"):
+        monkeypatch.setenv(name, str(asks))
+    monkeypatch.setenv("DISPLAY", ":0")
+    write(home / ".gitconfig", f'[core]\n\taskPass = "{asks}"\n')
+    helper = "!f() {{ [ $1 = get ] && printf \"username=me\\\\npassword={}\\\\n\"; touch {}; }}; f"
+    write(shop / ".git/config", f"[credential]\n\thelper = {json.dumps(helper.format('hunter2', home / 'asked')).replace(chr(92) * 4, chr(92) * 2)}\n")
+    assert refused(server.address) == f"can't read {server.address}\nGit or the server said: unable to get password from user\n{OFFLINE}\ngit ls-remote {server.address}"
+    assert not (home / "asked").exists() and not [headers for _, headers in server.seen if headers["Authorization"]]
+    # One that git has already works, and asink doesn't see it.
+    keeps = program(tmp_path / "keeps", f'[ "$1" = get ] && printf "username=me\\npassword=hunter2\\n"\ntouch "{home}/helped"')
+    write(home / ".gitconfig", f'[credential "https://localhost:{server.server_port}"]\n\thelper = "{keeps}"\n')
+    assert read(server.address)[0].files == {"agents.toml": AGENTS} and (home / "helped").exists() and not (home / "asked").exists()
+
+
+@not_on_windows
+def test_a_header_for_every_host_isnt_sent(server, home):  # noqa: F811
+    for section, given in [("http", None), (f'http "https://localhost:{server.server_port}/"', "secret")]:  # but one for a single host still is
+        write(home / ".gitconfig", f"[{section}]\n\textraHeader = X-Mine: secret\n")
+        server.seen.clear()
+        read(server.address)
+        assert {headers["X-Mine"] for _, headers in server.seen} == {given}
+
+
+@not_on_windows
+def test_the_server_isnt_told_your_language(server, monkeypatch):
+    monkeypatch.setenv("LANGUAGE", "nl")
+    monkeypatch.setenv("LANG", "nl_NL.UTF-8")
+    read(server.address)
+    assert {headers["Accept-Language"] for _, headers in server.seen} == {None}
+
+
+@not_on_windows
+@pytest.mark.parametrize("address, setting, said", [
+    ("https://github.com.evil.example/x", "https://github.com", "git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = https://github.com"),
+    ("https://github.com/x", "https://git", "git would treat github.com as git, and could send it your login. In your git settings, add a / to the end of insteadOf = https://git"),
+    ("ssh://git@github.com.evil.example:22/x", "ssh://git@github.com", "git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = ssh://git@github.com"),
+    ("git@github.com.evil.example:x", "git@github.com", "git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a : to the end of insteadOf = git@github.com"),
+])
+def test_a_setting_that_could_send_your_login_to_a_host_that_looks_alike(shop, home, tmp_path, address, setting, said):  # noqa: F811
+    program(tmp_path / "bin/git", f'case "$*" in *" ls-remote "*|*" fetch "*) touch "{home}/visited"; exit 1;; esac\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$@"')
+    write(home / ".gitconfig", f'[url "https://me:hunter2@github.com"]\n\tinsteadOf = https://gitlab.com/\n\tinsteadOf = {setting}\n')
+    assert refused(address) == said and "hunter2" not in said and not (home / "visited").exists()
+    write(home / ".gitconfig", f'[url "https://me:hunter2@github.com/"]\n\tinsteadOf = {setting}{":" if "://" not in setting else "/"}\n')
+    assert "would treat" not in refused(address) and (home / "visited").exists()
+
+
+@not_on_windows
+def test_where_your_settings_send_an_address_is_said_without_a_login(server, home):  # noqa: F811
+    real = server.address.replace("localhost", "127.0.0.1")
+    port = server.server_port
+    for base, prefix, shown in [
+        (f"https://127.0.0.1:{port}/", f"https://localhost:{port}/", real), (f"https://me:hunter2@127.0.0.1:{port}/", f"https://localhost:{port}/", real), ("https://ghp_abcdefgh1234@127.0.0.1", "https://localhost", real),
+        ("https://me:hunter2@", "https://", None),  # it only adds a login, for every host, as you set it up
+    ]:
+        write(home / ".gitconfig", f'[url "{base}"]\n\tinsteadOf = {prefix}\n')
+        found, said = read(server.address)
+        assert said == [f"Reading {server.address}" + (f" (your git settings: {shown})" if shown else "")] and found == links.Found(server.address, {"agents.toml": AGENTS}, "my-agents", server.commit, "")
+    write(home / ".gitconfig", '[url "https://127.0.0.1:1/ghp_abcdefgh1234"]\n\tinsteadOf = https://localhost\n')
+    said = []
+    with pytest.raises(links.CantRead):
+        links.read(server.address, say=said.append)
+    assert said == [f"Reading {server.address} (your git settings: an address that isn't shown, in case it has a key)"]
+    write(home / ".gitconfig", '[url "http://127.0.0.1:1/"]\n\tinsteadOf = https://localhost/\n')
+    assert "transport 'http' not allowed" in refused("https://localhost/x")
+
+
+@not_on_windows
+def test_settings_git_cant_read_are_never_taken_for_none(server, home, tmp_path):  # noqa: F811
+    write(home / ".gitconfig", '[url "x')
+    before = f"git ended with an error before it visited {server.address}. Git or the server said: "
+    assert refused(server.address) == f"{before}bad config line 1 in file {home}/.gitconfig"
+    (home / ".gitconfig").unlink()
+    program(tmp_path / "bin/git", f'case "$*" in *get-regexp*) echo no >&2; exit 3;; esac\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$@"')
+    assert refused(server.address) == f"{before}no" and server.seen == []
+
+
+@not_on_windows
+def test_a_projects_own_git_settings_arent_used(server, shop, home):  # noqa: F811
+    write(shop / ".git/HEAD", "ref: refs/heads/main\n")
+    for folder in ("objects", "refs"):
+        (shop / ".git" / folder).mkdir()
+    write(shop / ".git/config", f'[core]\n\trepositoryformatversion = 0\n\tsshCommand = touch "{home}/ran"\n[url "https://127.0.0.1:1/"]\n\tinsteadOf = https://localhost\n[http]\n\tproxy = http://127.0.0.1:1\n')
+    assert git_at(shop, "config", "--get", "http.proxy")  # git would use it there
+    before = snapshot(shop)
+    assert read(server.address) == (links.Found(server.address, {"agents.toml": AGENTS}, "my-agents", server.commit, ""), [f"Reading {server.address}"])
+    refused("git@localhost:x")
+    assert snapshot(shop) == before and not (home / "ran").exists()
+
+
+def words(text):
+    """An answer to git that's an error in the server's own words."""
+    lines = b"".join(b"%04x%s" % (len(line) + 4, line) for line in (b"# service=git-upload-pack\n", b"", b"ERR " + text.encode())).replace(b"0004", b"0000")
+    return lambda answer: answer.reply(200, lines, ("Content-Type", "application/x-git-upload-pack-advertisement"), ("Content-Length", len(lines)))
+
+
+@not_on_windows
+@pytest.mark.parametrize("text, shown", [
+    ("go away", "Git or the server said: remote error: go away"), ("go away\n\nRun this: x\n", "Git or the server said: Run this: x"), ("\x1b[31mred \u202e", "Git or the server said: remote error: ?[31mred \\u202e"),
+    ("x" * 300, f"Git or the server said: remote error: {'x' * 186}"), ("it's at https://me:hunter2@example.com/x", "Git or the server said: remote error: it's at https://example.com/x"),
+    ("no ghp_abcdefgh1234", "What git or the server said isn't shown, in case it has a key."), (f"{'x' * 300} ghp_abcdefgh1234", "What git or the server said isn't shown, in case it has a key."),
+])
+def test_a_servers_words_are_one_row_and_never_a_key(server, text, shown):
+    server.answers["my-agents"] = words(text)
+    assert refused(server.address) == f"can't read {server.address}\n{shown}\n{OFFLINE}\ngit ls-remote {server.address}"
+
+
+@not_on_windows
+def test_a_repository_that_cant_be_read(server, tmp_path):
+    address = server.address.replace("my-agents", "gone")
+    assert refused(address) == f"can't read {address}\nGit or the server said: repository '{address}/' not found\n{OFFLINE}\ngit ls-remote {address}"
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        address = f"https://127.0.0.1:{other.getsockname()[1]}/x"
+    said = refused(address)  # nothing answers there now
+    assert said.startswith(f"can't read {address}\nGit or the server said: unable to access '{address}/': Failed to connect to 127.0.0.1")
+
+
+@not_on_windows
+def test_a_certificate_is_always_checked(server, home, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("GIT_SSL_CAINFO")
+    monkeypatch.setenv("GIT_SSL_NO_VERIFY", "1")
+    write(home / ".gitconfig", "[http]\n\tsslVerify = false\n")
+    assert "certificate" in refused(server.address).lower() and server.seen == []
+
+
+# The limits, with the real git.
+
+
+def slow(answer):
+    time.sleep(5)
+
+
+def endless(answer):
+    answer.reply(200, b"001e# service=git-upload-pack\n0000", ("Content-Type", "application/x-git-upload-pack-advertisement"))
+    for number in itertools.count():
+        answer.wfile.write(b"".join(b"003f%040x refs/heads/%06x\n" % (each + 1, each) for each in range(number * 1000, number * 1000 + 1000)))
+
+
+def left_running(server):
+    return [line for line in subprocess.run(["ps", "-A", "-o", "command="], capture_output=True, text=True).stdout.splitlines() if server.address in line]
+
+
+@not_on_windows
+def test_a_slow_answer_and_an_endless_one(server, monkeypatch):
+    monkeypatch.setattr(links, "MOST_SECONDS", 1)
+    server.answers["my-agents"] = slow
+    assert refused(server.address) == f"reading {server.address} took over 1 seconds, so asink stopped it" and left_running(server) == []
+    monkeypatch.setattr(links, "MOST_SECONDS", 30)
+    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
+    server.answers["my-agents"] = endless
+    assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
+
+
+@not_on_windows
+def test_a_big_answer_and_a_compressed_one(server, monkeypatch):
+    folder = server.root / "my-agents"
+    git_at(folder, "config", "uploadpack.allowFilter", "false")
+    commit(folder, {"agents.toml": AGENTS} | {f"big{number}": os.urandom(7 * 1024 ** 2) for number in range(3)})  # which git writes as one file
+    assert refused(server.address) == f"reading {server.address} took a file of over 20 MB, so asink stopped it" and left_running(server) == []
+    git_at(folder, "config", "uploadpack.allowFilter", "true")
+    assert read(server.address)[0].files == {"agents.toml": AGENTS}  # since the rest is never asked for
+    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
+    commit(folder, {"agents.toml": bytes(100 * 1024 ** 2)})  # 100 KB on the way
+    assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
+
+
+@not_on_windows
+def test_ctrl_c_during_a_visit(server, home):  # noqa: F811
+    over = threading.Event()
+
+    def answer(_):
+        write(home / "started", "1\n")
+        over.wait(40)  # longer than ended() waits
+
+    server.answers["my-agents"] = answer
+    ours, its = os.openpty()
+    code = f"import os; os.login_tty({its}); from asink import links; links.read({server.address!r})"
+    process = subprocess.Popen([sys.executable, "-c", code], pass_fds=[its])
+    os.close(its)
+    started(home)
+    assert left_running(server)
+    os.write(ours, b"\x03")
+    try:
+        said, code = ended(process, ours)
+    finally:
+        over.set()
+    assert code == -signal.SIGINT and b"KeyboardInterrupt" in said and left_running(server) == []
+
+
+# ssh.
+
+
+OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no"
+
+
+@not_on_windows
+@pytest.mark.parametrize("env, setting, given", [
+    ({}, "", "ssh OPTIONS"), ({}, "ssh -i ~/.ssh/work", "ssh OPTIONS -i ~/.ssh/work"), ({"GIT_SSH_COMMAND": "ssh -v"}, "ssh -i x", "ssh OPTIONS -v"), ({"GIT_SSH_COMMAND": ""}, "ssh -i x", "ssh OPTIONS -i x"),
+    ({"GIT_SSH": "/opt/my tools/ssh"}, "", "'/opt/my tools/ssh' OPTIONS"), ({"GIT_SSH": "/opt/ssh"}, "ssh -i x", "ssh OPTIONS -i x"), ({"GIT_SSH": "/opt/plink"}, "", None), ({"GIT_SSH": "/opt/plink"}, "ssh -i x", "ssh OPTIONS -i x"),
+    ({}, "SSH_AUTH_SOCK=/a/ssh 'ssh' -v", "SSH_AUTH_SOCK=/a/ssh 'ssh' OPTIONS -v"), ({}, r'"/a b/"c\ d/ssh -v', r'"/a b/"c\ d/ssh OPTIONS -v'), ({}, "$HOME/bin/ssh", "$HOME/bin/ssh OPTIONS"),
+    ({}, "plink -batch", "plink -batch"), ({}, "/a/ssh/tool ssh", "/a/ssh/tool ssh"), ({}, "ssh;x", "ssh;x"),
+])
+def test_your_own_ssh_command_stays_with_asinks_options_first(shop, home, monkeypatch, env, setting, given):  # noqa: F811
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    if setting:
+        for one in ("ssh -i first", setting):  # the last one counts, as for git
+            git_at(home, "config", "--file", str(home / ".gitconfig"), "--add", "core.sshCommand", one)
+    with links._git("git@example.com:x") as git:
+        git.start()
+        links._use_your_settings(git)
+        assert git.env.get("GIT_SSH_COMMAND") == (given and given.replace("OPTIONS", OPTIONS))
+        assert git.env.get("GIT_SSH") == (None if given else env["GIT_SSH"])
+
+
+@pytest.fixture
+def sshd(server, tmp_path, monkeypatch, request):
+    """A real sshd, which lets in tmp/key, and a function for asink's ssh command, since ssh reads the real ~/.ssh whatever HOME says. Gives the address too.
+    A test can add a line to its settings."""
+    found = shutil.which("sshd", path="/usr/sbin:/usr/local/sbin:/opt/homebrew/sbin")
+    if not found:
+        pytest.skip("no sshd here")
+    for name in ("key", "locked", "host", "other"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "a phrase" if name == "locked" else "", "-f", tmp_path / name], check=True)
+    write(tmp_path / "allowed", (tmp_path / "key.pub").read_text() + (tmp_path / "locked.pub").read_text())
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    write(tmp_path / "sshd_config", (
+        f"Port {port}\nListenAddress 127.0.0.1\nHostKey {tmp_path}/host\nAuthorizedKeysFile {tmp_path}/allowed\nStrictModes no\nUsePAM no\nPidFile none\nLogLevel DEBUG\nPermitRootLogin yes\n"
+        f"PasswordAuthentication no\nKbdInteractiveAuthentication no\nAllowAgentForwarding no\nPermitUserRC no\nSetEnv HOME={tmp_path}/repos ZDOTDIR={tmp_path}/repos GIT_CONFIG_NOSYSTEM=1\n{getattr(request, 'param', '')}\n"))
+    # It never uses your real ~/.ssh: with forwarding on, it would make a socket there.
+    log = tmp_path / "sshd.log"
+    with open(log, "wb") as file:
+        process = subprocess.Popen([found, "-D", "-e", "-f", tmp_path / "sshd_config"], stderr=file)
+    until = time.monotonic() + 10
+    while "listening on" not in log.read_text().lower():
+        assert process.poll() is None and time.monotonic() < until, log.read_text()
+        time.sleep(0.02)
+    whoami = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+
+    def use(key="key", known="host", more="", options=""):
+        write(tmp_path / "known", f"[127.0.0.1]:{port} {(tmp_path / f'{known}.pub').read_text()}" if known else "")
+        write(tmp_path / "ssh_config", f"{more}\nIdentityFile {tmp_path / key}\nIdentitiesOnly yes\nIdentityAgent none\nUserKnownHostsFile {tmp_path}/known\nGlobalKnownHostsFile /dev/null\n")
+        monkeypatch.setenv("GIT_SSH_COMMAND", f"ssh {options} -F {shlex.quote(str(tmp_path / 'ssh_config'))}")
+
+    yield f"ssh://{whoami}@127.0.0.1:{port}{server.root}/my-agents", use, log
+    process.terminate()
+    process.wait()
+
+
+@pytest.fixture
+def agent():
+    """An ssh-agent with no keys. Its path has to be short, which tmp_path isn't."""
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        process = subprocess.Popen(["ssh-agent", "-D", "-a", f"{folder}/agent"], stdout=subprocess.DEVNULL)
+        until = time.monotonic() + 10
+        while not os.path.exists(f"{folder}/agent"):
+            assert process.poll() is None and time.monotonic() < until
+            time.sleep(0.02)
+        yield f"{folder}/agent"
+        process.terminate()
+        process.wait()
+
+
+@not_on_windows
+@pytest.mark.parametrize("sshd, filters", [("AcceptEnv GIT_PROTOCOL", "true"), ("", "false")], indirect=["sshd"], ids=["as GitHub's", "as it comes"])
+def test_a_repository_is_read_by_ssh(server, sshd, filters, agent):
+    # As it comes, sshd keeps git from its newer protocol. Then it sends all the files, and refuses to send one alone.
+    address, use, log = sshd
+    use(more=f"ForwardAgent yes\nIdentityAgent {agent}")
+    git_at(server.root / "my-agents", "config", "uploadpack.allowFilter", filters)
+    git_at(server.root / "my-agents", "tag", "v1")
+    assert read(address, "v1") == (links.Found(address, {"agents.toml": AGENTS}, "my-agents", server.commit, "refs/tags/v1"), [f"Reading {address}"])
+    assert "Accepted publickey" in log.read_text() and "agent-req" not in log.read_text()  # the use of your keys isn't offered
+
+
+@not_on_windows
+def test_a_server_ssh_doesnt_know_gets_no_key(sshd, tmp_path):
+    address, use, log = sshd
+    unknown = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Connect to it once with ssh, or use the https address."
+    for more, options in [("", ""), ("StrictHostKeyChecking accept-new", ""), ("StrictHostKeyChecking no", ""), ("", "-o StrictHostKeyChecking=accept-new -o BatchMode=no")]:
+        use(known="", more=more, options=options)
+        assert refused(address) == f"can't read {address}\nGit or the server said: Host key verification failed.\n{unknown}"
+        assert (tmp_path / "known").read_text() == "" and "userauth" not in log.read_text()
+    use(known="other")
+    assert refused(address) == (
+        f"can't read {address}\nGit or the server said: Host key verification failed.\nThe server's key isn't the one that ssh has for it. Find out why before you connect to it.")
+    assert "userauth" not in log.read_text()
+
+
+@not_on_windows
+def test_a_key_with_a_passphrase_isnt_asked_for(sshd, home, tmp_path, monkeypatch):  # noqa: F811
+    address, use, _ = sshd
+    monkeypatch.setenv("SSH_ASKPASS", str(program(tmp_path / "asks", f'touch "{home}/asked"\necho a phrase')))
+    monkeypatch.setenv("SSH_ASKPASS_REQUIRE", "force")
+    monkeypatch.setenv("DISPLAY", ":0")
+    use(key="locked")
+    said = refused(address)
+    assert "Permission denied (publickey)" in said and said.endswith(f"If your ssh key has a passphrase, run ssh-add first. {OFFLINE}\ngit ls-remote {address}") and not (home / "asked").exists()

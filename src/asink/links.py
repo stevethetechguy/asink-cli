@@ -1,21 +1,26 @@
-"""Packages from a link: running the git you have, to read one from a repository. git runs in an empty repository in a temporary folder, never in your
+"""Packages from a link: reading one from a git repository, with the git you have. Nothing is checked out, so nothing in it can run. git runs in an empty repository in a temporary folder, never in your
 project, and apart from your terminal. It can't ask you anything, and asink stops it and all it started at a limit, at Ctrl+C or when the terminal closes.
 Only asink add and asink update load this module: sync, check, watch and the hooks never use the network."""
 
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import shutil
 import signal
 import subprocess
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 
 from .hooks import _project_code
+from .paths import _short, escaped
+from .source import ADDRESS, COMMIT, FILES, MOST_SOURCE, has_key
 
 try:
     import resource
@@ -28,6 +33,8 @@ MOST_MEMORY = 300 * 1024  # KB, for git and all it started. macOS has no limit o
 LOOK = 0.2
 PS_SECONDS = 5  # that ps itself can take, which is usually 20 ms
 MOST_FILE = 20 * 1024 * 1024  # bytes in any file they write, their messages too. They inherit this one, so it holds even if asink is gone.
+
+MOST_WORDS = 200  # characters of what git or the server said
 
 NEEDS_PS = "links need ps, to limit how much memory git uses. Install it first: the package is often called procps."
 KEPT = ("GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH")  # of git's own variables. An inherited GIT_DIR points git at another repository.
@@ -46,18 +53,73 @@ SETTINGS = {
     "core.hooksPath": os.devnull, "maintenance.auto": "false", "gc.auto": "0",  # nothing else runs, or is left running
     "fetch.unpackLimit": "1",  # each fetch in one file, for MOST_FILE
 }
+# No question from ssh, and no key of yours for a server it doesn't know. ssh takes the first value it's given, so these win over your settings.
+SSH_OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no"
+_WORD = r"""(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'\\;&|<>()`])+"""  # in a shell's command
+SSH_PROGRAM = re.compile(rf"\s*(?:[A-Za-z_]\w*=(?:{_WORD})?\s+)*({_WORD})(?=\s|\Z)", re.DOTALL)
+FETCH = ("fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none")
+KINDS = {"120000": "a link", "040000": "a folder", "160000": "another repository"}  # what isn't a file, by git's number for it
+
+
+@dataclass(frozen=True)
+class Found:
+    """What's in a repository. The first three are as read_files gives them: where it is, as shown, the bytes of those of FILES it has, and its name. Then
+    the commit they're from, and git's full name for rev, or the commit's id if that's what you gave, or "" if you gave none."""
+    place: str
+    files: dict[str, bytes]
+    name: str
+    commit: str
+    rev: str
 
 
 class GitFailed(ValueError):
     """git ended with an error. said is all that it printed about it, which can have a server's words, or a login."""
 
     def __init__(self, said: str) -> None:
-        super().__init__("git ended with an error")
+        super().__init__(f"git ended with an error. {_last_words(said)}")
         self.said = said
+
+
+class CantRead(ValueError):
+    """git couldn't read a repository. rows are what to say of it after this, and command is what you can try yourself, or "". Each needs a row of its own.
+    moved is whether the server sent git to another address, where asink doesn't go."""
+
+    def __init__(self, address: str, said: str) -> None:
+        super().__init__(f"can't read {address}")
+        self.command = f"git ls-remote {address}"
+        self.moved = bool(re.search(r"^fatal: .* returned error: 30[12378]$", said, re.MULTILINE))
+        why = "You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:"
+        if self.moved:
+            why, self.command = "It leads to another address, and asink visits only the one you give. Open it in a browser to see where it is now, and give that one.", ""
+        elif "HOST IDENTIFICATION HAS CHANGED" in said:
+            why, self.command = "The server's key isn't the one that ssh has for it. Find out why before you connect to it.", ""
+        elif "Host key verification failed." in said:
+            why, self.command = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Connect to it once with ssh, or use the https address.", ""
+        elif "Permission denied (" in said:
+            why = f"If your ssh key has a passphrase, run ssh-add first. {why}"
+        self.rows = [_last_words(said), why]
 
 
 class _Stopped(KeyboardInterrupt):
     """Ctrl+C, a closed terminal or SIGTERM, while git ran."""
+
+
+# What git says.
+
+
+def _without_login(text: str) -> str:
+    return re.sub(r"(?<=://)[^/\s]*@", "", text)
+
+
+def _last_words(said: str) -> str:
+    """The line that says what went wrong, which can be the server's: git's last one, or the one before what git says after any error of ssh's."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    ending = "fatal: Could not read from remote repository."
+    lines = lines[:lines.index(ending)] or [ending] if ending in lines else lines or ["nothing"]
+    words = _without_login(lines[-1].removeprefix("fatal: "))
+    if has_key(words):
+        return "What git or the server said isn't shown, in case it has a key."
+    return f"Git or the server said: {escaped(words)[:MOST_WORDS]}"
 
 
 # Finding git.
@@ -202,3 +264,117 @@ def _end(process: subprocess.Popen) -> None:
         process.poll()
         time.sleep(0.01)
     process.wait()
+
+
+# Reading a repository.
+
+
+def read(address: str, rev: str = "", locked: str = "", say: Callable[[str], None] = print) -> Found:
+    """Read a package from a repository: at rev, a tag, a branch or a full commit id, or at the newest commit of its default branch. address and rev are as
+    read_address and REV take them. locked is the lock's full name for this same rev, if it has one: only that counts then, so that a branch can't take a
+    tag's place. say gets a line about the visit, before it."""
+    with _git(address) as git:
+        given = rev if COMMIT.fullmatch(rev) else ""
+        try:
+            git.start(given)
+            _use_your_settings(git)
+        except GitFailed as error:  # also when git can't read your settings, which is never taken for none to stop at
+            raise ValueError(f"git ended with an error before it visited {address}. {_last_words(error.said)}") from None
+        real = _visit(git, "ls-remote", "--get-url", "--", address).decode("utf-8", "replace").removesuffix("\n")  # which visits nobody
+        elsewhere = _without_login(real) != _without_login(address)
+        say(f"Reading {address}" + (f" (your git settings: {_shown(real)})" if elsewhere else ""))
+        commit, name = (given, given) if given else _find(git, rev, locked)
+        if len(commit) == 64 and not given:
+            git.start(commit)
+        try:
+            _visit(git, *FETCH, "--", address, commit)
+        except CantRead as error:
+            if given and "not our ref" in error.rows[0]:
+                raise ValueError(f"{address} has no commit {rev}.") from None
+            raise
+        if _visit(git, "cat-file", "-t", commit) != b"commit\n":
+            raise ValueError(f"{rev} isn't a commit in {address}, and doesn't lead to one.")
+        return Found(address, _files(git, commit), re.split("[/:]", address)[-1].removesuffix(".git"), commit, name)
+
+
+def _visit(git: Git, *args: str) -> bytes:
+    try:
+        return git.run(*args)
+    except GitFailed as error:
+        raise CantRead(git.address, error.said) from None
+
+
+def _shown(address: str) -> str:
+    """An address from your git settings, which can be anything, without a login in it."""
+    address = _without_login(address)
+    return "an address that isn't shown, in case it has a key" if has_key(address) else _short(escaped(address))
+
+
+def _use_your_settings(git: Git) -> None:
+    """Use your own ssh command, and stop at a setting that could send a login of yours to this address by mistake. git itself reads all the others."""
+    listed = git.run("config", "-z", "--get-regexp", r"^(url\..*\.insteadof|core\.sshcommand)$", fine=(0, 1))  # 1 is none
+    whole = ADDRESS.fullmatch(git.address)
+    before, host = whole["before"] or whole["user"], whole["host"] or whole["name"]
+    command = os.environ.get("GIT_SSH_COMMAND", "")
+    yours = ""
+    for entry in listed.decode("utf-8", "surrogateescape").split("\0")[:-1]:
+        name, _, value = entry.partition("\n")
+        if name == "core.sshcommand":
+            yours = value  # the last one counts
+        elif git.address.startswith(value) and len(before) < len(value) < len(before + host):  # it ends inside the host's name
+            raise ValueError(
+                f"git would treat {host} as {value[len(before):]}, and could send it your login. In your git settings, add a {'/' if '://' in before else ':'} "
+                f"to the end of insteadOf = {value}")
+    program = os.environ.get("GIT_SSH", "")
+    if command or yours or os.path.basename(program) in ("", "ssh"):  # in the order that git takes them
+        git.env["GIT_SSH_COMMAND"] = _safe_ssh(command or yours or shlex.quote(program or "ssh"))
+    else:
+        git.env["GIT_SSH"] = program
+
+
+def _safe_ssh(command: str) -> str:
+    """An ssh command with asink's options right after the program. One that runs another program, such as PuTTY's, stays as it is."""
+    found = SSH_PROGRAM.match(command)
+    if not found or os.path.basename(re.sub(r"[\"'\\]", "", found[1])) != "ssh":
+        return command
+    return f"{command[:found.end()]} {SSH_OPTIONS}{command[found.end():]}"
+
+
+def _find(git: Git, rev: str, locked: str) -> tuple[str, str]:
+    """The commit that rev leads to, and git's full name for it. A tag comes before a branch, as in git."""
+    names = [locked] if locked else [f"refs/tags/{rev}", f"refs/heads/{rev}"] if rev else ["HEAD"]
+    asked = [name for each in names for name in ((f"{each}^{{}}", each) if each.startswith("refs/tags/") else (each,))]  # ^{} is what a tag leads to
+    listed = _visit(git, "ls-remote", "--", git.address, *asked).decode("utf-8", "replace")
+    there = {name: commit for commit, _, name in (line.partition("\t") for line in listed.split("\n")) if COMMIT.fullmatch(commit)}
+    for name in asked:  # exactly these: git also lists each that ends like one
+        if name in there:
+            return there[name], "" if name == "HEAD" else name.removesuffix("^{}")
+    if locked:
+        kind = "tag" if locked.startswith("refs/tags/") else "branch"
+        raise ValueError(f"{rev} isn't a {kind} there any more. Set rev to another version, then run asink update.")
+    if rev:
+        whole = " If it's a commit, give its full id." if re.fullmatch("[0-9a-f]{4,64}", rev) else ""
+        raise ValueError(f"{git.address} has no tag or branch {rev}.{whole}")
+    raise ValueError(f"{git.address} has no commits on its default branch.")
+
+
+def _files(git: Git, commit: str) -> dict[str, bytes]:
+    """The bytes of those of FILES that a commit has. A config.toml counts only beside an agents.toml, as in read_files."""
+    listed = {}
+    for entry in _visit(git, "ls-tree", "-z", commit, *FILES).decode("utf-8", "replace").split("\0")[:-1]:
+        about, _, name = entry.partition("\t")
+        listed[name] = about.split()
+    ids = {}
+    for name in FILES:
+        if name in listed and name.replace("config", "agents") in listed:
+            number, _, ids[name] = listed[name]
+            if not number.startswith("100"):
+                raise ValueError(f"{name} in {git.address} is {KINDS.get(number, 'something else')}, not a file, so asink won't read it.")
+    # A server that can't leave contents out has sent them already, and may refuse to send a file on its own. This only looks: it downloads nothing.
+    looked = _visit(git, "rev-list", "--objects", "--missing=print", commit, "--", *ids).decode() if ids else ""
+    if missing := {line[1:] for line in looked.splitlines() if line.startswith("?")} & set(ids.values()):
+        _visit(git, *FETCH, "--", git.address, *sorted(missing))
+    for name, one in ids.items():
+        if int(_visit(git, "cat-file", "-s", one)) > MOST_SOURCE:
+            raise ValueError(f"{name} in {git.address} is over 1 MiB, more than asink reads.")
+    return {name: _visit(git, "cat-file", "blob", one) for name, one in ids.items()}
