@@ -1,0 +1,53 @@
+@startuml
+title asink: the modules in src/asink/, and what each imports
+skinparam componentStyle rectangle
+
+component "cli.py\nthe commands, plan(), the copies' text,\nthe checks of limits and links" as cli
+component "packages.py\nadd_package, update_packages" as packages
+component "links.py\nread(): git, under limits" as links
+component "permissions.py\nsync_permissions" as permissions
+component "mcp.py\nsync_servers" as mcp
+component "importer.py\nfind_agents, added_text" as importer
+component "entries.py\nasink's entries in the tools' settings:\nsync hooks and your hooks" as entries
+component "skills.py\nread_skills, plan_skills, make_changes" as skills
+component "hooks.py\napprove(), run_hooks(), hook_reply()" as hooks
+component "source.py\nload_agents, load_config, read_lock,\nGRANTS, LIMITS" as source
+component "paths.py\nfind_root, _inside, _apply, _named, shown,\nTOOLS, HOOK_FILES" as paths
+component "~__main~__.py" as main
+
+main --> hooks : asink hook, and nothing else
+main --> cli : every other command
+
+cli --> packages
+cli --> permissions
+cli --> mcp
+cli --> importer
+cli --> entries
+cli --> skills
+cli --> hooks
+packages ..> links : only once there's\na link to read
+packages --> importer
+packages --> skills
+packages --> hooks
+links --> hooks
+permissions --> mcp
+permissions --> entries
+permissions --> hooks
+mcp --> entries
+importer --> skills
+entries --> hooks
+hooks --> source
+skills --> source
+source --> paths
+
+note right of source
+  Every module above imports
+  source.py and paths.py too.
+  Those arrows are left out.
+end note
+note left of packages
+  cli.py passes plan() and the
+  checkboxes to packages.py,
+  which can't import cli.py.
+end note
+@enduml

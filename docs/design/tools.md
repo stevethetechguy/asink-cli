@@ -1,0 +1,78 @@
+# The next five tools
+
+A design, not built. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
+
+asink writes agents for five tools today. These are the next five: the most used open-source ones that read agent files.
+
+| Order | Tool, licence | Use | Agent files | Limits | Sync hook | Size, in lines of code |
+|---|---|---|---|---|---|---|
+| 1 | **OpenCode**, MIT | npm 19.4 million a month, 237,000 stars, 39,000 agent files | `.opencode/agents/` | Not at first: they would override your own rules (T) | No | 40, after the 80 below |
+| 2 | **Qwen Code**, Apache-2.0 | npm 1.5 million, 32,000 stars, 1,360 agent files | `.qwen/agents/` | Yes, exact (T) | Yes (T) | 60 |
+| 3 | **Kilo Code**, MIT | VS Code 1.9 million installs, npm 260,000, 28,000 stars, 1,280 agent files | `.kilo/agents/` | Not at first, as in OpenCode (S) | No | 20 |
+| 4 | **Pi**, MIT | npm 39.7 million, 130,000 stars, 3,140 agent files | `.pi/agents/`, with an extension only (S) | Depends on the extension | No | 25 |
+| 5 | **oh-my-pi**, MIT | npm 1.9 million, 42,000 stars, 980 agent files | `.omp/agents/` | Perhaps (D) | No | 35 |
+
+All five read `.agents/skills/` (D), so skills need no code. Sizes are estimates, without tests.
+
+**How sure the numbers are.** npm counts the 30 days to 2026-12-27, and includes CI and programs that embed the tool. That may be why Pi's is so high. VS Code counts every install ever. The agent files are those GitHub's search finds in public repositories. It misses many, but it's the only count of people who share agents.
+
+**Why this order.** Use chose the five. Reach against work put them in order. Kilo Code comes before Pi because its files have OpenCode's form, and it needs no extension.
+
+## Left out
+
+| Tool | Why |
+|---|---|
+| OpenClaw, Hermes, DeepSeek Harness | Among the most used, but they read no agent files. OpenClaw keeps agents in one settings file at home. Hermes starts a helper from a goal, not a file. DeepSeek Harness has presets in a plugin's settings, and is a preview. (D, S) |
+| Crush, Aider, Zed | No agent files (D) |
+| Goose, OpenHands | They already get copies: Goose reads `.claude/agents/`, but ignores the limits there (T), and OpenHands reads `.agents/agents/` (D). |
+| Kimi Code | The sixth. It already reads `.agents/agents/`, Antigravity's copies, and could keep limits exactly (D). |
+| Cline | 6.4 million installs, but its VS Code extension doesn't use agent files (D), and GitHub's search finds 10. |
+| Deep Agents Code (`dcode`) | It has agent files, in `.deepagents/agents/<name>/AGENTS.md`, with no limits (D). But PyPI shows 24,000 downloads a month. |
+
+NVIDIA's NemoClaw installs OpenClaw, Hermes or Deep Agents Code (D), so asink writes nothing for it.
+
+GitHub Copilot isn't open source, so it's a candidate for later. Its CLI already reads `.claude/agents/` (D), so it gets Claude Code's copies today.
+
+## Change this first
+
+Today, what's special about a tool is in `if` lines in `paths.py`, `cli.py`, `source.py` and `importer.py`. Five tools would each repeat the same work. So make it the first commit of OpenCode's release, with no change in what asink writes:
+
+1. **One row for each tool** in `paths.py`, with its name, format, folder, folder at home, settings files, extra lines in a copy, what `model` says when you give none, whether it reads subfolders, and names it can't take.
+2. **`FIRST_TOOLS`,** today's five. A first `asink init` with no terminal chooses these. Later tools start unchecked.
+3. **A later tool is looked at only if you chose it.** That's for its `.gitignore` line and its check for network links. If you drop it, asink still removes its old copies, but skips a folder that leads to a network.
+4. **One answer for "not in this tool yet".** A hook, or an `ask` or `deny` rule, that would reach a later tool is an error that names the tool, since both are limits. An `allow` rule or an MCP server is a `note`.
+
+**Size:** about 80 lines, and 40 of tests. The present tests should pass unchanged.
+
+**It pays off for five:** about 260 lines in all, against about 350 without it. Go no further: no plugin system, and no file for each tool.
+
+## Kilo Code
+
+**What asink writes:** OpenCode's copy, in `.kilo/agents/<name>.md`, or `~/.config/kilo/agents/` at home (D). The VS Code extension reads the same files (D).
+
+**What it can't keep:**
+- **Limits.** An agent's `permission` comes after your own rules, and the last one wins (S). So an agent with limits is an error, as in OpenCode.
+- **Text such as `{env:NAME}` and `{file:path}`.** Kilo Code fills these in, in an agent's text (S). At home, a secret could end up in a prompt. asink refuses an agent with either for Kilo Code.
+- **Some names:** `code`, `plan`, `debug`, `ask`, `orchestrator`, `general`, `explore`, `scout`, `compaction`, `title` and `summary` are its own (S).
+
+**Try first:** an agent without limits follows your own rules. The text of an agent with `{env:` in it. A name of its own. All with a stand-in for a model, as for OpenCode.
+
+## Pi
+
+**What asink writes:** `.pi/agents/<name>.md` with `name`, `description` and `model`, or `~/.pi/agent/agents/` at home (S).
+
+**What it can't keep:**
+- **Pi has no agents of its own.** An extension adds them. The most used one, `pi-subagents`, has 860,000 downloads a month. That one, `@tintinweb/pi-subagents` and Pi's own example all read this folder (S). `asink init` says that Pi needs an extension.
+- **Limits.** `pi-subagents` keeps an exact list of tools (D). Another extension may not, and asink can't see which one you have. So an agent with limits is an error at first.
+
+**Try first:** the same copy in all three extensions. Whether `pi-subagents`, which also reads `.agents/` (D), shows an agent twice when you use Antigravity too.
+
+## oh-my-pi
+
+**What asink writes:** `.omp/agents/<name>.md`, or `~/.omp/agent/agents/` at home, with `name`, `description` and `model` (D). For a limited agent also `tools`, `mcp` and `spawns`: three exact lists, and the closest match to `can` and `mcp` of any tool here.
+
+**What it can't keep:**
+- **Tools from extensions** stay on for a limited agent (D). If a test shows that, limits are an error, as in Pi.
+- **The names** `main` and `sub` (D). An agent named `scout`, `reviewer`, `security-reviewer`, `task` or `sonic` replaces its own (D).
+
+**Try first:** a limited agent, with an extension and an MCP server set up. A model's name. An empty `mcp`.

@@ -306,9 +306,9 @@ def _hook_command(root: Path, setting: str, event: str) -> str:
     python = _shell_word(_python(), setting)
     if python is None:  # PowerShell and Git Bash, which read it differently in quotes, never look in the current folder
         return f"{HOOK_COMMAND} --global --hook {event}"
-    # -I doesn't stop PYTHONEXECUTABLE, or on macOS __PYVENV_LAUNCHER__, from pointing Python at another
-    # virtualenv's asink. A project can set those for a tool, as with env in Claude Code's settings, but that's for
-    # the tool's own trust step to stop: such a project could set DYLD_INSERT_LIBRARIES or LD_PRELOAD, or add a hook.
+    # -I doesn't stop PYTHONEXECUTABLE or __PYVENV_LAUNCHER__ from pointing Python at another virtualenv's asink, or
+    # OPENSSL_CONF from loading code, on any system. A project can set those for a tool, as with env in Claude Code's
+    # settings, but that's for the tool's own trust step to stop: such a project could set LD_PRELOAD, or add a hook.
     return f"{python} -I -m asink sync --global --hook {event}"
 
 

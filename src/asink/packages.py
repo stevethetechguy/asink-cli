@@ -44,7 +44,7 @@ LOOSE, NOWHERE = f"; may have {NO_LIMITS} in Grok Build", "; in none of your too
 HAS_KEY = "has what may be a key, which asink won't show or copy. Take it out."  # so all that's copied is on the screen
 KINDS = ("CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows for agents, in this order, so what matters most is last
 TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes as it is
-LINKS_WORK = os.name != "nt"  # not on Windows yet: ARCHITECTURE.md says what's missing there
+LINKS_WORK = os.name != "nt"  # not on Windows yet: docs/design/windows-links.md says what's missing there
 ANY_COPY = "asink can't tell whether that commit is in this repository or in someone's copy of it. Use it only if its author gave you that id."  # GitHub gives both
 
 

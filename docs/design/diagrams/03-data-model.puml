@@ -1,0 +1,107 @@
+@startuml
+title asink's files, and what each holds
+hide empty methods
+hide circle
+
+class ".asink/agents.toml\n(or agents.local.toml, in a project only)" as Agents {
+  [agents.<name>]
+  {field} [skills] (copy = true)
+  [packages.<name>]
+  .. only in your home folder ..
+  [mcp.<name>]
+  [hooks.<name>]
+  [permissions.<name>]
+}
+class ".asink/config.toml" as Config {
+  tools : at least one Tool
+  {field} [package] : name, version, description (optional)
+}
+class Agent {
+  name : lowercase letters, digits, hyphens
+  description, instructions : text, required
+  can : list of Word
+  readonly : the older way to write a limit
+  mcp : names of servers
+  model : a table, Tool to model
+  {field} tools : list of Tool (empty: all in config.toml)
+  from : a package, to change one of its agents
+}
+enum Tool {
+  claude-code
+  codex
+  gemini-cli
+  grok-build
+  antigravity
+}
+enum Word {
+  read
+  edit
+  shell
+  web
+  agents
+}
+class "Copy\nin a tool's folder of agents" as Copy {
+  header : where it's from, and a fingerprint
+  {field} fingerprint : 12 hex digits (SHA-256, with its place left blank)
+  limits : that tool's own settings
+}
+class "Package" as Pkg {
+  path, or git with an optional rev
+  {field} agents : those you chose (none: all)
+}
+class ".asink/agent-packages/<name>/agents.toml" as Text {
+  the text of the agents you chose
+}
+class ".asink/agent-packages/lock.toml" as Lock {
+  path, or git, rev and commit
+  version
+  files : the SHA-256 of the text
+}
+class Server {
+  command, args, env, or url, bearer, headers
+  names of variables, never values
+}
+class Permissions {
+  allow, ask, deny : commands
+  partial : tools whose gaps you accept
+}
+class Hook {
+  event : before-tool
+  actions : shell
+  run : the program, then its arguments
+  timeout : 1 to 590 seconds
+}
+class "<U+007E>/.asink/hooks/" as Scripts {
+  the files your hooks run
+}
+class "<U+007E>/.asink/mcp.json, permissions.json" as Records {
+  which servers and rules in\nthe tools' settings are asink's
+}
+class "<U+007E>/.local/state/asink/" as Approvals {
+  home-hooks.json : the hooks you approved, by hash
+  codex-place.json : the entry you reviewed in Codex
+  hosts.json : the hosts you said yes to
+}
+
+Agents "1" *-- "0..*" Agent
+Agents "1" *-- "0..100" Pkg
+Agents "1" *-- "0..*" Server
+Agents "1" *-- "0..*" Permissions
+Agents "1" *-- "0..*" Hook
+Config "1" o-- "1..5" Tool
+Agent "1" -- "0..6" Copy : one for each tool,\ntwo for Grok Build
+Agent "1" o-- "0..5" Word
+Pkg "1" -- "1" Text
+Pkg "1" -- "1" Lock : an entry
+Lock ..> Text : its hash
+Hook "0..*" ..> Scripts : run
+Hook ..> Approvals : approved
+Scripts ..> Approvals : approved
+Server ..> Records
+Permissions ..> Records
+
+note bottom of Copy
+  Paths are unique whatever their case.
+  A file without the header is yours.
+end note
+@enduml

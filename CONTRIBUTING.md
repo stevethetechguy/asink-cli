@@ -27,13 +27,13 @@ It uses only the Python standard library and questionary, for the questions in `
 
 No test may reach the internet: `tests/conftest.py` stops git and `ssh` from doing so, whatever address a test uses.
 
-How asink is put together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md), with diagrams in `diagrams/`. Update it when you change the structure.
+How asink is put together, and why, is in [docs/design/ARCHITECTURE.md](docs/design/ARCHITECTURE.md), with diagrams and the plans for what's next in the same folder. Update it when you change the structure.
 
 `plugin/` is a Claude Code plugin that holds only a skill, `plugin/skills/asink/SKILL.md`. It tells an AI tool when to use asink, and how. `npx skills add stevethetechguy/asink-cli` installs the same file from `main`, so a change to it reaches people as soon as it's merged. Make one only in a release pull request, and read the whole file before you merge. In Anthropic's plugin directory, keep automatic publishing off, and publish each version by hand. Keep it the only `SKILL.md` in the repository, since `npx skills add` offers every one it finds. The package on PyPI doesn't include `plugin/`. Its tests are in `tests/test_plugin.py`, and `claude plugin validate plugin --strict` checks the plugin itself.
 
-Work on a branch, and open a pull request against `main`. The tests run on every pull request, on macOS with only the oldest Python, and on all three Pythons once it's merged. Once a week, Dependabot opens a pull request that updates the GitHub Actions the workflows use.
+Work on a branch, and open a pull request against `main`. GitHub Actions is switched off here, so nothing runs on GitHub. Run the tests yourself, on macOS and on Linux, with the oldest and the newest Python that asink supports. Say in the pull request what you ran, and what you couldn't, such as Windows.
 
-A pull request also fails if a package in `uv.lock` has a known vulnerability. One can be found at any time, so it may have nothing to do with your change. The log of the Linux job on Python 3.12 names the package and the version that fixes it. Run `uv lock --upgrade-package <package>`, check it with `uv audit --locked`, and open a separate pull request with the new `uv.lock`. Once that's merged, merge `main` into your branch. If there's no fix yet, say so in your pull request, and the maintainer will decide what to do. If the log says instead that it couldn't reach the vulnerability database, run the job again.
+Before a release, `uv audit --locked` must find no known vulnerability in `uv.lock`. If it names a package, run `uv lock --upgrade-package <package>`, and open a separate pull request with the new `uv.lock`.
 
 ## Releasing
 
@@ -48,6 +48,6 @@ A pull request also fails if a package in `uv.lock` has a known vulnerability. O
    ```
 4. Once the plugin is in Anthropic's directory, publish the new version in its [developer portal](https://claude.ai/directory/manage).
 
-The release workflow checks that the tag matches the version and is on `main`, runs the tests, builds the package, publishes it to PyPI, and publishes the GitHub Release, with notes listing the pull requests merged since the last one.
+Up to 1.1.0, a workflow then ran the tests, built the package and published it. With GitHub Actions off, a tag publishes nothing.
 
 Versions follow [Semantic Versioning](https://semver.org). [docs/stability.md](docs/stability.md) says what every 1.x keeps, and what may change in any release.
