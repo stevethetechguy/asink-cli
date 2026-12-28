@@ -2570,13 +2570,16 @@ A server of your own, with `sshd` as it comes, doesn't pass on git's newer proto
 | `http.sslVerify=true` | No unchecked certificate |
 | `GIT_ALLOC_LIMIT=20m`, `pack.threads=1`, `core.deltaBaseCacheLimit=1m`, and `MallocLargeCache=0` for a Mac | git itself refuses a big piece of memory, as [below](#limits-for-links) |
 | `GIT_NO_LAZY_FETCH=1` | git doesn't go back to the server by itself for what it misses. asink's own second fetch is all there is. |
-| `LC_ALL=C`, and no `LANGUAGE` | git doesn't tell the server your language. With `LANGUAGE` set, it did, even with `LC_ALL=C`. |
+| `LC_ALL=C` | git doesn't tell the server your language. With `LANGUAGE` set, it did, even so, but that one doesn't reach git now. |
+| `SHELL=/bin/sh` | Your `ssh` settings can start a program with it |
 | `core.hooksPath` to nothing, `--template=`, `maintenance.auto=false`, `gc.auto=0` | Fewer surprises, and nothing left running. A hook set in git's own settings can still run: it's yours, as for any git command. |
 | `GIT_DEFAULT_HASH`, by the commit id's length | If your git makes SHA-256 repositories, a fetch from a usual one fails, and the other way round |
 
-- **Your own `ssh` command stays,** from `GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`. If its program is `ssh`, the four options go right after the program's name, since `ssh` takes the first value it's given. Another program, such as PuTTY's, is left as it is.
+- **Your own `ssh` command stays,** from `core.sshCommand` in your git settings. If its program is `ssh`, the four options go right after the program's name, since `ssh` takes the first value it's given. Another program, such as PuTTY's, is left as it is.
 - **Your git settings are read,** since that's where your logins are. A setting for one host only, such as `http.https://git.example.com.sslVerify`, wins over these.
-- **Of the other `GIT_*` variables, only `GIT_SSH_VARIANT`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH` are passed on.** An inherited `GIT_DIR` points git at another repository.
+- **Only 21 variables of yours reach git,** and what it starts: `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `SSH_AUTH_SOCK`, three of `gh`'s, six for a proxy, and five for certificates. Many others can name a program to run, and a list of those never ends. So asink passes on what git needs, and no more. A login helper that needs another one can't log in, and asink then says that it can't read the repository.
+- **What leads to your settings, logins or certificates can't be in a project.** Such a variable must be a full path, and not in a folder that step 1 takes off the PATH. If it isn't, asink says so and goes on without it: `asink doesn't use GIT_SSL_CAINFO, since it's in ~/dev/shop, a clone.` For `HOME`, it's an error, since git takes its settings from there. It's also one if `HOME` isn't your account's home folder and you're in it.
+- **`GIT_SSH_COMMAND` and `GIT_SSH` aren't used.** For an `ssh` address, asink says so once: `asink doesn't use GIT_SSH_COMMAND. Put it in core.sshCommand in your git settings.`
 - **If your settings send the address elsewhere,** such as from `https` to `ssh` or to a company's copy, the first line says so: `Reading https://github.com/you/my-agents (your git settings: git@github.com:you/my-agents)`. `git ls-remote --get-url` tells asink, and contacts nobody. A login in it isn't shown.
 
 ##### Limits for links
@@ -2762,7 +2765,7 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | Read with `git cat-file`, since `git show` applies filters | `git show` did so only with `--textconv`. `cat-file` is still right: it never does. |
 | Check the size first | Only once the file is there. If contents are left out, asking for the size downloads the file. |
 | One fetch, tested at 760 KB | Without contents it's 28 KB for asink's repository, and 2.3 MB for Rust's, in under a second. GitHub, GitLab, Codeberg and Bitbucket all allow both fetches. A server that can't leave contents out sends them all. |
-| Drop the `GIT_*` variables | Keep those about how you connect, or some people's logins stop working |
+| Drop the `GIT_*` variables | Keep those for certificates, or some people's logins stop working |
 | Stop at the locked commit | Then a changed text with a changed lock got `nothing new` (F4) |
 
 **And while it was built,** with git 2.47 and 2.50:
@@ -2776,6 +2779,7 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | An `ssh` server it doesn't know is one case | One whose key has changed ends in the same words, and needs other advice |
 | `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
 | Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, asink looks every 0.05 seconds, and the files go to a repository of their own: [Limits for links](#limits-for-links). |
+| It's enough to leave out the variables that name a program | Too many do, in `ssh`, `sh`, Apple's git and login helpers. So only a short list reaches git. |
 | Only the project you're in can bring a `git` | A clone around it can too, or one you were in before, if its folder is on your PATH. So no clone in your home folder counts. |
 | `ps` says how much memory git uses | On a Mac, it leaves out what the system compressed, and a small container has none. asink asks the system itself. |
 | Nothing can act after `kill -9` | A pipe closes then. So a small `sh` that waits on one can stop git. |

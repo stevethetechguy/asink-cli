@@ -216,7 +216,7 @@ To find out, run this. It has to work without asking you anything:
 git -C / ls-remote https://github.com/you/my-agents
 ```
 
-If it asks, or says there's no login, sign in to git first, but only if you know whose server it is: a project you cloned can name any address. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first.
+If it asks, or says there's no login, sign in to git first, but only if you know whose server it is: a project you cloned can name any address. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first. If you need another `ssh` command, set `core.sshCommand` in your git settings: asink doesn't use `GIT_SSH_COMMAND`.
 
 **Agents from a private repository become public if your project is,** since you commit their text.
 

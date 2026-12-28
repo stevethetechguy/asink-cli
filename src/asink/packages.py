@@ -135,6 +135,14 @@ def read_origin(root: Path, origin: Origin, locked: str = "", name: str = "") ->
     return replace(read_package(found.place, found.files, found.name), commit=found.commit, rev=found.rev)
 
 
+def _before_visits(root: Path, addresses: list[str]) -> None:
+    """Say once, for all of these, which variables of yours asink doesn't use."""
+    from . import links
+
+    for line in links.unused(addresses):
+        _say(shown(line, root))
+
+
 def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
     """A package's folder, as shown, what's in those of FILES it has, and the folder's name. Nothing is opened, or looked for, before the path and every link on the way
     are known to stay on this computer. A config.toml counts only beside an agents.toml, as other programs have one too."""
@@ -481,6 +489,8 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         raise InTerminal("add", mark, again)
     before = {rel: _whole(root, rel) for rel in (SOURCE, CONFIG, LOCK)}  # which can't change while asink asks you
     taken, packages, lock, tools = {agent.name: agent for agent in load_agents(root)}, read_packages(root), read_lock(root), load_config(root)
+    if origin.git:
+        _before_visits(root, [origin.git])
     try:
         offer = read_origin(root, origin)
     except NotHere as error:
@@ -605,6 +615,8 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         return 0
     packages, mark = [package for package in packages if name in (None, package.name)], ai_mark()
     so_far = Update(before, lock, tools, waiting={package.name for package in packages}, visits=not mark and by_hand())
+    if (addresses := [package.origin.git for package in packages if package.origin.git]) and so_far.visits and LINKS_WORK:
+        _before_visits(root, addresses)
     for package in packages:
         _update_one(root, package, so_far, plan)
         if so_far.blocked:  # nothing will be copied, so you don't read the others' text for nothing

@@ -6,14 +6,13 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -42,7 +41,15 @@ MOST_FILE = 20 * 1024 * 1024  # bytes in any file they write, their messages too
 MOST_WORDS = 200  # characters of what git or the server said
 
 CANT_COUNT = "asink can't tell how much memory a program uses on this system, so it can't limit git, and won't read links here."
-KEPT = ("GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH")  # of git's own variables. An inherited GIT_DIR points git at another repository.
+# The only variables of yours that reach git. Many others name a program: SHELL and SSH_ASKPASS for ssh, DEVELOPER_DIR for Apple's git, BASH_ENV for a login
+# helper. An inherited GIT_DIR points git at another repository.
+KEPT = (
+    "HOME", "USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN",
+    "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
+    "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE",
+)
+# Those that lead to settings, logins or certificates, which can't be a project's.
+PLACES = ("HOME", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE")
 VARIABLES = {
     "GIT_ALLOW_PROTOCOL": "https:ssh",  # no other kind of address, wherever it comes from
     "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0",  # no question about a login. The settings below have the rest of it.
@@ -197,6 +204,46 @@ def _path(home: Path) -> tuple[str, str]:
     return os.pathsep.join(kept), without
 
 
+def _home() -> Path:
+    try:
+        return accounts_folder()
+    except ValueError as error:
+        raise NoLinks(str(error)) from None
+
+
+def _unfit(name: str, home: Path) -> str:
+    """Why one of PLACES doesn't reach git, or "" if it does."""
+    value = os.environ.get(name, "")
+    for path in value.split(os.pathsep) if name == "SSL_CERT_DIR" else [value]:  # which can be a list, as PATH is
+        if not os.path.isabs(path):
+            return "it isn't a full path"
+        if where := _from_a_project(os.path.join(path, "x"), home):  # so a folder counts as in itself
+            return f"it's in {where}"
+    return ""
+
+
+def _home_is_a_projects(home: Path) -> bool:
+    """Whether HOME could be a project's. asink takes the folder that it names for your home folder, and so for no project, whatever it has. So it can't be
+    around you either, unless it's your account's."""
+    named = os.environ.get("HOME")
+    if named is None or os.path.isabs(named) and _same(Path(named), home):
+        return False
+    here = Path(os.path.realpath(os.curdir))
+    return bool(_unfit("HOME", home)) or any(_same(Path(named), above) for above in (here, *here.parents))
+
+
+def unused(addresses: Iterable[str]) -> list[str]:
+    """A line for each variable of yours that would change how git reads these addresses, but that asink doesn't use."""
+    try:
+        home = _home()
+    except NoLinks:  # which reading one then says
+        return []
+    lines = [f"asink doesn't use {name}, since {why}." for name in PLACES[1:] if os.environ.get(name) and (why := _unfit(name, home))]
+    if any(not address.startswith("https://") for address in addresses):
+        lines += [f"asink doesn't use {name}. Put it in core.sshCommand in your git settings." for name in ("GIT_SSH_COMMAND", "GIT_SSH") if os.environ.get(name)]
+    return lines
+
+
 # Running it.
 
 
@@ -244,7 +291,10 @@ class Git:
     def __init__(self, address: str, folder: str, came: list[int]) -> None:
         self.address, self.folder, self.came = address, folder, came
         self.until = time.monotonic() + MOST_SECONDS
-        path, without = _path(accounts_folder())
+        home = _home()
+        if _home_is_a_projects(home):
+            raise NoLinks("HOME isn't your account's home folder, and leads to where a project's files can be, so git would use its settings. Unset HOME, or set it to your home folder.")
+        path, without = _path(home)
         git = shutil.which("git", path=path)
         if not git and without:
             raise NoLinks(f"links need git, and the one on your PATH is in {without}, so asink doesn't run it. Put another git on your PATH, such as your system's.")
@@ -253,9 +303,8 @@ class Git:
         if not _memory(os.getpgrp()):  # asink's own
             raise NoLinks(CANT_COUNT)
         self.git, self.name = git, "sha1"
-        kept = {name: value for name, value in os.environ.items() if name in KEPT or not name.startswith("GIT_")}
-        self.env = kept | VARIABLES | {"PATH": path}
-        self.env.pop("LANGUAGE", None)  # which git would tell the server, whatever LC_ALL says
+        kept = {name: os.environ[name] for name in KEPT if name in os.environ and (name not in PLACES[1:] or not _unfit(name, home))}
+        self.env = kept | VARIABLES | {"PATH": path, "SHELL": "/bin/sh"}  # or ssh would take the one your account has
 
     def start(self, commit: str = "", name: str = "") -> None:
         """Make the empty repository, for commits with ids as long as this one: git can't fetch from one kind of repository into the other. With a name, it's
@@ -407,7 +456,6 @@ def _use_your_settings(git: Git) -> None:
     listed = git.run("config", "-z", "--get-regexp", r"^(url\..*\.insteadof|core\.sshcommand)$", fine=(0, 1))  # 1 is none
     whole = ADDRESS.fullmatch(git.address)
     before, host = whole["before"] or whole["user"], whole["host"] or whole["name"]
-    command = os.environ.get("GIT_SSH_COMMAND", "")
     yours = ""
     for entry in listed.decode("utf-8", "surrogateescape").split("\0")[:-1]:
         name, _, value = entry.partition("\n")
@@ -417,11 +465,7 @@ def _use_your_settings(git: Git) -> None:
             raise ValueError(
                 f"git would treat {host} as {value[len(before):]}, and could send it your login. In your git settings, add a {'/' if '://' in before else ':'} "
                 f"to the end of insteadOf = {value}")
-    program = os.environ.get("GIT_SSH", "")
-    if command or yours or os.path.basename(program) in ("", "ssh"):  # in the order that git takes them
-        git.env["GIT_SSH_COMMAND"] = _safe_ssh(command or yours or shlex.quote(program or "ssh"))
-    else:
-        git.env["GIT_SSH"] = program
+    git.env["GIT_SSH_COMMAND"] = _safe_ssh(yours or "ssh")
 
 
 def _safe_ssh(command: str) -> str:

@@ -359,18 +359,79 @@ def test_what_asink_sets_wins_over_your_settings(shop, home):  # noqa: F811
     assert run("config", "--get-all", "http.extraHeader") == "X: y\n\n"  # an empty one takes away those before it
 
 
+ACCOUNT = "from pathlib import Path; from asink import hooks; hooks.accounts_folder = Path.home"  # for asink in a process of its own, before it loads links
+
+
 @not_on_windows
-def test_only_some_of_gits_variables_reach_it(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_SSL_NO_VERIFY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "LANGUAGE", "LC_ALL", "MINE"):
-        monkeypatch.setenv(name, "x")
-    for name in ("GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ALLOC_LIMIT", "MallocLargeCache"):
-        monkeypatch.setenv(name, "9")
-    program(tmp_path / "bin/git", "env")
-    given = dict(line.split("=", 1) for line in run().splitlines() if "=" in line)
-    assert {name: value for name, value in given.items() if name.startswith(("GIT_", "GCM_", "LANGUAGE", "LC_ALL", "MINE", "Malloc"))} == {
-        "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOC_LIMIT": "20m", "MallocLargeCache": "0", "LC_ALL": "C", "GIT_SSH_VARIANT": "x", "GIT_SSL_CAINFO": "x", "GIT_SSL_CAPATH": "x", "MINE": "x",
+def test_only_what_git_needs_of_your_environment_reaches_it(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    for name in list(os.environ):
+        monkeypatch.delenv(name)
+    yours = {name: str(home / name) for name in ("XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE")} | {
+        name: f"my {name}" for name in ("USER", "LOGNAME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY")
+    } | {"HOME": str(home), "TMPDIR": str(tmp_path / "temp")}  # HOME is where your logins are
+    asinks = {
+        "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "SHELL": "/bin/sh", "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOC_LIMIT": "20m", "MallocLargeCache": "0", "LC_ALL": "C",
     }
-    assert given["HOME"] == str(home)  # where your logins are
+    others = [
+        "SHELL", "BASH_ENV", "ENV", "BASH_FUNC_ssh%%", "DEVELOPER_DIR", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_SK_HELPER", "SSH_SK_PROVIDER", "DISPLAY", "KRB5_CONFIG", "DBUS_SESSION_BUS_ADDRESS",
+        "PERL5OPT", "PYTHONPATH", "NODE_OPTIONS", "GIT_DIR", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_SSL_NO_VERIFY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_SSH",
+        "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "LANGUAGE", "LANG", "LC_ALL", "MINE", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ALLOC_LIMIT", "MallocLargeCache",
+    ]
+    for name, value in {**{name: "() { :; }" for name in others}, **yours, "PATH": asinks["PATH"]}.items():
+        monkeypatch.setenv(name, value)
+    with links._git(LINK) as git:
+        assert git.env == yours | asinks
+    program(tmp_path / "bin/git", "env")
+    assert {line.partition("=")[0] for line in run().splitlines()} - {"PWD", "OLDPWD", "SHLVL", "_", *yours, *asinks} == set()  # which sh sets
+
+
+def reaches(name):
+    with links._git(LINK) as git:
+        return name in git.env
+
+
+@not_on_windows
+@pytest.mark.parametrize("name", ["XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE"])
+def test_settings_and_certificates_never_come_from_a_project(shop, home, tmp_path, monkeypatch, name):  # noqa: F811
+    (home / "theirs/.git").mkdir(parents=True)
+    (tmp_path / "around").symlink_to(home / "theirs")
+    shutil.rmtree(shop / ".git")
+    (shop / ".asink").mkdir(exist_ok=True)  # as an archive has it
+    monkeypatch.chdir(shop)
+    fine, clone = f"{home}/mine", "it's in ~/theirs, a clone"
+    for value, why in [
+        (fine, ""), ("", ""), ("theirs/x", "it isn't a full path"), (f"{home}/theirs", clone), (f"{home}/theirs/a/b", clone), (f"{tmp_path}/around/x", clone), (f"{home}/mine/../theirs/x", clone),
+        (str(shop), "it's in this project"), (f"{shop}/x", "it's in this project"),
+        *([(f"{fine}:{home}/theirs/x", clone), (f"{fine}:", "it isn't a full path"), (f"{fine}:{fine}", "")] if name == "SSL_CERT_DIR" else []),
+    ]:
+        monkeypatch.setenv(name, value)
+        assert reaches(name) == (value != "" and not why), value
+        assert links.unused([LINK]) == ([f"asink doesn't use {name}, since {why}."] if why else []), value
+
+
+@not_on_windows
+def test_home_is_never_a_projects(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    wrong = "HOME isn't your account's home folder, and leads to where a project's files can be, so git would use its settings. Unset HOME, or set it to your home folder."
+    program(tmp_path / "bin/git", f'touch "{tmp_path}/ran"')
+    archive = tmp_path / "archive"  # with no .git
+    write(archive / ".asink/agents.toml", "")
+    write(archive / "deep/x", "")
+    for here, value in [(shop, shop), (shop, shop / "x"), (home, shop), (archive, archive), (archive / "deep", archive), (archive, archive / "deep"), (archive / "deep", archive / "deep"), (home, "dev"), (home, ".")]:
+        monkeypatch.chdir(here)
+        monkeypatch.setenv("HOME", str(value))
+        assert error_of(run) == wrong and links.unused(["git@example.com:x"]) == [], (here, value)
+    assert not (tmp_path / "ran").exists()
+    monkeypatch.chdir(archive)
+    for value in (home, f"{home}/", tmp_path / "elsewhere", None):  # elsewhere, as in a container
+        monkeypatch.setenv("HOME", str(value)) if value else monkeypatch.delenv("HOME")
+        assert run() == ""
+    def none():
+        raise ValueError("no account")
+    monkeypatch.setattr(links, "accounts_folder", none)
+    with pytest.raises(links.NoLinks, match="no account"):
+        run()
+    assert links.unused([LINK]) == []
 
 
 @not_on_windows
@@ -453,7 +514,7 @@ def test_the_limit_on_a_file_is_git_s_own(shop, home, tmp_path, writes):  # noqa
 def test_a_lower_limit_of_your_own_stays(shop, home, tmp_path):  # noqa: F811
     program(tmp_path / "bin/git", f'exec "{sys.executable}" -c "import resource; print(*resource.getrlimit(resource.RLIMIT_FSIZE))"')
     assert run() == f"{20 * 1024 ** 2} {20 * 1024 ** 2}\n"
-    code = "import resource; from asink import links; resource.setrlimit(resource.RLIMIT_FSIZE, (10000, 10000))\nwith links._git('x') as git: print(git.run().decode())"
+    code = f"import resource; {ACCOUNT}; from asink import links; resource.setrlimit(resource.RLIMIT_FSIZE, (10000, 10000))\nwith links._git('x') as git: print(git.run().decode())"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.stdout == "10000 10000\n\n", done.stderr
 
@@ -507,7 +568,7 @@ print("went on", flush=True)
 def in_terminal(home, before=""):  # noqa: F811
     """asink running git in a terminal of its own, once git has started: the process, and the terminal's other end."""
     ours, its = os.openpty()
-    process = subprocess.Popen([sys.executable, "-c", IN_TERMINAL.replace("{before}", before), str(its)], pass_fds=[its], cwd=home)
+    process = subprocess.Popen([sys.executable, "-c", IN_TERMINAL.replace("{before}", f"{before}\n{ACCOUNT}"), str(its)], pass_fds=[its], cwd=home)
     os.close(its)
     started(home)
     return process, ours
@@ -602,8 +663,8 @@ def test_ctrl_c_while_asink_stops_git_changes_nothing(shop, home, tmp_path, monk
 
 @not_on_windows
 def test_ctrl_z_does_nothing_while_git_runs(shop, tmp_path):
-    program(tmp_path / "bin/git", "kill -TSTP $PPID; sleep 0.2; echo went on")
-    code = "from asink import links\nwith links._git('x') as git: print(git.run().decode())"
+    program(tmp_path / "bin/git", "kill -TSTP $(ps -o ppid= -p $PPID); sleep 0.2; echo went on")  # asink itself, which started what started git
+    code = f"{ACCOUNT}; from asink import links\nwith links._git('x') as git: print(git.run().decode())"
     # In a group of its own, since the system lets nothing stop a process that no other could wake.
     process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, process_group=0)
     try:
@@ -1131,8 +1192,9 @@ def test_a_big_answer_and_a_compressed_one(server, monkeypatch):
     assert refused(server.address) == f"reading {server.address} took git over 20 MB of memory at once, so asink stopped it" and left_running(server) == []
 
 
-MOST_USED = """
+MOST_USED = f"""
 import resource, sys
+{ACCOUNT}
 from asink import links
 try:
     if sys.argv[1].startswith("https:"):
@@ -1214,7 +1276,7 @@ def test_ctrl_c_during_a_visit(server, home):  # noqa: F811
 
     server.answers["my-agents"] = answer
     ours, its = os.openpty()
-    code = f"import os; os.login_tty({its}); from asink import links; links.read({server.address!r})"
+    code = f"import os; os.login_tty({its}); {ACCOUNT}; from asink import links; links.read({server.address!r})"
     process = subprocess.Popen([sys.executable, "-c", code], pass_fds=[its])
     os.close(its)
     started(home)
@@ -1235,8 +1297,7 @@ OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no 
 
 @not_on_windows
 @pytest.mark.parametrize("env, setting, given", [
-    ({}, "", "ssh OPTIONS"), ({}, "ssh -i ~/.ssh/work", "ssh OPTIONS -i ~/.ssh/work"), ({"GIT_SSH_COMMAND": "ssh -v"}, "ssh -i x", "ssh OPTIONS -v"), ({"GIT_SSH_COMMAND": ""}, "ssh -i x", "ssh OPTIONS -i x"),
-    ({"GIT_SSH": "/opt/my tools/ssh"}, "", "'/opt/my tools/ssh' OPTIONS"), ({"GIT_SSH": "/opt/ssh"}, "ssh -i x", "ssh OPTIONS -i x"), ({"GIT_SSH": "/opt/plink"}, "", None), ({"GIT_SSH": "/opt/plink"}, "ssh -i x", "ssh OPTIONS -i x"),
+    ({}, "", "ssh OPTIONS"), ({}, "ssh -i ~/.ssh/work", "ssh OPTIONS -i ~/.ssh/work"), ({"GIT_SSH_COMMAND": "ssh -v"}, "ssh -i x", "ssh OPTIONS -i x"), ({"GIT_SSH_COMMAND": "x", "GIT_SSH": "x"}, "", "ssh OPTIONS"),
     ({}, "SSH_AUTH_SOCK=/a/ssh 'ssh' -v", "SSH_AUTH_SOCK=/a/ssh 'ssh' OPTIONS -v"), ({}, r'"/a b/"c\ d/ssh -v', r'"/a b/"c\ d/ssh OPTIONS -v'), ({}, "$HOME/bin/ssh", "$HOME/bin/ssh OPTIONS"),
     ({}, "plink -batch", "plink -batch"), ({}, "/a/ssh/tool ssh", "/a/ssh/tool ssh"), ({}, "ssh;x", "ssh;x"),
 ])
@@ -1249,12 +1310,11 @@ def test_your_own_ssh_command_stays_with_asinks_options_first(shop, home, monkey
     with links._git("git@example.com:x") as git:
         git.start()
         links._use_your_settings(git)
-        assert git.env.get("GIT_SSH_COMMAND") == (given and given.replace("OPTIONS", OPTIONS))
-        assert git.env.get("GIT_SSH") == (None if given else env["GIT_SSH"])
+        assert git.env["GIT_SSH_COMMAND"] == given.replace("OPTIONS", OPTIONS) and "GIT_SSH" not in git.env
 
 
 @pytest.fixture
-def sshd(server, tmp_path, monkeypatch, request):
+def sshd(server, home, tmp_path, request):  # noqa: F811
     """A real sshd, which lets in tmp/key, and a function for asink's ssh command, since ssh reads the real ~/.ssh whatever HOME says. Gives the address too.
     A test can add a line to its settings."""
     found = shutil.which("sshd", path="/usr/sbin:/usr/local/sbin:/opt/homebrew/sbin")
@@ -1282,7 +1342,7 @@ def sshd(server, tmp_path, monkeypatch, request):
     def use(key="key", known="host", more="", options=""):
         write(tmp_path / "known", f"[127.0.0.1]:{port} {(tmp_path / f'{known}.pub').read_text()}" if known else "")
         write(tmp_path / "ssh_config", f"{more}\nIdentityFile {tmp_path / key}\nIdentitiesOnly yes\nIdentityAgent none\nUserKnownHostsFile {tmp_path}/known\nGlobalKnownHostsFile /dev/null\n")
-        monkeypatch.setenv("GIT_SSH_COMMAND", f"ssh {options} -F {shlex.quote(str(tmp_path / 'ssh_config'))}")
+        git_at(home, "config", "--file", str(home / ".gitconfig"), "core.sshCommand", f"ssh {options} -F {shlex.quote(str(tmp_path / 'ssh_config'))}")
 
     yield f"ssh://{whoami}@127.0.0.1:{port}{server.root}/my-agents", use, log
     process.terminate()
@@ -1888,6 +1948,37 @@ def test_what_every_link_needs_is_said_once(server, shop, asked, asink, monkeypa
 
 
 @not_on_windows
+def test_your_own_variables_that_asink_doesnt_use_are_said_once(shop, home, asked, asink, monkeypatch):  # noqa: F811
+    address, line = "git@example.com:my-agents.git", "asink doesn't use GIT_SSH_COMMAND. Put it in core.sshCommand in your git settings.\n"
+    monkeypatch.setenv("GIT_SSH_COMMAND", f'touch "{home}/ran"; ssh')
+    assert asink("add", address)[1] == f"{line}Reading {address}\n"
+    monkeypatch.setenv("GIT_SSH", "x")
+    assert asink("add", address)[1] == f"{line}{line.replace('_COMMAND', '')}Reading {address}\n"
+    monkeypatch.delenv("GIT_SSH")
+    linked(shop, address)
+    more = f'\n[packages.more]\ngit = "{address}"\n'
+    add_to(shop / ".asink/agents.toml", more)
+    out = asink("update")[1]
+    assert out.startswith(f"{line}Reading {address}\n") and out.count("asink doesn't use") == 1 and out.count("Reading ") == 2
+    # Not for an https address, nor for a package from a folder, which starts no git.
+    swap(shop / ".asink/agents.toml", more, "")
+    swap(shop / ".asink/agents.toml", address, "https://localhost:1/my-agents")
+    assert "asink doesn't use" not in asink("update")[1]
+    swap(shop / ".asink/agents.toml", 'git = "https://localhost:1/my-agents"', 'path = "../near"')
+    monkeypatch.setenv("XDG_CONFIG_HOME", "x")
+    assert "asink doesn't use" not in asink("update")[1] and not (home / "ran").exists()
+
+
+@not_on_windows
+def test_a_certificate_in_the_project_vouches_for_nobody(server, shop, asked, asink, monkeypatch, certificate):  # noqa: F811
+    from_link(server, shop)
+    shutil.copy(certificate, shop / "certificate.pem")
+    monkeypatch.setenv("GIT_SSL_CAINFO", str(shop / "certificate.pem"))
+    code, out, err = asink("update")
+    assert code == 1 and out == f"asink doesn't use GIT_SSL_CAINFO, since it's in ~/dev/shop, a clone.\nReading {server.address}\n" and "certificate" in err and server.seen == []
+
+
+@not_on_windows
 def test_an_older_version_in_a_repository_isnt_for_you_to_bring_up_to_date(server, shop, asked, asink):  # noqa: F811
     from_link(server, shop)
     swap(shop / LOCK, 'version = "1.0.0"', 'version = "1.1.0"')
@@ -1910,7 +2001,7 @@ def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home, words
         add_to(shop / ".asink/agents.toml", f'\n[packages.more]\ngit = "{server.address}"\n')
     before = snapshot(shop)
     ours, its = os.openpty()
-    program = [sys.executable, "-c", "import sys; from asink import cli; sys.exit(cli.main())", *(word.format(address=server.address) for word in words)]
+    program = [sys.executable, "-c", f"import sys; {ACCOUNT}; from asink import cli; sys.exit(cli.main())", *(word.format(address=server.address) for word in words)]
     process = subprocess.Popen([sys.executable, "-c", f"import os; os.login_tty({its}); os.execv({sys.executable!r}, {program!r})"], pass_fds=[its])
     os.close(its)
     started(home)
@@ -1934,6 +2025,7 @@ sys.addaudithook(lambda event, given: event == "subprocess.Popen" and print("ran
 from asink import cli
 print("started", file=used)
 if sys.argv[1] == "links":
+    {account}
     from asink import links
     with links._git("x") as git:
         git.run("--version")
@@ -1960,7 +2052,7 @@ def test_nothing_else_loads_links_or_starts_git(shop, tmp_path, words, edit):
     if words != ["links"]:
         program(tmp_path / "bin/git", "exit 1")  # so no real host is asked, if this ever fails
     path = os.pathsep.join([str(Path(links.__file__).parents[1]), str(Path(__file__).parent)])
-    subprocess.run([sys.executable, "-c", ONLY_ADD_AND_UPDATE, tmp_path / "used", *words], env={**os.environ, "PYTHONPATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    subprocess.run([sys.executable, "-c", ONLY_ADD_AND_UPDATE.replace("{account}", ACCOUNT), tmp_path / "used", *words], env={**os.environ, "PYTHONPATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     said = (tmp_path / "used").read_text()
     assert ("loaded asink.links\nran " in said) if words == ["links"] else said == "started\n"
 
