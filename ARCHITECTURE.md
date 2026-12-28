@@ -2527,7 +2527,7 @@ So letters from other alphabets that look like Latin ones can't be there.
 
 asink runs the git you have. [`08-links-sequence.puml`](diagrams/08-links-sequence.puml) shows it with each error.
 
-1. **Find git.** asink takes the project's folders, the active virtual environment's and relative ones off the PATH. It looks for git in what's left, and gives git the same PATH (F2). So neither git nor the `ssh` or login helper that git starts can come from a cloned project. "The project" is the one you're in, with `--global` too, and never your whole home folder.
+1. **Find git.** asink takes these folders off the PATH: any in a clone in your home folder or around the folder you're in, the project's, the active virtual environment's, and relative ones. It looks for git in what's left, and gives git the same PATH (F2). So neither git nor the `ssh` or login helper that git starts can come from a cloned project. A clone is a folder with a `.git` in it. Your home folder itself isn't one, even if your dotfiles are a repository, and asink takes it from the system's account database, since a project can set `HOME`. Homebrew's `/opt/homebrew` is a clone too, and stays, unless you're in it. A tool that's a clone in your home folder, such as asdf or pyenv, is left out for this, so a login helper from there isn't found.
 2. **Make an empty repository** in a temporary folder. Every command below runs there with `--git-dir`, never in your project. A project's own `.git/config` can name a program to run, and in a test it ran.
 3. **Check your settings for one mistake** (F3): `git config -z --get-regexp '^(url\..*\.insteadof|core\.sshcommand)$'`. A `url.<...>.insteadOf` that ends inside the address's host name can add your login for one host to another: `https://github.com` with no `/` also matches `https://github.com.evil.example`. asink stops, and names that setting without the login. It also stops if git gives any error here, and never takes one as "none found". The message: `git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = https://github.com`.
 4. **Ask which commit:** `git ls-remote -- <address>`, with `HEAD`, or with `refs/tags/<rev>`, `refs/tags/<rev>^{}` and `refs/heads/<rev>`. Only a line with exactly that name counts: asked for `HEAD`, Codeberg also lists `refs/pull/4320/HEAD`. A full commit id skips this step. An annotated tag has an id of its own beside the commit's. asink then asks for the tag's, and records the commit ([Plain `ssh` servers](#plain-ssh-servers)).
@@ -2597,9 +2597,9 @@ For each package (F9):
 
 | Answer | Mac | Linux |
 |---|---|---|
-| Objects just under the limit, each made from the last, in both fetches | 78 MB | 102 MB |
-| The same, after as many names as fit | 287 MB | 247 MB |
-| Names without end | 324 MB | 304 MB |
+| Objects just under the limit, each made from the last, in both fetches | 78 MB | 104 MB |
+| The same, after as many names as fit | 287 MB | 263 MB |
+| Names without end | 324 MB | 305 MB |
 
 With 50 MB for a piece, the second one came to 404 MB: git's own lists of names, in three processes, beside its pieces for the objects. At 20 MB, git refuses such a list.
 
@@ -2609,7 +2609,7 @@ git and all it starts run apart from your terminal, as one group, so asink can s
 - **Ctrl+C stops all packages,** not only the current one.
 - **Ctrl+Z is ignored.** It would pause asink and its limits, but not git.
 
-**No git?** `asink: links need git, and it isn't installed. See https://git-scm.com.` Folders still work.
+**No git?** `asink: links need git, and it isn't installed. See https://git-scm.com.` If asink left one out, it says where: `links need git, and the one on your PATH is in ~/homebrew, a clone, so asink doesn't run it. Put another git on your PATH, such as your system's.` Folders still work.
 
 #### Private repositories
 
@@ -2776,6 +2776,7 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | An `ssh` server it doesn't know is one case | One whose key has changed ends in the same words, and needs other advice |
 | `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
 | Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, asink looks every 0.05 seconds, and the files go to a repository of their own: [Limits for links](#limits-for-links). |
+| Only the project you're in can bring a `git` | A clone around it can too, or one you were in before, if its folder is on your PATH. So no clone in your home folder counts. |
 | `ps` says how much memory git uses | On a Mac, it leaves out what the system compressed, and a small container has none. asink asks the system itself. |
 | Nothing can act after `kill -9` | A pipe closes then. So a small `sh` that waits on one can stop git. |
 | Try `git ls-remote <address>` | In a project, that reads the project's own settings, which can name a program to run. So it has `-C /`. |

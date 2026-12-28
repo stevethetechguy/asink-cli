@@ -19,8 +19,8 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .hooks import _project_code
-from .paths import _contents, _short, escaped
+from .hooks import _project_code, accounts_folder
+from .paths import _contents, _from_home, _named, _same, _short, escaped
 from .source import ADDRESS, COMMIT, FILES, MOST_SOURCE, has_key
 
 try:
@@ -162,11 +162,39 @@ def _last_words(said: str) -> str:
 # Finding git.
 
 
-def _path() -> str:
-    """PATH for git, and for the ssh and login helpers that it starts: its full paths only, without the folders of the project you're in, of the virtual
-    environment that's active, and the one you're in. So none of these programs can come from a cloned project."""
-    folders = [folder for folder in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(folder) and os.path.isdir(folder)]
-    return os.pathsep.join(folder for folder in folders if not os.path.samefile(folder, os.curdir) and not _project_code(os.path.join(folder, "git")))
+def _in_a_clone(path: str, home: Path) -> Path | None:
+    """The clone that a path is in, as it's written or by its links, if it's in your home folder, or if you're in it too. Not your home folder itself,
+    which can have your dotfiles, and not Homebrew's in /opt."""
+    here = Path(os.path.realpath(os.curdir))
+    for place in (Path(os.path.abspath(path)), Path(os.path.realpath(path))):
+        for one in (place, *place.parents):
+            if not os.path.lexists(one / ".git") or _same(one, home):
+                continue
+            if any(_same(above, home) for above in one.parents) or any(_same(above, one) for above in (here, *here.parents)):
+                return one
+    return None
+
+
+def _from_a_project(path: str, home: Path) -> str:
+    """Where a path is, if a cloned project could have brought what's there, or "" if not."""
+    if clone := _in_a_clone(path, home):
+        return f"{_named(_from_home(clone))}, a clone"
+    return _project_code(path) or ""
+
+
+def _path(home: Path) -> tuple[str, str]:
+    """PATH for git, and for the ssh and login helpers that it starts: its full paths only, without the folders of any clone in your home folder or around
+    you, of the project you're in, of the virtual environment that's active, and the one you're in. So none of these programs can come from a cloned
+    project. Then where the first git is that this left out, or ""."""
+    kept, without = [], ""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isabs(folder) and os.path.isdir(folder):
+            where = "the folder you're in" if os.path.samefile(folder, os.curdir) else _from_a_project(os.path.join(folder, "git"), home)
+            if not where:
+                kept.append(folder)
+            elif not without and shutil.which("git", path=folder):
+                without = where
+    return os.pathsep.join(kept), without
 
 
 # Running it.
@@ -216,8 +244,10 @@ class Git:
     def __init__(self, address: str, folder: str, came: list[int]) -> None:
         self.address, self.folder, self.came = address, folder, came
         self.until = time.monotonic() + MOST_SECONDS
-        path = _path()
+        path, without = _path(accounts_folder())
         git = shutil.which("git", path=path)
+        if not git and without:
+            raise NoLinks(f"links need git, and the one on your PATH is in {without}, so asink doesn't run it. Put another git on your PATH, such as your system's.")
         if not git:
             raise NoLinks("links need git, and it isn't installed. See https://git-scm.com.")
         if not _memory(os.getpgrp()):  # asink's own

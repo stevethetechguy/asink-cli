@@ -563,6 +563,7 @@ def test_home_comes_from_the_account_not_from_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", real)
     assert hooks.account_home() == Path(real)
     monkeypatch.setenv("HOME", str(tmp_path))
+    assert hooks.accounts_folder() == Path(real)
     with pytest.raises(ValueError, match="HOME isn't your account's home folder") as error:
         hooks.account_home()
     assert real not in str(error.value)  # which has your user name, and the AI reads it
@@ -570,6 +571,11 @@ def test_home_comes_from_the_account_not_from_home(tmp_path, monkeypatch):
     for tool in ("claude-code", "antigravity"):
         ran = subprocess.run([sys.executable, "-I", "-m", "asink", "hook", "--global", tool, "before-tool"], input=json.dumps(INPUTS[tool]("ls")).encode(), capture_output=True)
         assert ran.returncode == (0 if tool == "antigravity" else 2) and b"deny" in ran.stdout and b"HOME isn't your account's home folder" in ran.stdout
+    # A made-up account has none, and neither does one with no folder.
+    for entry in (lambda user: pwd.struct_passwd(("x", "x", user, 0, "", "", "/bin/sh")), lambda user: {}[user]):
+        monkeypatch.setattr(pwd, "getpwuid", entry)
+        with pytest.raises(ValueError, match="this system has no account for you"):
+            hooks.accounts_folder()
 
 
 # Running.

@@ -261,10 +261,16 @@ def all_gone(home):  # noqa: F811
     return len(states) == 2 and all(state[:1] in ("", "Z") for state in states)
 
 
+def path():
+    """PATH for git, and for what it starts."""
+    with links._git(LINK) as git:
+        return git.env["PATH"]
+
+
 @not_on_windows
 def test_no_program_comes_from_the_project_or_the_active_environment(shop, home, tmp_path, monkeypatch):  # noqa: F811
     for folder in (shop / "tools", shop / "deep/node_modules/.bin", home / "venv/bin"):
-        for name in ("git", "ps", "ssh"):
+        for name in ("git", "ssh"):
             program(folder / name, f'touch "{home}/ran"')
     (tmp_path / "around").symlink_to(shop / "tools")
     good = os.environ["PATH"]
@@ -272,20 +278,73 @@ def test_no_program_comes_from_the_project_or_the_active_environment(shop, home,
     monkeypatch.setenv("PATH", f"{shop / 'tools'}:{shop / 'deep/node_modules/.bin'}:{home / 'venv/bin'}:{tmp_path / 'around'}::.:tools:{tmp_path / 'gone'}:{good}")
     for folder in (shop, shop / "deep"):
         monkeypatch.chdir(folder)
-        assert links._path() == good
+        assert path() == good
     assert run("--version").startswith("git version") and not (home / "ran").exists()
     program(tmp_path / "bin/git", "command -v ssh; command -v ps")  # what git itself would start
     assert "shop" not in (said := run()) and "venv" not in said and "ps" in said
-    # Your home folder is no project, whatever is in it. The folder you're in never counts.
-    (home / ".git").mkdir()
-    monkeypatch.setenv("PATH", f"{home / 'venv/bin'}:{shop / 'tools'}:{good}")
+    # The folder you're in never counts, and one that you gave from where you are doesn't either.
     monkeypatch.delenv("VIRTUAL_ENV")
-    monkeypatch.chdir(home)
-    assert links._path() == os.environ["PATH"]
     monkeypatch.chdir(home / "venv/bin")
-    assert links._path() == f"{shop / 'tools'}:{good}"
+    monkeypatch.setenv("PATH", f"{home / 'venv/bin'}:{good}")
+    assert path() == good
     monkeypatch.setenv("PATH", f"../../dev/shop/tools:{good}")
-    assert links._path() == good
+    assert path() == good
+
+
+@not_on_windows
+def test_no_program_comes_from_a_clone_in_your_home_folder_or_around_you(shop, dev, home, tmp_path, monkeypatch):  # noqa: F811
+    good = os.environ["PATH"]
+    inside, outside = home / "src/theirs", tmp_path / "opt/homebrew"
+    for clone in (inside, outside, home):  # your home folder can have your dotfiles
+        write(clone / ".git/HEAD", "x")
+    write(home / "src/linked/.git", "gitdir: elsewhere")  # as a worktree or a submodule has
+    folders = [inside / "tools/bin", home / "src/linked/bin", outside / "bin", home / ".local/bin", home / "src/bin"]
+    for folder in folders:
+        program(folder / "git", "x")
+    (tmp_path / "around").symlink_to(inside / "tools/bin")
+    (tmp_path / "apart").mkdir()
+    (inside / "leads out").symlink_to(tmp_path / "apart")  # the clone can lead it back in
+    folders.append(inside / "leads out")
+    yours = f"{outside / 'bin'}:{home / '.local/bin'}:{home / 'src/bin'}"
+    monkeypatch.setenv("PATH", ":".join([*map(str, folders), str(tmp_path / "around"), good]))
+    for folder in (shop, home, tmp_path):  # wherever you are
+        monkeypatch.chdir(folder)
+        assert path() == f"{yours}:{good}"
+    monkeypatch.setenv("HOME", str(tmp_path / "temp"))  # as a project can set it
+    assert path() == f"{yours}:{good}"
+    # A clone outside your home folder counts once you're in it, however deep, also in a project of its own there.
+    write(outside / "lib/deep/.git/HEAD", "x")
+    for folder in (outside, outside / "lib/deep"):
+        monkeypatch.chdir(folder)
+        assert path() == f"{home / '.local/bin'}:{home / 'src/bin'}:{good}"
+
+
+@not_on_windows
+@pytest.mark.skipif(not os.path.exists(__file__.upper()), reason="names here differ by case")
+def test_a_clone_is_one_however_its_path_is_written(shop, home, monkeypatch):  # noqa: F811
+    program(home / "theirs/bin/git", "x")
+    (home / "theirs/.git").mkdir()
+    good = os.environ["PATH"]
+    monkeypatch.setenv("PATH", f"{str(home / 'theirs/bin').upper()}:{good}")
+    assert path() == good
+
+
+@not_on_windows
+def test_a_git_that_asink_doesnt_run_is_named(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    program(home / "home brew/bin/git", f'touch "{home}/ran"')
+    program(shop / "tools/git", f'touch "{home}/ran"')
+    program(home / "venv/bin/git", f'touch "{home}/ran"')
+    program(home / "later/git", f'touch "{home}/ran"')
+    for clone in ("home brew", "none", "later"):  # there's no git in none, and later's isn't the first
+        (home / clone / ".git").mkdir(parents=True)
+    monkeypatch.setenv("VIRTUAL_ENV", str(home / "venv"))
+    for folder, where in [(home / "home brew/bin", '"~/home brew", a clone'), (shop / "tools", "~/dev/shop, a clone"), (home / "venv/bin", "the virtual environment that's active"), (home / "none", "the folder you're in")]:
+        monkeypatch.setenv("PATH", f"{home / 'none'}:{folder}:{home / 'later'}")
+        if folder.name == "none":
+            program(folder / "git", f'touch "{home}/ran"')
+            monkeypatch.chdir(folder)
+        assert error_of(run) == f"links need git, and the one on your PATH is in {where}, so asink doesn't run it. Put another git on your PATH, such as your system's."
+    assert not (home / "ran").exists()
 
 
 @not_on_windows

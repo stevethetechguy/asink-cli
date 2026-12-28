@@ -22,7 +22,8 @@ from typing import TextIO
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
 from .paths import (
-    PACKAGES, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown,
+    PACKAGES, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _same, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home,
+    shown,
 )
 from .skills import make_changes
 from .source import (
@@ -163,10 +164,6 @@ def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
             raise ValueError(f"{_named(_from_home(real / rel))} is one of asink's own files, in your home folder or this project, so it can't be a package's.")
         files[rel] = _contents(place, MOST_SOURCE)[0]
     return _from_home(real), files, folder.name
-
-
-def _same(one: Path, other: Path) -> bool:
-    return one.exists() and other.exists() and one.samefile(other)
 
 
 class NotUsable(ValueError):

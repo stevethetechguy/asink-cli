@@ -272,17 +272,25 @@ class NotApproved(ValueError):
     """The hooks aren't the ones in the record, or there's no record asink can trust."""
 
 
-def account_home() -> Path:
-    """Your home folder by the system's own account database. An error if HOME says otherwise, since a tool or a project can set it."""
-    if WINDOWS:
-        raise ValueError("asink can't run hooks on Windows yet.")
+def accounts_folder() -> Path:
+    """Your home folder by the system's own account database, whatever HOME says, since a tool or a project can set it."""
     import pwd  # which Windows lacks
 
     try:
         home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     except KeyError:
-        raise ValueError("this system has no account for you, so asink can't tell where your home folder is.") from None
-    if not home.is_absolute() or os.path.realpath(home) != os.path.realpath(Path.home()):
+        home = Path()
+    if not home.is_absolute():
+        raise ValueError("this system has no account for you, so asink can't tell where your home folder is.")
+    return home
+
+
+def account_home() -> Path:
+    """accounts_folder, and an error if HOME says otherwise."""
+    if WINDOWS:
+        raise ValueError("asink can't run hooks on Windows yet.")
+    home = accounts_folder()
+    if os.path.realpath(home) != os.path.realpath(Path.home()):
         raise ValueError("HOME isn't your account's home folder, so asink can't trust it. Unset HOME, or set it to that folder.")  # not named: the AI reads this
     return home
 

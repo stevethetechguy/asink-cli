@@ -85,6 +85,11 @@ def find_root(start: Path) -> Path:
     return start
 
 
+def _same(one: Path, other: Path) -> bool:
+    """Whether two paths lead to one place. By what's on disk, since macOS takes /users for /Users."""
+    return one.exists() and other.exists() and one.samefile(other)
+
+
 def project_here() -> Path | None:
     """The project you're in, whose code mustn't run in every other one, or None outside a project, as in your home folder."""
     project = find_root(Path.cwd())
