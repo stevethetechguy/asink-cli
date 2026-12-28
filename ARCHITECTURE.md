@@ -3,7 +3,7 @@
 How asink is put together, and why. This document governs the structure: change it when the structure changes, and record any gap between it and the code under [Drift](#drift).
 
 It describes:
-- asink 1.0.0, apart from what [Drift](#drift) lists. Its code is in the modules [Splitting cli.py](#splitting-clipy) and the [Components](#components) describe, split from one at `c454c64` ([#42](https://github.com/stevethetechguy/asink-cli/pull/42)). The base is 0.15.0, released on 2026-12-22 from `df419a8`. Later versions are marked where they add something. The first two were released the same day on PyPI and GitHub:
+- asink 1.1.0, apart from what [Drift](#drift) lists. Its code is in the modules [Splitting cli.py](#splitting-clipy) and the [Components](#components) describe, split from one at `c454c64` ([#42](https://github.com/stevethetechguy/asink-cli/pull/42)). The base is 0.15.0, released on 2026-12-22 from `df419a8`. Later versions are marked where they add something. The first two were released the same day on PyPI and GitHub:
   - **0.15.1:** the Windows fix for asink's own global sync entries ([#33](https://github.com/stevethetechguy/asink-cli/pull/33), [#36](https://github.com/stevethetechguy/asink-cli/pull/36), [#37](https://github.com/stevethetechguy/asink-cli/pull/37) and [#39](https://github.com/stevethetechguy/asink-cli/pull/39)). It's tagged `v0.15.1` at `cf87f89`. [#38](https://github.com/stevethetechguy/asink-cli/pull/38), in the same tag, runs one macOS test job on a pull request, and all three on `main` and for a release.
   - **0.16.0:** the per-agent fields `can`, `mcp` and `model`, the limits check and the link check ([#35](https://github.com/stevethetechguy/asink-cli/pull/35)). It's tagged `v0.16.0` at `cc92b00`.
   - **0.17.0:** MCP servers, skills, step 1 of hooks and step 1 of permissions, each described below. On Windows, the Path guard also reads a project's links before it opens them.
@@ -11,6 +11,7 @@ It describes:
   - **0.19.0:** `asink import`, described in [Importing agents](#importing-agents). asink also reports every problem with your agents at once, refuses characters an AI reads but you can't see, and exits with 70 for a bug of its own.
   - **0.19.1:** on Windows, `asink upgrade` no longer breaks asink. It changes nothing there, and prints the command to run.
   - **1.0.0:** a limited agent can start others, with `can = ["agents"]`, and the commands, errors and docs are clearer for someone new. It's the first version that keeps what [docs/stability.md](docs/stability.md) promises. Its design is in [1.0.0](#100).
+  - **1.1.0:** packages from a folder, with `asink add` and `asink update` ([#75](https://github.com/stevethetechguy/asink-cli/pull/75)), described in [Agent packages](#agent-packages). And `asink upgrade` says when asink is still the old one.
 - Hooks you write once for every tool, **approved on 2026-12-21. [Step 1](#a-smaller-phase-1) is built, on 2026-12-23, and the rest isn't**. On 2026-12-23 the owner asked to go ahead with them. The [split of `cli.py`](#splitting-clipy) that prepares for them was merged that day. Their parts are marked **Hooks**. This is the design's third revision, after two security reviews and tests in the real tools. The owner decided all seven of its decisions (hooks D1 to D7), each as recommended, and they're in the [Decision record](#decision-record). On 2026-12-22 the owner amended D2 and D3, and settled the form of global entries. T9 to T14 were partly answered in the real tools on 2026-12-23. What they change was approved that day too, as H1 to H5, and H1 after a security review: [What the tests changed](#what-the-tests-changed).
 - Permission rules for each tool's main AI, **approved on 2026-12-23. Step 1, command rules at home, is built, on 2026-12-23, and the rest isn't**. The owner decided P1 to P9, each as recommended. It's all in one section, [Permissions](#permissions). PT1 to PT4 are answered, and PT5 to PT7 are open.
 - MCP servers you define once for every tool, **approved on 2026-12-23, and built** in [#46](https://github.com/stevethetechguy/asink-cli/pull/46), with a follow-up in [#49](https://github.com/stevethetechguy/asink-cli/pull/49). The owner decided M1 to M8, each as recommended. It's all in one section, [MCP servers](#mcp-servers). MT1 and MT3 are answered, and MT4 in part. MT2, MT5, MT6 and MT7 are still open.
@@ -52,8 +53,8 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | Agents that start agents | Built, released in 1.0.0 | [Agents that start agents](#agents-that-start-agents) | Nothing more |
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
-| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Three of its [four risks](#threats-to-packages) are still proposed. |
-| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged. Three of its [seven risks](#threats-to-links) are still proposed. |
+| | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Nothing more. The owner accepted its [four risks](#threats-to-packages). |
+| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged, and the owner accepted its [seven risks](#threats-to-links). |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
 - **Before adding anything new,** read [What every synced thing must keep](#what-every-synced-thing-must-keep).
@@ -145,7 +146,7 @@ In `02-components.puml`, the 0.15.1 parts are green, the 0.16.0 parts grey, the 
 | Hook reply | Turns a sync error into the JSON each tool's hook protocol shows the AI and you. | `hook_reply(event, error) -> str` | none | each tool's reply shape | Never fails the hook: exit 0. **Hooks:** it also reports a hook that failed where nothing can be blocked, and hooks with no entry yet. |
 | Reporter | Lists each of asink's files and the state of the copies, for `asink check`. | `report(root) -> (lines, ok)`, `check(root)` | Source reader, Planner | none | `ok` is false, so the exit code is 1. **Hooks:** it also lists each hook and what it runs (as JSON), a `note` where a gate fails open, and the fingerprint. It walks the project, except `.git`, for a planted `asink.*`. |
 | Watcher | Syncs whenever the agents files' contents change, until Ctrl+C. | `watch(root)` | Planner, Writer | none | Prints the error, and retries on the next save. **Hooks:** it watches `.asink/hooks/` too, and never adds an entry. |
-| Upgrader | Asks PyPI for asink's versions and reinstalls through uv or pipx. On Windows, prints the command that does. | `upgrade(version)`, `_release` | `urllib`, `subprocess` | `PYPI` | An error, and nothing changes. It's the only network access. **Hooks:** `urllib.request` is imported only here, which saves about 11 ms on every hook run (measured). |
+| Upgrader | Asks PyPI for asink's versions and reinstalls through uv or pipx. Then asks this asink, and the one on your PATH, for their versions, each in a process of its own. On Windows, prints the command that does. | `upgrade(version)`, `_release` | `urllib`, `subprocess` | `PYPI` | An error, and nothing changes. It's the only network access. **Hooks:** `urllib.request` is imported only here, which saves about 11 ms on every hook run (measured). |
 | Message guards | Keep a name or path from a file from adding lines, escape codes, or words that pass for asink's own. | `_named(value)`, `shown(text, root)` | none | none | None. |
 | Global entry command (0.15.1) | Works out the command of a global sync entry, for the shells that may run it, and checks that its Python will do. | `_hook_command(root, setting, event)`, `_shell_word`, `_check_python()`, `_check_hook_commands(root, tools)` | `subprocess`, `GROK_SHELL` | `HOOK_SHELLS`: the shells that may run each settings file's hooks on Windows | A `ValueError` before `init --global` changes any file. `sync --global` rewrites the entries it can, and reports the rest. **Hooks:** it writes global hook entries too. |
 | Stand-in check (0.15.1) | Stops at a program named asink in the project's folder, `.asink/` or `.agents/`. | `_no_stand_ins(root)`, first in `plan()`, and in `report()` | `PATHEXT`, on Windows | `STAND_INS` | It only detects one. Where cmd.exe runs the program in asink's place, asink never starts. |
@@ -231,7 +232,7 @@ See `03-data-model.puml`.
 | `asink check [--global]` | Reports without changing anything. **0.15.1:** with `--global`, also the settings files whose sync entries `init --global` would change, and why. | `ok     ...` and `error  ...` lines. **Hooks:** and `note   ...` lines, which don't change the exit code, one of them if the project you're in [switches your hooks off](#security). | 0, or 1 if anything is wrong |
 | `asink import [--global]` | Puts the agents in the tools' folders that aren't asink's in `agents.toml`, after you choose, and replaces the originals, which it saves first ([Importing agents](#importing-agents)). Only in a terminal. | what it left out, the checkboxes, then one line per change | 0, or 1 on an error, or if there's something to import and it can't ask. 130 for Ctrl+C. |
 | `asink watch [--global]` | Syncs on every change to the agents files | timestamped lines | runs until Ctrl+C (130) |
-| `asink upgrade [VERSION]` | Reinstalls through uv or pipx. On Windows, changes nothing and gives the command to run, since neither can replace asink's Python while it runs. | the command it runs | 0, or 1. On Windows, 1 unless it's already installed, so a script doesn't go on as if it were upgraded. |
+| `asink upgrade [VERSION]` | Reinstalls through uv or pipx. On Windows, changes nothing and gives the command to run, since neither can replace asink's Python while it runs. | the command it runs | 0, or 1. From 1.1.0, 1 if asink is still the old one afterwards, as when PyPI's list of files is behind its newest version. On Windows, 1 unless it's already installed, so a script doesn't go on as if it were upgraded. |
 | `asink`, `asink help`, `-h`, `-V` | Help, or the version | | `asink` alone: 2. Otherwise 0. |
 
 **Exit 2 is a command or option asink doesn't know,** or none given. From 1.0.0, an option needs its whole name: `--to` was taken for `--tools`, and a later option that starts the same way would have changed that.
@@ -758,7 +759,7 @@ The problems in an agents file, and in the skills, are raised together as one `P
 | Global Python (0.15.1) | `your global hooks would run <python> -I -m asink, and that gave <what it printed>, not asink 0.15.1. <how to install asink>` |
 | Limits and links (0.16.0) | See below. |
 | Hooks | See [Hooks](#hooks). A blocked call's reason: `<the script's reason> (asink hook no-force-push)`. asink's deadline: `asink ran out of time before the tool's limit (asink hook no-force-push)`. Hooks that aren't approved: `asink's hooks changed since you approved them on this machine. Ask the user to run asink sync --global, then asink approve, in a terminal. Don't run them yourself.` A script that's gone says to put it back, or to take the hook out. |
-| Upgrade | `couldn't reach PyPI for asink's versions: <reason>`. On Windows: `nothing changed, since Windows can't replace asink while it runs. To go from <version> to <version>, close your AI tools, whose hooks run asink too, then run the command below in cmd or PowerShell.`, then the command on a line of its own. For pipx, that's `pipx upgrade asink-cli`, or `pipx install --upgrade asink-cli==<version>` for a version you name, which needs pipx 1.16 or later. Both keep asink's Python. |
+| Upgrade | `couldn't reach PyPI for asink's versions: <reason>`. `asink is still <version>. PyPI may need a few minutes to offer <version>. Run asink upgrade again soon.`, only if this asink and the one on your PATH both say so. `the upgrade didn't finish. If pipx didn't find <version>, PyPI may need a few minutes to offer it. Run it yourself: <command>`. On Windows: `nothing changed, since Windows can't replace asink while it runs. To go from <version> to <version>, close your AI tools, whose hooks run asink too, then run the command below in cmd or PowerShell.`, then the command on a line of its own. For pipx, that's `pipx upgrade asink-cli`, or `pipx install --upgrade asink-cli==<version>` for a version you name, which needs pipx 1.16 or later. Both keep asink's Python. |
 
 ### 0.16.0: the new fields
 
@@ -1758,8 +1759,8 @@ It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10), in two
 
 | Step | State |
 |---|---|
-| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built on the branch `packages`, at `62259fc`, for 1.1.0. Not merged. The owner accepted the first of its [four risks](#threats-to-packages). The other three are still proposed. |
-| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built: it starts once step 1 is merged. Of its [seven risks](#threats-to-links), the owner accepted 1, 2, 3 and 5. Designed in [Step 2: links](#step-2-links). |
+| 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built in [#75](https://github.com/stevethetechguy/asink-cli/pull/75), for 1.1.0. The owner accepted its [four risks](#threats-to-packages), the first on 2026-12-26 and the other three on 2026-12-27. |
+| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built. Step 1, which it builds on, is merged. The owner accepted its [seven risks](#threats-to-links): 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27. Designed in [Step 2: links](#step-2-links). |
 | Later: another source, such as a website | Not designed. The owner wants its own architecture first: [Room for a third source](#room-for-a-third-source). |
 
 **Six changes to step 1, decided by the coordinator on 2026-12-26 under the owner's rule of 2026-12-25.** Step 2's design turned them up while step 1 was being built, and they're in the text below. The `security-engineer` approved the first two the same day:
@@ -2278,7 +2279,7 @@ The same problem is said only once, not once for each package.
 
 ### Threats to packages
 
-Two boundaries are new. **On the branch `packages`, these rows are in [THREAT-MODEL.md](THREAT-MODEL.md),** which counts from the merge on. The owner accepted the first of the four risks on 2026-12-26. The other three are still proposed.
+Two boundaries are new. **These rows are in [THREAT-MODEL.md](THREAT-MODEL.md) too,** and that's the one that counts. The owner accepted the first of the four risks on 2026-12-26, and the other three on 2026-12-27.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2304,14 +2305,14 @@ Two boundaries are new. **On the branch `packages`, these rows are in [THREAT-MO
 | An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
 | **Injected text in a package steers the AI** | **None,** as for any agent. You see it before you say yes. | Open |
 
-**Risks to accept.** The three marked "Proposed" are for the owner, before 1.1.0:
+**Accepted risks.** The owner accepted the first on 2026-12-26, and the other three on 2026-12-27:
 
 | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|
 | You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26, with [the same risk for links](#threats-to-links) | Links are added, or people report it |
-| A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Proposed | `check` can compare with a commit |
-| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Proposed | Links are added |
-| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Proposed | A tool offers a way to tell them apart |
+| A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Maintainer, 2026-12-27 | `check` can compare with a commit |
+| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Links are added |
+| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Maintainer, 2026-12-27 | A tool offers a way to tell them apart |
 
 **What the lock proves:** the text in the project is what `add` or `update` wrote, so a slip, a bad merge or a stray edit is found.
 **What it doesn't prove:** who wrote the package, that anyone read it, that it matches the folder now, or that nobody changed both files on purpose.
@@ -2696,17 +2697,17 @@ asink: links don't work on Windows yet. Clone the repository with git, then add 
 | A bug in git itself, met by a hostile server | Only a small part of git is used, and nothing is checked out. Keep git up to date. | Partly |
 | A server's words pass for asink's | One line, escaped, up to 200 characters, after `Git or the server said:`. It can still give bad advice. | Partly |
 
-**Risks to accept.** The owner accepted 1, 2, 3 and 5 on 2026-12-26. The other three are still proposed:
+**Accepted risks.** The owner accepted 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27:
 
 | # | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|---|
 | 1 | You say yes to a stranger's text without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
 | 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
 | 3 | A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
-| 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Proposed | People report it |
+| 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Maintainer, 2026-12-27 | People report it |
 | 5 | Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | As for 1 |
-| 6 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Proposed | GitHub stops serving them there |
-| 7 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Proposed | Such a bug is found |
+| 6 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Maintainer, 2026-12-27 | GitHub stops serving them there |
+| 7 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Maintainer, 2026-12-27 | Such a bug is found |
 
 **For the code review,** a test for each: every row of the two address tables; an address and a `rev` that start with `-`; a project with a hostile `.git/config`; a `git` and an `ssh` in the project's active virtual environment; an inherited `GIT_DIR`; a link, folder and submodule in place of each file; a redirect; an `insteadOf` with and without its `/`; a server that asks for a login; a server's last line with what may be a key; a long address in what a hook prints; an `ssh` server it doesn't know, with `accept-new` in the settings and in your own command, and a check that no key was offered; a header for every host; a slow, a big, an endless and a compressed answer, and a closed terminal, each with nothing left running; Ctrl+C with several packages, and Ctrl+Z; no `ps`, and one that fails; an error from git when its settings are read; a branch with a version's name; a moved tag, also with the same text; a tag replaced by a branch; the project's text and the lock changed together; `sync`, `check`, `watch` and the hooks, seen to start no git.
 
@@ -2778,7 +2779,7 @@ A later source, such as a website where people share agents, isn't designed here
 
 #### Building step 2
 
-It starts once step 1 is merged. It's one pull request with a commit for each part, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
+Step 1 is merged, so it can start. It's one pull request with a commit for each part, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
 
 | # | Part | Needs from step 1 | Tests that come with it |
 |---|---|---|---|
@@ -2798,7 +2799,7 @@ It starts once step 1 is merged. It's one pull request with a commit for each pa
 
 **Nothing here has run on Linux yet.** So run part 2's tests there first. If a limit doesn't hold there, that changes the design, not only the code.
 
-**Before 1.2.0 is released:** the owner decides on [risks 4, 6 and 7](#threats-to-links), the `security-engineer` reviews the code, and someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
+**Before 1.2.0 is released:** the `security-engineer` reviews the code, and someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
 
 #### Decisions LK1 to LK7
 
@@ -3386,9 +3387,9 @@ The gap: an error in a hook reaches only those the tool shows hook output to. A 
 | D1, M1 to M8 | MCP server definitions | Answered on 2026-12-23: the owner approved [M1 to M8](#decisions-m1-to-m8). | Nothing more |
 | MT2, MT4 to MT7 | The [checks in the real tools](#before-mcp-is-built) for MCP servers. MT1 and MT3 were answered on 2026-12-23, and MT4 except for the desktop app. | Before they're released | Which tools take variables, and how each file is changed |
 | PK1 to PK12 | How [agent packages](#agent-packages) from a folder work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
-| Package risks | The three [risks of packages from a folder](#threats-to-packages) that are still proposed. The first was accepted on 2026-12-26. | The owner, before 1.1.0 is released | Whether 1.1.0 goes out as designed |
+| Package risks | The four [risks of packages from a folder](#threats-to-packages) | Answered by the owner, who accepted the first on 2026-12-26 and the other three on 2026-12-27 | Nothing more |
 | LK1 to LK7 | How packages [from a link](#decisions-lk1-to-lk7) work, and when | Answered on 2026-12-26 by the owner, all as recommended | Nothing more |
-| Link risks | [Risks 4, 6 and 7](#threats-to-links) of packages from a link. The others were accepted on 2026-12-26. | The owner, with those of packages from a folder | Whether 1.2.0 goes out as designed |
+| Link risks | The seven [risks of packages from a link](#threats-to-links) | Answered by the owner, who accepted 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27 | Nothing more |
 | PT5 to PT7 | The [checks in the real tools](#before-its-built) for permissions that are still open: the Agents Window, Antigravity's App and what its CLI does when it saves a setting, and Windows | Before permissions are released, PT6 above all | Each tool's row in the rules table, and `partial` |
 | S1 to S6 | Whether and how asink syncs [skills](#skills-and-the-rest) | Answered on 2026-12-23: the owner approved [S1 to S6](#decisions-s1-to-s6). | Nothing more |
 | ST2 to ST4 | The [checks in the real tools](#before-skills-are-built) for skills and `AGENTS.md` | Before skills are released. ST1 was answered on 2026-12-23, and ST3 for two tools. | Where skills reach, and [docs/skills.md](docs/skills.md) |

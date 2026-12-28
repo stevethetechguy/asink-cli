@@ -53,6 +53,8 @@ To get the version you name, add it, as in `asink upgrade 0.18.0`. To remove asi
 
 `asink upgrade` uses the tool that installed asink, uv or pipx. It looks for that tool only in the full paths on your PATH, never in the current folder, and on Windows only as `uv.exe` or `pipx.exe`. If it isn't there, asink prints the command for you to run. A version that doesn't exist is an error, and asink stays as it is. Plain `asink upgrade` never moves to an older version.
 
+Right after a release, PyPI can need a few minutes to offer it. From 1.1.0, `asink upgrade` then says that asink is still the old version, and exits with 1. Run it again a few minutes later. In 1.0.0 and earlier, it says nothing of this, so run `asink --version` to see which one you have.
+
 ### On Windows
 
 There, `asink upgrade` changes nothing, since Windows can't replace asink while it runs. It gives you the command to run, and exits with 1 unless you already have that version. Close your AI tools and any `asink watch` first, since they run asink too. If the command fails, close them and run it again. For a version you name, it needs pipx 1.16 or later, if you use pipx: an older one says `unrecognized arguments: --upgrade`, and changes nothing.
@@ -98,6 +100,8 @@ From 1.0.0, some commands say more, or stop sooner. If a script reads what asink
 - Many messages have new words. Each exit code means what it did in 0.19.0.
 
 Everyone who works in a project needs 1.0.0 before an agent there has `"agents"` in its `can`: an older asink stops with an error, and updates no copies. [Stability](stability.md) says what stays the same in every 1.x.
+
+Everyone who works in a project needs 1.1.0 before it has a [package](packages.md): an older asink stops with an error, and updates no copies.
 
 If you ran `asink init --global` before 0.15.1, run `asink sync --global` or `asink init --global` in a terminal, outside any project, after upgrading, so your global hooks name asink's Python by its full path. Until they do, Claude Code, Codex, Gemini CLI and Grok Build's Terminal UI show you a line as a session starts, if they run your global hooks there. It says to update the hooks, or, if asink can't, how to see why. Antigravity and Grok Build's Agents Window show nothing, so if you use only those, run `asink check --global` to find out. [Agents for every project](global.md) has the details.
 

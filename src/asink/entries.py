@@ -337,6 +337,17 @@ def _kept(there: str, now: str, setting: str) -> str:
         return now
 
 
+def _version_from(asink: list[str]) -> str:
+    """What the asink this command runs says to --version, in a process of its own, or what went wrong."""
+    try:
+        ran = subprocess.run([*asink, "--version"], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=60)
+        return ran.stdout.strip() or (ran.stderr.strip().splitlines() or [f"nothing, and exit code {ran.returncode}"])[-1]
+    except subprocess.TimeoutExpired:
+        return "nothing for 60 seconds"
+    except OSError as error:  # such as a Python that isn't there
+        return _message(error)
+
+
 def _check_python() -> None:
     """An error, before init --global changes any file, or sync --global any hook, if your global hooks
     can't count on the Python asink runs on: one in uv's cache, as uvx and uv run --with run asink, which
@@ -356,14 +367,7 @@ def _check_python() -> None:
             f"asink is running on a Python inside this project, in {_named(_from_home(prefix))}. Your global hooks would run it "
             f"in every project, and this project's code can change it. {install} outside this project."
         )
-    command = [python, "-I", "-m", "asink", "--version"]  # as the hooks run it
-    try:
-        ran = subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=60)
-        said = ran.stdout.strip() or (ran.stderr.strip().splitlines() or [f"nothing, and exit code {ran.returncode}"])[-1]
-    except subprocess.TimeoutExpired:
-        said = "nothing for 60 seconds"
-    except OSError as error:  # such as a Python that isn't there
-        said = _message(error)
+    said = _version_from([python, "-I", "-m", "asink"])  # as the hooks run it
     if said != f"asink {__version__}":
         if _user_installed():
             raise ValueError(

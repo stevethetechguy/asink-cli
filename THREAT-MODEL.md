@@ -58,7 +58,7 @@ asink is a command-line program that one person runs on their own computer, with
 | `asink hook --global` | The tool's session | Your own hook scripts |
 | A package's `agents.toml` and `config.toml` | Whoever can change its folder | What `asink add` and `asink update` print, and once you say yes, `.asink/` and the copies |
 | `path` in `[packages.<name>]`, and `.asink/agent-packages/lock.toml` | The project | Which folder `asink update` reads, and which files in `.asink/agent-packages/` a sync removes |
-| `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI. On Windows, it only prints that command. |
+| `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI, then `asink --version` from this asink and the one on your `PATH`. On Windows, it only prints the command that upgrades. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
 | `plugin/skills/asink/SKILL.md`, and the docs it links to | Anyone who can merge to `main` | An AI that can run commands as you |
 
@@ -130,7 +130,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 ### Programs asink runs (B5)
 
-`asink upgrade` runs uv or pipx, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
+`asink upgrade` runs uv or pipx, then the `asink` on your `PATH` for its version, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
 
 | Threat | Mitigation | Status |
 |---|---|---|
@@ -172,7 +172,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
 | Huge or slow files, a pipe, a swapped file | As for import. All packages' text together stays under 1 MiB, since every sync reads it. A project has at most 100 packages, and comparing two versions has a limit. A full-size file can still take seconds. | Partly |
 | A package holds a secret | A package with what may be a key is refused, so it's neither shown nor copied. One that asink can't recognise is. | Partly |
-| An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. It shows in git. | Partly |
+| An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. The skill tells an AI to leave both commands to you, and never to write a package's section or text. It shows in git. | Partly |
 | Injected text in a package steers the AI | None, as for any agent. You see it before you say yes. | Open |
 
 ### Releases (B9)
@@ -194,6 +194,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | An AI installs asink, or changes settings, without a yes from you | The skill says to ask first, and what counts as a yes. It's text, so an AI can ignore it. | Partly |
 | An AI adds a cloned project's MCP server to your home folder, as asink's own error suggests, and it then works in every project | asink lets an AI add one. The skill says to show you where it came from and what it runs or connects to, and to wait for your yes, but an AI can ignore that. The tool's own permissions can stop the command. asink prints each server it adds, and a hook or `asink watch` never adds one. | Partly |
 | An AI moves a cloned project's hook or permission to your home folder, as asink's own error suggests | The skill forbids it. Where an AI tool's variables are set, asink refuses to approve a hook or add an `allow`. An AI can get past both. | Partly |
+| A cloned project's `path` names a folder of yours, such as another project, and an AI changes an agent there | The skill says to show you the folder's full path, and to ask whether the package is yours, before any change. An AI can ignore that. If the folder is a project, its hooks copy the change at the next session. | Partly |
 | On Windows, a project's `asink.cmd` or `uv.exe` runs in place of the real one | The skill says to look for one before any command | Partly |
 
 ## Accepted risks
@@ -225,16 +226,16 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | A skill's `@path` after a quote or closing bracket can pass | Claude Code doesn't seem to read one there, though its docs don't say. A repository can commit `.claude/skills/` itself anyway. | Maintainer, 2026-12-23 | Claude Code documents where an `@path` counts |
 | A skill's folder, swapped for a link and back while asink reads it, can bring in outside text | It needs a program already running as you | Maintainer, 2026-12-23 | Skills are read from anywhere but your own files |
 | A link swapped in between asink's check and its read is followed | It needs a program already running as you, or another account that can write to the project, at that moment | Maintainer, 2026-12-23 | Python can open a path without following any link on Windows |
-| A project's folder whose full path is on your `PATH` can hold a program that asink runs, or on Windows tells you to run, as uv or pipx, or runs as `claude` or `codex` | You, or a tool you use, put it there, and your own shell would run that program too | Maintainer, 2026-12-23 | asink runs one of these from a hook |
+| A project's folder whose full path is on your `PATH` can hold a program that asink runs, or on Windows tells you to run, as uv or pipx, or runs as `asink`, `claude` or `codex` | You, or a tool you use, put it there, and your own shell would run that program too. The maintainer accepted it for `asink` on 2026-12-27. | Maintainer, 2026-12-23 | asink runs one of these from a hook |
 | A forged mark can delete a file in a skill's copy | Only one whose exact contents the attacker knows | Maintainer, 2026-12-23 | The mark's format changes |
 | A secret asink doesn't recognise in `url` or `args` is written, printed and passed to `claude` | No list of patterns is complete. [docs/mcp-servers.md](docs/mcp-servers.md) says what it misses. | Maintainer, 2026-12-23 | A new kind of key is common |
-| `npx skills add` without a version takes the skill from `main`, so a change reaches people with no release in between | The skill isn't in the tag for 1.0.0. From the next release, the README's command names a tag, but anyone can leave it out. | Maintainer, 2026-12-26 | The `skills` tool can take the newest release by itself |
+| `npx skills add` without a version takes the skill from `main`, so a change reaches people with no release in between | From 1.1.0, the README's command names the release's tag, but anyone can leave it out. | Maintainer, 2026-12-26 | The `skills` tool can take the newest release by itself |
 | An AI can ignore the skill's rules | A skill is only text. The tool's own permissions can stop a command. | Maintainer, 2026-12-26 | A tool can hold an AI to a skill's rules |
 | An AI can add an MCP server to your home folder with `asink sync --global`, even one that a cloned project suggests | The maintainer wants an AI to be able to add one, so asink doesn't refuse, as it does for an `allow`. The skill says to show you the server and wait for your yes, and the tool's own permissions can stop the command. | Maintainer, 2026-12-26 | People report a server they didn't agree to |
 | You say yes to a package's text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26 | Links are added, or people report it |
-| A change to both a package's text in the project and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Not yet. Proposed on 2026-12-26. | `check` can compare with a commit |
-| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Not yet. Proposed on 2026-12-26. | Links are added |
-| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Not yet. Proposed on 2026-12-26. | A tool offers a way to tell them apart |
+| A change to both a package's text in the project and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Maintainer, 2026-12-27 | `check` can compare with a commit |
+| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Links are added |
+| An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Maintainer, 2026-12-27 | A tool offers a way to tell them apart |
 
 ## Controls and enforcement
 

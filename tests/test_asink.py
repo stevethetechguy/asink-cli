@@ -4532,11 +4532,11 @@ UPGRADE_DEFAULTS, UNPATCHED_RUN = cli.upgrade.__defaults__, subprocess.run
 @pytest.fixture
 def pypi(tmp_path, monkeypatch):
     """asink 0.12.0 installed with uv, and PyPI with 0.12.0 and 0.13.0. The commands upgrade
-    runs are collected instead of run."""
+    installs with are collected instead of run, and asink is then 0.13.0."""
     releases = {"info": {"version": "0.13.0"}, "releases": {"0.12.0": [], "0.13.0": []}}
     monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: io.BytesIO(json.dumps(releases).encode()))
     ran = []
-    monkeypatch.setattr(cli.subprocess, "run", lambda command: ran.append(command) or subprocess.CompletedProcess(command, 0))
+    monkeypatch.setattr(cli.subprocess, "run", lambda command, **options: subprocess.CompletedProcess(command, 0, "asink 0.13.0\n", "") if command[-1] == "--version" else ran.append(command) or subprocess.CompletedProcess(command, 0))
     monkeypatch.setattr(cli, "_find_program", lambda name: name)
     monkeypatch.setattr(cli.upgrade, "__defaults__", (None, False))  # as on macOS and Linux, wherever this runs
     monkeypatch.setattr(cli, "__version__", "0.12.0")
@@ -4681,6 +4681,75 @@ def test_upgrade_says_what_to_run_when_it_cant(pypi, tmp_path, monkeypatch, caps
     monkeypatch.setattr(cli.subprocess, "run", lambda command: subprocess.CompletedProcess(command, 1))  # uv failed
     assert cli.main(["upgrade"]) == 1
     assert "Run it yourself: uv tool install --refresh-package asink-cli asink-cli@latest" in capsys.readouterr().err
+
+
+INSTALLER = pytest.mark.parametrize("installer", ["uv", "pipx"])
+
+
+def installed_with(installer, folder):
+    (folder / "uv-receipt.toml").unlink()
+    (folder / {"uv": "uv-receipt.toml", "pipx": "pipx_metadata.json"}[installer]).write_text("")
+
+
+def after_upgrade(monkeypatch, running, on_path):
+    """What asink upgrade gives, if the asink that ran it and the one on your PATH then say these, or raise them."""
+    def run(command, **options):
+        said = "" if command[-1] != "--version" else on_path if command[0] == "asink" else running
+        if isinstance(said, Exception):
+            raise said
+        return subprocess.CompletedProcess(command, 0, f"{said}\n", "")
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
+    return cli.main(["upgrade"])
+
+
+@INSTALLER
+@pytest.mark.parametrize("found", [True, False])
+def test_upgrade_that_changed_nothing_says_so(pypi, tmp_path, monkeypatch, capsys, installer, found):
+    installed_with(installer, tmp_path)
+    # Right after a release, uv exits with 0 if the list of files it reads from PyPI doesn't have the release yet.
+    monkeypatch.setattr(cli, "_find_program", lambda name: name if found or name != "asink" else None)  # or it isn't on your PATH
+    assert after_upgrade(monkeypatch, "asink 0.12.0", "asink 0.12.0") == 1
+    assert capsys.readouterr().err == "asink: asink is still 0.12.0. PyPI may need a few minutes to offer 0.13.0. Run asink upgrade again soon.\n"
+
+
+@INSTALLER
+@pytest.mark.parametrize("running, on_path", [
+    ("asink 0.13.0", "asink 0.13.0"),
+    ("asink 0.12.0", "asink 0.13.0"),  # installed in another folder, as when PIPX_HOME changed since
+    ("asink 0.13.0", "asink 0.12.0"),  # another asink is first on your PATH
+    (FileNotFoundError(2, "No such file or directory"), "asink 0.13.0"),  # the Python it ran on is gone
+    (FileNotFoundError(2, "No such file or directory"), "asink 0.12.0"),
+    (subprocess.TimeoutExpired("asink", 60), "asink 0.12.0"),
+    ("", ""),
+    ("asink 0.12.0.post1", "asink 0.12.0.post1"),
+])
+def test_an_upgrade_that_worked_never_says_that_nothing_changed(pypi, tmp_path, monkeypatch, capsys, installer, running, on_path):
+    installed_with(installer, tmp_path)
+    assert after_upgrade(monkeypatch, running, on_path) == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="there, upgrade never runs the installer")
+def test_upgrade_asks_the_asink_that_is_there_for_its_version(pypi, tmp_path, monkeypatch, capsys):
+    # With a uv that changes nothing, and no other stand-in, so what's compared is what asink --version prints.
+    monkeypatch.setattr(cli.subprocess, "run", UNPATCHED_RUN)
+    monkeypatch.setattr(cli, "__version__", project_version())
+    monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout: io.BytesIO(b'{"info": {"version": "99.0.0"}, "releases": {"99.0.0": []}}'))
+    uv = program_in(tmp_path / "tools", "uv")
+    write(Path(uv), "#!/bin/sh\nexit 0\n")
+    monkeypatch.setattr(cli, "_find_program", lambda name: uv if name == "uv" else None)
+    assert cli.main(["upgrade"]) == 1
+    assert capsys.readouterr().err == f"asink: asink is still {project_version()}. PyPI may need a few minutes to offer 99.0.0. Run asink upgrade again soon.\n"
+
+
+@INSTALLER
+def test_an_upgrade_that_failed_says_what_to_do_if_pypi_is_behind(pypi, tmp_path, monkeypatch, capsys, installer):
+    # pipx, and uv with a version you name, ask for that version, and fail if PyPI doesn't offer it yet.
+    installed_with(installer, tmp_path)
+    monkeypatch.setattr(cli.subprocess, "run", lambda command: subprocess.CompletedProcess(command, 1))
+    assert cli.main(["upgrade", "0.13.0"]) == 1
+    assert f"asink: the upgrade didn't finish. If {installer} didn't find 0.13.0, PyPI may need a few minutes to offer it. Run it yourself: {installer} " in capsys.readouterr().err
 
 
 PYTHON = f"3.{max(14, sys.version_info.minor)}"
