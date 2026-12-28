@@ -218,6 +218,8 @@ git -C / ls-remote https://github.com/you/my-agents
 
 If it asks, or says there's no login, sign in to git first, but only if you know whose server it is: a project you cloned can name any address. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first. If you need another `ssh` command, set `core.sshCommand` in your git settings: asink doesn't use `GIT_SSH_COMMAND`.
 
+If the command works and asink still can't read it, your login needs a variable that asink doesn't give git, such as `AWS_PROFILE` or `GNUPGHOME`. Put what it says in the settings of git, `ssh` or your login helper. Or clone the repository, and [add its folder](#from-a-folder).
+
 **Agents from a private repository become public if your project is,** since you commit their text.
 
 ## Choose, change or remove its agents
@@ -286,7 +288,7 @@ The agents you copied before still work, whatever happens to the repository. `as
 |---|---|
 | `can't read https://...` | Open the address in your browser. If it's there, run the command asink gives you, and see [Private repositories](#private-repositories). |
 | `has no tag or branch v1.0.0`, or `isn't a tag there any more` | Look up the versions on the repository's page. Put one of them after the `@`, or in `rev`. |
-| `that asink hasn't visited on this computer` | Say yes if you know whose servers they are. If not, say no, and ask whoever added the package. asink then leaves its agents as they are. |
+| `new on this computer` | Say yes if you know whose servers they are. If not, say no, and ask whoever added the package. asink then leaves its agents as they are. To say yes to only one, run `asink update <name>`. |
 | `It leads to another address` | The repository was renamed or moved. If your browser ends up at one that still belongs to the same owner, use that address. |
 | `ssh doesn't know this server yet` | Use the `https` address. Or, if you know whose server it is, connect to it once with `ssh`, and say yes only if the key it shows is the one its owner gives. |
 | `The server's key isn't the one that ssh has for it` | Don't connect. Ask whoever runs the server if its key changed. |
