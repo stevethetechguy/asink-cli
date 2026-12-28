@@ -135,7 +135,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 ### Programs asink runs (B5)
 
-`asink upgrade` runs uv or pipx, then the `asink` on your `PATH` for its version, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`. For packages from a link, `asink add` and `asink update` also run `git` and `ps`: see [that part](#packages-from-a-link-b13-b14).
+`asink upgrade` runs uv or pipx, then the `asink` on your `PATH` for its version, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`. For packages from a link, `asink add` and `asink update` also run `git`: see [that part](#packages-from-a-link-b13-b14).
 
 | Threat | Mitigation | Status |
 |---|---|---|
@@ -186,7 +186,7 @@ Only `asink add` and `asink update` use the network for this, and only when you 
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| A cloned project brings its own `git`, `ps`, `ssh` or login helper | The project's folders and the active virtual environment's aren't on the `PATH` that finds git, or on git's own. "The project" is the nearest folder with a `.git` or `.asink/`, so if yours is nested in a clone, the clone's other folders still count if their full path is on your `PATH`. | Partly |
+| A cloned project brings its own `git`, `ssh` or login helper | These aren't on the `PATH` that finds git, or on git's own: any folder of a clone in your home folder or around the folder you're in, the project's, and the active virtual environment's. Your home folder comes from the system's account database, not from `HOME`. | Partly |
 | An address or `rev` makes git run a command | One closed form for each, `--` before both, and `GIT_ALLOW_PROTOCOL` | Mitigated |
 | A project's own `.git/config`, as in a downloaded archive, runs a program | git runs in an empty repository in a temporary folder, never in the project. The command asink gives you to try has `-C /`, so it doesn't read it either. | Mitigated |
 | Something in the package runs, or a link in it leads to your files | Nothing is checked out, and only plain files are read | Mitigated |
@@ -195,14 +195,14 @@ Only `asink add` and `asink update` use the network for this, and only when you 
 | A hostile `https` server gets a login of yours | git gives one only to the host it's for, no redirect is followed, nothing asks you, and headers set for every host aren't sent. A setting that would add a login to a look-alike host is an error. A login you set up for every host in another way still goes there. | Partly |
 | On Windows, a server gets a form of your password | Links don't run there | Mitigated |
 | A login is written to a file or shown | An address with one, or with what may be a key, is refused and not printed. Git's words aren't shown if they have what may be a key. One asink can't recognise gets through. | Partly |
-| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
-| A project's environment, such as `GIT_SSH_COMMAND`, makes git run another program or trust another certificate | Of git's own variables, only the five about how you connect are used, but `GIT_SSH_COMMAND` and `GIT_SSH` name a program. It works only once your shell takes the project's variables. | Open |
+| A cloned project names an address, also one on your own network | Only `update` visits it, in your terminal, and shows it first. It asks before a host that you haven't said yes to on this computer, wherever its name leads, unless it's GitHub, GitLab, Codeberg or Bitbucket. At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| A project's environment, such as `GIT_SSH_COMMAND`, makes git run another program or trust another certificate | Only a short list of variables reaches git, and none of them names a program. One that leads to settings, logins or certificates isn't used if it's in a clone or the project. `HOME` has to be your account's home folder, or links are an error. asink can't stop those that change asink itself, before it starts. | Partly |
 | Someone changes the project's text and the lock together | The next `update` compares the text with the package's, whatever the lock says. If the lock's commit was changed too, asink can't tell that from a tag that moved, and says so. Until then, only the pull request shows it. | Partly |
 | A tag is moved to other text, or replaced by a branch | `MOVED` with both full ids, then the question, also if the text is the same. Or an error that the tag is gone. Not if the lock was changed to match. | Partly |
 | A name that looks like another's, such as `micros0ft` | The whole address is shown, in plain letters. asink doesn't know who owns it. | Partly |
 | Someone takes over a repository, or its old name | Nothing changes until you see it and say yes. asink checks no signatures. | Partly |
 | A commit id that's only in a stranger's copy (a fork) | GitHub serves it at the original's address too. asink says that it can't tell, when you first give a commit id or change to one. | Partly |
-| A huge or endless answer | 60 seconds, 300 MB of memory, 20 MB a file, 1 MiB a package file. asink looks at the memory every 0.2 seconds, so git also refuses any single piece over 100 MB, works on one thread, and on a Mac gives back what it lets go. It never goes back to the server by itself. | Partly |
+| A huge or endless answer | 60 seconds, 300 MB of memory, 20 MB a file, 1 MiB a package file. asink looks at the memory every 0.05 seconds. git itself refuses any single piece over 20 MB, a list of names too. It works on one thread, keeps no big pieces for later, and on a Mac gives back what it lets go. The package's files go to a repository of their own, so git never holds one object twice. It never goes back to the server by itself. git stops when asink ends, however that is. | Partly |
 | A bug in git itself, met by a hostile server | Only a small part of git is used, and nothing is checked out. Keep git up to date. | Partly |
 | A server's words pass for asink's | One line, escaped, up to 200 characters, after `Git or the server said:`. asink picks its own advice from git's words, not the server's, but an `ssh` server that let you in can still mix the two. | Partly |
 
@@ -270,17 +270,17 @@ Only the maintainer accepts a risk. One that says "Not yet" is only proposed.
 | `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Proposed: people report it. It said "Links are added", and they don't change this. |
 | An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Maintainer, 2026-12-27 | A tool offers a way to tell them apart |
 | You say yes to a stranger's text from a link without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
-| `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
+| `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. asink now asks first about a host that's new on this computer, which would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
 | A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Maintainer, 2026-12-27 | People report it |
 | Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | asink can check who signed a package |
 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Maintainer, 2026-12-27 | GitHub stops serving them there |
 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Maintainer, 2026-12-27 | Such a bug is found |
-| git could go over 300 MB for a moment before asink stops it, and on a Mac short of memory, `ps` doesn't count all of it | asink looks every 0.2 seconds. git refuses any single piece over 100 MB, so the most seen in tests was 197 MB on a Mac and 194 MB on Linux, and 494 MB on a Mac, for a moment, when a server sent the same objects in both fetches. That needs two settings that git's and Apple's manuals don't name. | Not yet. Proposed on 2026-12-27. | macOS gets a limit that works, or a test shows that one of the two settings stopped working |
-| After `kill -9`, git runs on until the server lets go, without a limit on time or memory, and its temporary folder stays | Nothing can act once asink is gone. The limit on a file's size still holds. | Not yet. Proposed on 2026-12-27. | People report it |
-| A folder of a clone that's on your `PATH` by its full path can hold the `git`, `ps` or `ssh` that asink runs, if your project is nested in that clone, or you're in your home folder | As for `asink`, `claude` and `codex` above: you, or a tool you use, put it there | Not yet. Proposed on 2026-12-27. | asink runs git from a hook |
-| A project's environment can make git run another program, once your shell takes the project's variables | Your own git commands there do the same | Not yet. Proposed on 2026-12-27. | A tool applies a project's variables before you trust it |
-| The addresses a cloned project chose can be on your own network, or your own computer | asink sends only what git itself sends to read a repository, and shows the address first. A login goes only to a host you have one for. | Not yet. Proposed on 2026-12-27. | A visit is found to change something |
+| git can go over 300 MB if its small pieces grow past that between two of asink's looks, 0.05 seconds apart, or more if the computer is busy | The most seen in tests was 324 MB on a Mac and 305 MB on Linux. git itself refuses a big piece. That needs two settings that git's and Apple's manuals don't name. | Not yet. Proposed on 2026-12-28. | macOS gets a limit that works, or a test shows that one of the two settings stopped working |
+| After `kill -9` of asink, git is stopped at once, but its temporary folder stays until the system clears it. A program that left git's group, such as an `ssh` connection you set up to stay open, runs on. While asink is paused by `kill -STOP`, its limits on time and memory wait. | The folder has only what the server sent, at most 20 MB a file. Such a connection is your own setting, and stays after any git command. | Not yet. Proposed on 2026-12-28. | People report it |
+| A folder that isn't in a clone, such as an unpacked archive's, or is in one outside your home folder that you're not in now, can hold the `git`, `ssh` or login helper that asink runs, or the settings and certificates that git reads. So can a link you have to a program in a clone. | It has to be on your `PATH` by its full path, or one of your variables has to lead there. As for `asink`, `claude` and `codex` above, you, or a tool you use, put it there. | Not yet. Proposed on 2026-12-28. | asink runs git from a hook |
+| Variables that change asink itself, or any program, before it starts: `PATH`, `PYTHONPATH`, `DYLD_INSERT_LIBRARIES` and `LD_PRELOAD` | asink can't prevent it. Don't let your shell take a project's variables before you trust it. | Not yet. Proposed on 2026-12-28. | A tool applies a project's variables before you trust it |
+| Once you say yes to a host, any project can name any repository there. The same goes for GitHub, GitLab, Codeberg and Bitbucket. The host's name can also lead to another server later. | asink reads it with your login, shows it, and asks before it copies anything. Another server needs a certificate for that name, or the key that `ssh` has for it. | Not yet. Proposed on 2026-12-28. | A visit is found to change something |
 
 ## Controls and enforcement
 
@@ -315,7 +315,7 @@ Not automated: no linter runs in CI. On pull requests, `uv audit` checks the pac
 - **asink needs none.** For MCP servers, you write a variable's name, and each tool reads its value.
 - **`~/.asink/mcp.json`** holds each `url` and `args` as you wrote them, so only you can read it (mode 0600).
 - **`~/.asink/permissions.json`** holds the rules asink added, also mode 0600. Commands that look like they hold a key are refused.
-- **The approval record** is in `~/.local/state/asink/`, also private. It holds hashes, program paths and where asink's entry is in Codex's file, not scripts. It's outside `~/.asink/` so it doesn't travel with your dotfiles.
+- **The approval record** is in `~/.local/state/asink/`, also private. It holds hashes, program paths and where asink's entry is in Codex's file, not scripts. It's outside `~/.asink/` so it doesn't travel with your dotfiles. The hosts you let `asink update` visit are there too, under the same rules, since their names can be your company's.
 - **Your hook scripts** get the tool's environment, secrets included, as any hook does.
 - **Releases** use PyPI's trusted publishing, so no token is stored or rotated.
 - **This repository** has GitHub's secret scanning and push protection on. They catch known kinds of keys only.
@@ -324,7 +324,7 @@ Not automated: no linter runs in CI. On pull requests, `uv audit` checks the pac
 ## Supply chain
 
 - **One runtime dependency,** `questionary`, and what it needs. It loads only for the questions in `init`, `import`, `add` and `update`, never in a hook. Users get the newest version that fits, not the one in `uv.lock`.
-- **Links need the `git` and `ps` you have.** asink installs neither, and doesn't check git's version.
+- **Links need the `git` you have.** asink doesn't install it, or check its version.
 - **Actions** are pinned to commits. Dependabot proposes updates weekly, a week after each comes out.
 - **CI permissions** start from none. Each job lists what it needs. Only the PyPI job can ask for a publishing identity, and only the GitHub Release job can write to the repository.
 - **Releases** run every test first, on macOS, Linux and Windows, then build without a cache, and wait for the maintainer's approval before publishing.

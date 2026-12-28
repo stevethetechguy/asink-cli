@@ -23,7 +23,7 @@ The code is in `src/asink/`. Each of these modules imports only from those above
 - `packages.py`: for `asink add` and `asink update`, reading a package's folder or its repository, showing its text and what changed, and copying it once you agree. Its tests, and those of what `source.py` does with packages, are in `tests/test_packages.py`.
 - `cli.py`: the commands, and working out and checking each tool's copies.
 
-It uses only the Python standard library and questionary, for the questions in `asink init`, `asink import`, `asink add` and `asink update`. Please don't add other dependencies. It also runs programs you may have: git and `ps` for a package from a link, uv or pipx for `asink upgrade`, and the tools themselves for MCP servers and hooks.
+It uses only the Python standard library and questionary, for the questions in `asink init`, `asink import`, `asink add` and `asink update`. Please don't add other dependencies. It also runs programs you may have: git for a package from a link, uv or pipx for `asink upgrade`, and the tools themselves for MCP servers and hooks.
 
 No test may reach the internet: `tests/conftest.py` stops git and `ssh` from doing so, whatever address a test uses.
 

@@ -20,13 +20,14 @@ import time
 import zlib
 from hashlib import sha1
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_asink import QA, REPO_ROOT, home, snapshot, write  # noqa: F401, home is a fixture
 from test_packages import ABOUT, LOCK, PLANNER, REVIEWER, SECTION, TESTER, TEXT, add_to, asked, copied, dev, error_of, make, rows, swap  # noqa: F401, asked and dev are fixtures
 from test_packages import run as asink  # noqa: F401, a fixture too: git has the name run here
 
-from asink import cli, links, packages, source
+from asink import cli, hooks, links, packages, source
 from asink.cli import check, sync
 from asink.source import NEWER, Locked, Origin
 
@@ -201,6 +202,11 @@ GIT, SSH = shutil.which("git"), shutil.which("ssh")
 WAITS = 'sleep 30 &\necho $! $$ > "$HOME/started"\nwait\n'  # with a process of its own
 
 
+def processes_in(group):
+    listed = subprocess.run(["ps", "-axo", "pgid="], capture_output=True, text=True, check=True).stdout.split()
+    return listed.count(str(group))
+
+
 def program(path, text):
     write(path, f"#!/bin/sh\n{text}\n")
     path.chmod(0o755)
@@ -256,10 +262,16 @@ def all_gone(home):  # noqa: F811
     return len(states) == 2 and all(state[:1] in ("", "Z") for state in states)
 
 
+def path():
+    """PATH for git, and for what it starts."""
+    with links._git(LINK) as git:
+        return git.env["PATH"]
+
+
 @not_on_windows
 def test_no_program_comes_from_the_project_or_the_active_environment(shop, home, tmp_path, monkeypatch):  # noqa: F811
     for folder in (shop / "tools", shop / "deep/node_modules/.bin", home / "venv/bin"):
-        for name in ("git", "ps", "ssh"):
+        for name in ("git", "ssh"):
             program(folder / name, f'touch "{home}/ran"')
     (tmp_path / "around").symlink_to(shop / "tools")
     good = os.environ["PATH"]
@@ -267,46 +279,158 @@ def test_no_program_comes_from_the_project_or_the_active_environment(shop, home,
     monkeypatch.setenv("PATH", f"{shop / 'tools'}:{shop / 'deep/node_modules/.bin'}:{home / 'venv/bin'}:{tmp_path / 'around'}::.:tools:{tmp_path / 'gone'}:{good}")
     for folder in (shop, shop / "deep"):
         monkeypatch.chdir(folder)
-        assert links._path() == good
+        assert path() == good
     assert run("--version").startswith("git version") and not (home / "ran").exists()
     program(tmp_path / "bin/git", "command -v ssh; command -v ps")  # what git itself would start
     assert "shop" not in (said := run()) and "venv" not in said and "ps" in said
-    # Your home folder is no project, whatever is in it. The folder you're in never counts.
-    (home / ".git").mkdir()
-    monkeypatch.setenv("PATH", f"{home / 'venv/bin'}:{shop / 'tools'}:{good}")
+    # The folder you're in never counts, and one that you gave from where you are doesn't either.
     monkeypatch.delenv("VIRTUAL_ENV")
-    monkeypatch.chdir(home)
-    assert links._path() == os.environ["PATH"]
     monkeypatch.chdir(home / "venv/bin")
-    assert links._path() == f"{shop / 'tools'}:{good}"
+    monkeypatch.setenv("PATH", f"{home / 'venv/bin'}:{good}")
+    assert path() == good
     monkeypatch.setenv("PATH", f"../../dev/shop/tools:{good}")
-    assert links._path() == good
+    assert path() == good
+
+
+@not_on_windows
+def test_no_program_comes_from_a_clone_in_your_home_folder_or_around_you(shop, dev, home, tmp_path, monkeypatch):  # noqa: F811
+    good = os.environ["PATH"]
+    inside, outside = home / "src/theirs", tmp_path / "opt/homebrew"
+    for clone in (inside, outside, home):  # your home folder can have your dotfiles
+        write(clone / ".git/HEAD", "x")
+    write(home / "src/linked/.git", "gitdir: elsewhere")  # as a worktree or a submodule has
+    folders = [inside / "tools/bin", home / "src/linked/bin", outside / "bin", home / ".local/bin", home / "src/bin"]
+    for folder in folders:
+        program(folder / "git", "x")
+    (tmp_path / "around").symlink_to(inside / "tools/bin")
+    (tmp_path / "apart").mkdir()
+    (inside / "leads out").symlink_to(tmp_path / "apart")  # the clone can lead it back in
+    folders.append(inside / "leads out")
+    yours = f"{outside / 'bin'}:{home / '.local/bin'}:{home / 'src/bin'}"
+    monkeypatch.setenv("PATH", ":".join([*map(str, folders), str(tmp_path / "around"), good]))
+    for folder in (shop, home, tmp_path):  # wherever you are
+        monkeypatch.chdir(folder)
+        assert path() == f"{yours}:{good}"
+    # A clone outside your home folder counts once you're in it, however deep, also in a project of its own there.
+    write(outside / "lib/deep/.git/HEAD", "x")
+    for folder in (outside, outside / "lib/deep"):
+        monkeypatch.chdir(folder)
+        assert path() == f"{home / '.local/bin'}:{home / 'src/bin'}:{good}"
+
+
+@not_on_windows
+@pytest.mark.skipif(not os.path.exists(__file__.upper()), reason="names here differ by case")
+def test_a_clone_is_one_however_its_path_is_written(shop, home, monkeypatch):  # noqa: F811
+    program(home / "theirs/bin/git", "x")
+    (home / "theirs/.git").mkdir()
+    good = os.environ["PATH"]
+    monkeypatch.setenv("PATH", f"{str(home / 'theirs/bin').upper()}:{good}")
+    assert path() == good
+
+
+@not_on_windows
+def test_a_git_that_asink_doesnt_run_is_named(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    program(home / "home brew/bin/git", f'touch "{home}/ran"')
+    program(shop / "tools/git", f'touch "{home}/ran"')
+    program(home / "venv/bin/git", f'touch "{home}/ran"')
+    program(home / "later/git", f'touch "{home}/ran"')
+    for clone in ("home brew", "none", "later"):  # there's no git in none, and later's isn't the first
+        (home / clone / ".git").mkdir(parents=True)
+    monkeypatch.setenv("VIRTUAL_ENV", str(home / "venv"))
+    for folder, where in [(home / "home brew/bin", '"~/home brew", a clone'), (shop / "tools", "~/dev/shop, a clone"), (home / "venv/bin", "the virtual environment that's active"), (home / "none", "the folder you're in")]:
+        monkeypatch.setenv("PATH", f"{home / 'none'}:{folder}:{home / 'later'}")
+        if folder.name == "none":
+            program(folder / "git", f'touch "{home}/ran"')
+            monkeypatch.chdir(folder)
+        assert error_of(run) == f"links need git, and the one on your PATH is in {where}, so asink doesn't run it. Put another git on your PATH, such as your system's."
+    assert not (home / "ran").exists()
 
 
 @not_on_windows
 def test_what_asink_sets_wins_over_your_settings(shop, home):  # noqa: F811
-    other = {"http.followRedirects": "true", "fetch.uriProtocols": "http,https", "promisor.acceptFromServer": "all", "core.askPass": "x", "http.extraHeader": "X: y", "core.hooksPath": "/x", "fetch.unpackLimit": "100", "pack.threads": "8"}
+    other = {"http.followRedirects": "true", "fetch.uriProtocols": "http,https", "promisor.acceptFromServer": "all", "core.askPass": "x", "http.extraHeader": "X: y", "core.hooksPath": "/x", "fetch.unpackLimit": "100", "pack.threads": "8", "core.deltaBaseCacheLimit": "4g"}
     for name in links.SETTINGS:
         subprocess.run([GIT, "config", "--file", home / ".gitconfig", name, other.get(name, "false" if links.SETTINGS[name] == "true" else "true")], check=True)
     assert {name: run("config", "--get", name).removesuffix("\n") for name in links.SETTINGS} == {
         "http.followRedirects": "false", "transfer.bundleURI": "false", "fetch.uriProtocols": "", "promisor.acceptFromServer": "none", "core.askPass": "", "credential.interactive": "false",
-        "http.extraHeader": "", "http.emptyAuth": "false", "http.allowNTLMAuth": "false", "http.sslVerify": "true", "core.hooksPath": "/dev/null", "maintenance.auto": "false", "gc.auto": "0", "fetch.unpackLimit": "1", "pack.threads": "1",
+        "http.extraHeader": "", "http.emptyAuth": "false", "http.allowNTLMAuth": "false", "http.sslVerify": "true", "core.hooksPath": "/dev/null", "maintenance.auto": "false", "gc.auto": "0", "fetch.unpackLimit": "1", "pack.threads": "1", "core.deltaBaseCacheLimit": "1m",
     }
     assert run("config", "--get-all", "http.extraHeader") == "X: y\n\n"  # an empty one takes away those before it
 
 
+ACCOUNT = "from pathlib import Path; from asink import hooks; hooks.account_home = Path.home"  # for asink in a process of its own, before it loads links
+
+
 @not_on_windows
-def test_only_some_of_gits_variables_reach_it(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_SSL_NO_VERIFY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "LANGUAGE", "LC_ALL", "MINE"):
-        monkeypatch.setenv(name, "x")
-    for name in ("GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ALLOC_LIMIT", "MallocLargeCache"):
-        monkeypatch.setenv(name, "9")
-    program(tmp_path / "bin/git", "env")
-    given = dict(line.split("=", 1) for line in run().splitlines() if "=" in line)
-    assert {name: value for name, value in given.items() if name.startswith(("GIT_", "GCM_", "LANGUAGE", "LC_ALL", "MINE", "Malloc"))} == {
-        "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOC_LIMIT": "100m", "MallocLargeCache": "0", "LC_ALL": "C", "GIT_SSH_VARIANT": "x", "GIT_SSL_CAINFO": "x", "GIT_SSL_CAPATH": "x", "MINE": "x",
+def test_only_what_git_needs_of_your_environment_reaches_it(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    for name in list(os.environ):
+        monkeypatch.delenv(name)
+    yours = {name: str(home / name) for name in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE")} | {
+        name: f"my {name}" for name in ("USER", "LOGNAME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "KRB5CCNAME", "GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "REMOTE_CONTAINERS_IPC", "WSL_INTEROP", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY")
+    } | {"TMPDIR": str(tmp_path / "temp")}
+    asinks = {
+        "HOME": str(home),  # where your logins are
+        "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "SHELL": "/bin/sh", "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOC_LIMIT": "20m", "MallocLargeCache": "0", "LC_ALL": "C",
     }
-    assert given["HOME"] == str(home)  # where your logins are
+    others = [
+        "SHELL", "BASH_ENV", "ENV", "BASH_FUNC_ssh%%", "DEVELOPER_DIR", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_SK_HELPER", "SSH_SK_PROVIDER", "DISPLAY", "KRB5_CONFIG", "DBUS_SESSION_BUS_ADDRESS",
+        "PERL5OPT", "PYTHONPATH", "NODE_OPTIONS", "GIT_DIR", "GIT_WORK_TREE", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_SSL_NO_VERIFY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_SSH",
+        "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "LANGUAGE", "LANG", "LC_ALL", "MINE", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_ALLOC_LIMIT", "MallocLargeCache",
+    ]
+    for name, value in {**{name: "() { :; }" for name in others}, **yours, "HOME": str(home), "PATH": asinks["PATH"]}.items():
+        monkeypatch.setenv(name, value)
+    with links._git(LINK) as git:
+        assert git.env == yours | asinks
+    program(tmp_path / "bin/git", "env")
+    assert {line.partition("=")[0] for line in run().splitlines()} - {"PWD", "OLDPWD", "SHLVL", "_", *yours, *asinks} == set()  # which sh sets
+
+
+def reaches(name):
+    with links._git(LINK) as git:
+        return name in git.env
+
+
+@not_on_windows
+@pytest.mark.parametrize("name", ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "GH_CONFIG_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FILE"])
+def test_settings_and_certificates_never_come_from_a_project(shop, home, tmp_path, monkeypatch, name):  # noqa: F811
+    (home / "theirs/.git").mkdir(parents=True)
+    (tmp_path / "around").symlink_to(home / "theirs")
+    shutil.rmtree(shop / ".git")
+    (shop / ".asink").mkdir(exist_ok=True)  # as an archive has it
+    monkeypatch.chdir(shop)
+    fine, clone = f"{home}/mine", "it's in ~/theirs, a clone"
+    for value, why in [
+        (fine, ""), ("", ""), ("theirs/x", "it isn't a full path"), (f"{home}/theirs", clone), (f"{home}/theirs/a/b", clone), (f"{tmp_path}/around/x", clone), (f"{home}/mine/../theirs/x", clone),
+        (str(shop), "it's in this project"), (f"{shop}/x", "it's in this project"),
+        *([(f"{fine}:{home}/theirs/x", clone), (f"{fine}:", "it isn't a full path"), (f"{fine}:{fine}", "")] if name == "SSL_CERT_DIR" else []),
+    ]:
+        monkeypatch.setenv(name, value)
+        assert reaches(name) == (value != "" and not why), value
+        assert links.unused([LINK]) == ([f"asink doesn't use {name}, since {why}."] if why else []), value
+    # Your dotfiles can be a repository in ~/.config, and git reads its settings there anyway.
+    (home / ".config/.git").mkdir(parents=True)
+    monkeypatch.setenv(name, f"{home}/.config")
+    assert reaches(name) == (name == "XDG_CONFIG_HOME") and len(links.unused([LINK])) == (name != "XDG_CONFIG_HOME")
+
+
+@not_on_windows
+def test_home_is_always_your_accounts(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    import pwd
+    monkeypatch.setattr(links, "account_home", hooks.account_home)
+    monkeypatch.setattr(pwd, "getpwuid", lambda user: SimpleNamespace(pw_dir=str(home)))
+    git_at(home, "config", "--file", str(home / ".gitconfig"), "user.name", "you")
+    for value in (str(home), f"{home}/", None):
+        monkeypatch.setenv("HOME", value) if value else monkeypatch.delenv("HOME")
+        with links._git(LINK) as git:
+            assert git.env["HOME"] == str(home) and git.run("config", "--global", "user.name") == b"you\n"  # without it, git reads none of your settings and logins
+    program(tmp_path / "bin/git", f'touch "{tmp_path}/ran"')
+    for value in (shop, shop / "x", tmp_path / "elsewhere", "dev", ""):
+        monkeypatch.setenv("HOME", str(value))
+        with pytest.raises(links.NoLinks, match="^HOME isn't your account's home folder, so asink can't trust it. Unset HOME, or set it to that folder.$"):
+            run()
+        assert links.unused(["git@example.com:x"]) == []  # nor is anything else said first
+    assert not (tmp_path / "ran").exists()
 
 
 @not_on_windows
@@ -333,23 +457,23 @@ def test_links_need_git(shop, tmp_path, monkeypatch):
 
 
 @not_on_windows
-@pytest.mark.parametrize("ps", [None, "exit 1", "true", "echo x y", "echo 1 2 3", "echo 999999 5", "echo $PPID", 'sleep 3; exec /bin/ps "$@"'])
-def test_links_need_a_ps_that_says_how_much_memory_git_uses(shop, home, tmp_path, monkeypatch, ps):  # noqa: F811
-    monkeypatch.setattr(links, "PS_SECONDS", 1)
+def test_links_need_a_system_that_says_how_much_memory_git_uses(shop, home, tmp_path, monkeypatch):  # noqa: F811
     program(tmp_path / "bin/git", f'touch "{home}/ran"')
-    if ps:
-        program(tmp_path / "bin/ps", ps)
-    else:
-        monkeypatch.setenv("PATH", str(tmp_path / "bin"))
-    assert error_of(run) == "links need ps, to limit how much memory git uses. Install it first: the package is often called procps."
-    assert not (home / "ran").exists()
+    monkeypatch.setattr(links, "_memory", lambda group: 0)
+    assert error_of(run) == "asink can't tell how much memory a program uses on this system, so it can't limit git, and won't read links here." and not (home / "ran").exists()
 
 
 @not_on_windows
-def test_a_ps_that_fails_later_stops_git(shop, home, tmp_path):  # noqa: F811
-    program(tmp_path / "bin/git", WAITS)
-    program(tmp_path / "bin/ps", f'[ -e "{home}/started" ] || exec /bin/ps "$@"\nexit 1')
-    assert error_of(run) == links.NEEDS_PS and all_gone(home)
+def test_memory_is_counted_for_a_whole_group_and_no_other(shop, home, tmp_path):  # noqa: F811
+    # On Linux, a program's name is in the middle of what's counted, and can have anything in it.
+    uses = program(tmp_path / "a) 1 (b", f'"{sys.executable}" -c "import time; x = bytes(range(256)) * (60 * 4096); print(1, flush=True); time.sleep(60)"\n:')
+    process = subprocess.Popen(["/bin/sh", "-c", '"$0" & "$0" & wait', uses], stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        assert process.stdout.read(4) == b"1\n1\n" and 120 < links._memory(process.pid) / 1024 ** 2 < 220
+        assert 0 < links._memory(os.getpgrp()) and links._memory(2 ** 22 + 1) == 0  # which no system gives out
+    finally:
+        links._end(process)
+    assert links._memory(process.pid) == 0
 
 
 @not_on_windows
@@ -365,8 +489,7 @@ def test_the_limit_on_time_is_for_the_whole_package(shop, home, tmp_path, monkey
 
 @not_on_windows
 def test_the_limit_on_memory_is_for_git_and_all_it_started(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(links, "MOST_MEMORY", 150 * 1024)
-    # Each goes on using it, or a Mac short of memory would compress it, and it wouldn't count.
+    monkeypatch.setattr(links, "MOST_MEMORY", 150 * 1024 ** 2)
     uses = f'"{sys.executable}" -c "import time; x = bytearray(90 * 1024 ** 2)\nfor turn in range(300): x[::4096] = bytes([turn % 256]) * (len(x) // 4096); time.sleep(0.1)" &\n'
     program(tmp_path / "bin/git", f"{uses}{WAITS}")
     with pytest.raises(ValueError, match="took over 2 seconds"):
@@ -390,7 +513,7 @@ def test_the_limit_on_a_file_is_git_s_own(shop, home, tmp_path, writes):  # noqa
 def test_a_lower_limit_of_your_own_stays(shop, home, tmp_path):  # noqa: F811
     program(tmp_path / "bin/git", f'exec "{sys.executable}" -c "import resource; print(*resource.getrlimit(resource.RLIMIT_FSIZE))"')
     assert run() == f"{20 * 1024 ** 2} {20 * 1024 ** 2}\n"
-    code = "import resource; from asink import links; resource.setrlimit(resource.RLIMIT_FSIZE, (10000, 10000))\nwith links._git('x') as git: print(git.run().decode())"
+    code = f"import resource; {ACCOUNT}; from asink import links; resource.setrlimit(resource.RLIMIT_FSIZE, (10000, 10000))\nwith links._git('x') as git: print(git.run().decode())"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.stdout == "10000 10000\n\n", done.stderr
 
@@ -398,8 +521,28 @@ def test_a_lower_limit_of_your_own_stays(shop, home, tmp_path):  # noqa: F811
 @not_on_windows
 def test_what_git_leaves_running_is_stopped_too(shop, home, tmp_path):  # noqa: F811
     program(tmp_path / "bin/git", WAITS.replace("wait", "echo done"))
-    start = time.monotonic()
-    assert run() == "done\n" and all_gone(home) and time.monotonic() - start < 5
+    assert run() == "done\n" and all_gone(home)
+
+
+@not_on_windows
+def test_nothing_is_left_in_gits_group_once_it_ends(shop, tmp_path, monkeypatch):
+    # What starts git, and stops it if asink is killed, is in that group too. All of it ends by itself, so _end finds nothing to stop or to wait for.
+    program(tmp_path / "bin/git", "ps -o pgid= -p $$; ps -o pgid= -p $PPID; exit 3")
+    left, real = [], links._end
+    monkeypatch.setattr(links, "_end", lambda process: (left.append((process.pid, processes_in(process.pid))), real(process)))
+    one, other = map(int, run(fine=(3,)).split())
+    assert one == other != os.getpgrp() and left == [(one, 0)]
+
+
+@not_on_windows
+@pytest.mark.parametrize("fine, end", [((7,), "exit 7"), ((128 + 9,), "kill -9 $$"), ((128 + 15,), "kill $$")])
+def test_gits_own_end_and_words_reach_asink_as_they_are(shop, tmp_path, monkeypatch, fine, end):
+    program(tmp_path / "bin/git", f'cat; for each in "$@"; do echo "<$each>"; done; echo no >&2; {end}')  # it has nothing to read
+    monkeypatch.setattr(links, "SETTINGS", {})
+    assert run("a  b", "$HOME", "", "*", "-n", "x\ny", fine=fine).split("\n", 1)[1] == "<a  b>\n<$HOME>\n<>\n<*>\n<-n>\n<x\ny>\n"
+    with pytest.raises(links.GitFailed) as error:
+        run()
+    assert error.value.said == "no\n"
 
 
 @not_on_windows
@@ -424,7 +567,7 @@ print("went on", flush=True)
 def in_terminal(home, before=""):  # noqa: F811
     """asink running git in a terminal of its own, once git has started: the process, and the terminal's other end."""
     ours, its = os.openpty()
-    process = subprocess.Popen([sys.executable, "-c", IN_TERMINAL.replace("{before}", before), str(its)], pass_fds=[its], cwd=home)
+    process = subprocess.Popen([sys.executable, "-c", IN_TERMINAL.replace("{before}", f"{before}\n{ACCOUNT}"), str(its)], pass_fds=[its], cwd=home)
     os.close(its)
     started(home)
     return process, ours
@@ -462,6 +605,22 @@ def test_nothing_is_left_when_asink_is_stopped(shop, home, tmp_path, end, code):
 
 
 @not_on_windows
+def test_kill_9_of_asink_stops_git_too(shop, home, tmp_path):  # noqa: F811
+    program(tmp_path / "bin/git", WAITS)
+    process, terminal = in_terminal(home)
+    group = int(subprocess.run(["ps", "-o", "pgid=", "-p", started(home)[1]], capture_output=True, text=True).stdout)
+    process.kill()
+    process.wait()
+    until = time.monotonic() + 20
+    while not all_gone(home) or links._memory(group):
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    os.close(terminal)
+    [left] = (tmp_path / "temp").iterdir()  # nothing can take the folder away
+    shutil.rmtree(left)
+
+
+@not_on_windows
 @pytest.mark.parametrize("key, before", [(None, "signal.signal(signal.SIGHUP, signal.SIG_IGN)"), (b"\x03", "signal.signal(signal.SIGINT, signal.SIG_IGN)")])
 def test_a_signal_you_had_turned_off_changes_nothing(shop, home, tmp_path, key, before):  # noqa: F811
     program(tmp_path / "bin/git", f'{WAITS.replace("wait", "")}while [ ! -e "$HOME/go" ]; do sleep 0.05; done')
@@ -484,7 +643,7 @@ def test_signals_are_as_they_were_afterwards(shop, tmp_path):
     before = [signal.getsignal(number) for number in numbers]
     run("--version")
     assert [signal.getsignal(number) for number in numbers] == before
-    program(tmp_path / "bin/git", "kill -INT $PPID; sleep 30")
+    program(tmp_path / "bin/git", f"kill -INT {os.getpid()}; sleep 30")
     with pytest.raises(KeyboardInterrupt):
         run()
     assert [signal.getsignal(number) for number in numbers] == before
@@ -503,8 +662,8 @@ def test_ctrl_c_while_asink_stops_git_changes_nothing(shop, home, tmp_path, monk
 
 @not_on_windows
 def test_ctrl_z_does_nothing_while_git_runs(shop, tmp_path):
-    program(tmp_path / "bin/git", "kill -TSTP $PPID; sleep 0.2; echo went on")
-    code = "from asink import links\nwith links._git('x') as git: print(git.run().decode())"
+    program(tmp_path / "bin/git", "kill -TSTP $(ps -o ppid= -p $PPID); sleep 0.2; echo went on")  # asink itself, which started what started git
+    code = f"{ACCOUNT}; from asink import links\nwith links._git('x') as git: print(git.run().decode())"
     # In a group of its own, since the system lets nothing stop a process that no other could wake.
     process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, process_group=0)
     try:
@@ -594,6 +753,7 @@ def server(shop, tmp_path, monkeypatch, certificate):
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     monkeypatch.setenv("GIT_SSL_CAINFO", str(certificate))
     server.commit = commit(server.root / "my-agents", {"agents.toml": AGENTS})
+    links.keep([links.host_of(server.address)])  # so asink update asks nothing about it
     yield server
     server.shutdown()
     server.server_close()
@@ -667,7 +827,7 @@ def test_a_repository_is_read_at_what_you_name(server, kind, filters):
 
 @not_on_windows
 def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
-    program(tmp_path / "bin/git", f'shift {2 * len(links.SETTINGS) + 1}\necho "$*" >> "{home}/asked"\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" --git-dir="$PWD/sha1" "$@"')
+    program(tmp_path / "bin/git", f'(shift {2 * len(links.SETTINGS) + 1}; echo "$*" >> "{home}/asked")\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$@"')
     folder, address = server.root / "my-agents.git", f"{server.address}.git"
     (server.root / "my-agents").rename(folder)
     git_at(folder, "tag", "v1")
@@ -677,9 +837,9 @@ def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
     assert {os.path.dirname(place) for place in (home / "places").read_text().splitlines()} == {str(tmp_path / "temp")}
     # The address is after a --, so it can never be an option.
     assert (home / "asked").read_text().splitlines() == [
-        "init --quiet --bare --template=", r"config -z --get-regexp ^(url\..*\.insteadof|core\.sshcommand)$", f"ls-remote --get-url -- {address}",
+        "init --quiet --bare --template=", r"config -z --get-regexp ^(url\..*\.insteadof|core\.sshcommand|core\.hookspath)$", f"ls-remote --get-url -- {address}",
         f"ls-remote -- {address} refs/tags/v1^{{}} refs/tags/v1 refs/heads/v1", f"{fetch} -- {address} {server.commit}", f"cat-file -t {server.commit}", f"ls-tree -z {server.commit} {' '.join(links.FILES)}",
-        f"rev-list --objects --missing=print {server.commit} -- agents.toml", f"{fetch} -- {address} {one}", f"cat-file -s {one}", f"cat-file blob {one}",
+        f"rev-list --objects --missing=print {server.commit} -- agents.toml", "init --quiet --bare --template=", f"{fetch} -- {address} {one}", f"cat-file -s {one}", f"cat-file blob {one}",
     ]
 
 
@@ -1014,7 +1174,7 @@ def test_a_slow_answer_and_an_endless_one(server, monkeypatch):
     server.answers["my-agents"] = slow
     assert refused(server.address) == f"reading {server.address} took over 1 seconds, so asink stopped it" and left_running(server) == []
     monkeypatch.setattr(links, "MOST_SECONDS", 30)
-    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
+    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024 ** 2)
     monkeypatch.setitem(links.VARIABLES, "GIT_ALLOC_LIMIT", "2g")  # or a fast computer's git can reach that limit before asink looks
     server.answers["my-agents"] = endless
     assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
@@ -1024,45 +1184,76 @@ def test_a_slow_answer_and_an_endless_one(server, monkeypatch):
 def test_a_big_answer_and_a_compressed_one(server, monkeypatch):
     folder = server.root / "my-agents"
     git_at(folder, "config", "uploadpack.allowFilter", "false")
-    commit(folder, {"agents.toml": AGENTS} | {f"big{number}": os.urandom(7 * 1024 ** 2) for number in range(3)})  # which git writes as one file
+    commit(folder, {"agents.toml": AGENTS, "long": bytes(120 * 1024 ** 2)} | {f"big{number}": os.urandom(7 * 1024 ** 2) for number in range(3)})  # which git writes as one file
     assert refused(server.address) == f"reading {server.address} took a file of over 20 MB, so asink stopped it" and left_running(server) == []
     git_at(folder, "config", "uploadpack.allowFilter", "true")
     assert read(server.address)[0].files == {"agents.toml": AGENTS}  # since the rest is never asked for
     commit(folder, {"agents.toml": bytes(120 * 1024 ** 2)})  # 120 KB on the way
-    assert refused(server.address) == f"reading {server.address} took git over 100 MB of memory at once, so asink stopped it" and left_running(server) == []
+    assert refused(server.address) == f"reading {server.address} took git over 20 MB of memory at once, so asink stopped it" and left_running(server) == []
 
 
-INDEX_PACK = """
+MOST_USED = f"""
 import resource, sys
+{ACCOUNT}
 from asink import links
-with links._git("https://example.com/x") as git:
-    git.start()
-    try:
+try:
+    if sys.argv[1].startswith("https:"):
+        links.read(sys.argv[1], say=lambda line: None)
+    with links._git("https://example.com/x") as git:
+        git.start()
         git.run("index-pack", "-o", "x.idx", sys.argv[1])
-    except ValueError as error:
-        print(error)
+except ValueError as error:
+    print(error)
 print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // (1024 ** 2 if sys.platform == "darwin" else 1024))
 """
 
 
+def most_used(what):
+    """What asink says of a pack or an address, and the most memory that git had for it, in MB, by the system's own count of its biggest process."""
+    *said, most = subprocess.run([sys.executable, "-c", MOST_USED, what], capture_output=True, text=True, check=True).stdout.splitlines()
+    return "\n".join(said), int(most)
+
+
 @not_on_windows
-def test_a_small_pack_never_takes_git_much_memory(server, tmp_path):
-    # A few KB on the way can be hundreds of MB in memory. This has the system's own count of the most that git had, for objects just under its limit.
-    first = [(3, os.urandom(1024 ** 2)) for _ in range(8)]
+def test_a_small_pack_never_takes_git_much_memory(server, tmp_path, monkeypatch):
+    # A few KB on the way can be hundreds of MB in memory. These objects are just under git's limit, and it has up to three at a time.
+    first, top = [(3, os.urandom(1024 ** 2)) for _ in range(8)], links.MOST_PIECE - 1
+    each_from_the_last = [first[0], times(top - 7), *(times(top - 6 + number, top - 7 + number, 1 + number) for number in range(7))]
     for name, objects in {
-        "each bigger than the last": [first[0], *map(times, range(89, 96))],  # a Mac would keep what git lets go of
-        "each made from another": [*first, *(times(88 + number, other=number) for number in range(8))],  # which git would do at the same time
-        "each made from the last": [first[0], times(88), *(times(89 + number, 88 + number, 1 + number) for number in range(7))],
+        "each bigger than the last": [first[0], *map(times, range(top - 7, top + 1))],  # a Mac would keep what git lets go of
+        "each made from another": [*first, *(times(top, other=number) for number in range(8))],  # which git would do at the same time
+        "each made from the last": each_from_the_last,  # which git would keep for later
     }.items():
         (tmp_path / "pack").write_bytes(packed(*objects))
-        most = int(subprocess.run([sys.executable, "-c", INDEX_PACK, tmp_path / "pack"], capture_output=True, text=True, check=True).stdout)
-        assert most < 300, name
-    pack = packed(first[0], *map(times, range(400, 404)))
-    (tmp_path / "pack").write_bytes(pack)
-    said, most = subprocess.run([sys.executable, "-c", INDEX_PACK, tmp_path / "pack"], capture_output=True, text=True, check=True).stdout.splitlines()
-    assert int(most) < 50 and "over 100 MB of memory at once" in said
-    server.answers["my-agents"] = gives({"HEAD": server.commit}, pack)
-    assert refused(server.address) == f"reading {server.address} took git over 100 MB of memory at once, so asink stopped it" and left_running(server) == []
+        said, most = most_used(tmp_path / "pack")
+        assert said == "" and most < 80, (name, most)
+    (tmp_path / "pack").write_bytes(packed(first[0], *map(times, range(400, 404))))
+    said, most = most_used(tmp_path / "pack")
+    assert most < 80 and said == "reading https://example.com/x took git over 20 MB of memory at once, so asink stopped it"
+    # The same objects in both fetches. In one repository, git would hold each beside the one it has.
+    tree = b"100644 agents.toml\0" + b"5" * 20
+    objects = [(2, tree), (1, f"tree {sha1(b'tree %d\0' % len(tree) + tree).hexdigest()}\nauthor x <x@example.com> 1 +0000\ncommitter x <x@example.com> 1 +0000\n\nx\n".encode())]
+    head = sha1(b"commit %d\0" % len(objects[1][1]) + objects[1][1]).hexdigest()
+    server.answers["my-agents"] = gives({"HEAD": head}, packed(*each_from_the_last, *objects))
+    said, _ = most_used(server.address)
+    assert said == f"can't read {server.address}"
+    before, real = [], links.Git.run
+
+    def run(git, *args, **options):
+        if args[0] == "fetch":
+            before.append(os.listdir(f"{git.folder}/{git.name}/objects/pack"))
+        return real(git, *args, **options)
+
+    monkeypatch.setattr(links.Git, "run", run)
+    assert refused(server.address).startswith(f"can't read {server.address}") and before == [[], []]
+
+
+@not_on_windows
+def test_a_long_list_of_names_is_one_piece_of_memory(server):
+    # Otherwise it takes git three times as much, beside what it needs for the pack.
+    server.answers["my-agents"] = gives({"HEAD": server.commit} | {f"refs/heads/{number:06x}": f"{number:040x}" for number in range(300_000)}, b"")
+    said, most = most_used(server.address)
+    assert said == f"reading {server.address} took git over 20 MB of memory at once, so asink stopped it" and most < 50
 
 
 @not_on_windows
@@ -1085,7 +1276,7 @@ def test_ctrl_c_during_a_visit(server, home):  # noqa: F811
 
     server.answers["my-agents"] = answer
     ours, its = os.openpty()
-    code = f"import os; os.login_tty({its}); from asink import links; links.read({server.address!r})"
+    code = f"import os; os.login_tty({its}); {ACCOUNT}; from asink import links; links.read({server.address!r})"
     process = subprocess.Popen([sys.executable, "-c", code], pass_fds=[its])
     os.close(its)
     started(home)
@@ -1106,8 +1297,7 @@ OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no 
 
 @not_on_windows
 @pytest.mark.parametrize("env, setting, given", [
-    ({}, "", "ssh OPTIONS"), ({}, "ssh -i ~/.ssh/work", "ssh OPTIONS -i ~/.ssh/work"), ({"GIT_SSH_COMMAND": "ssh -v"}, "ssh -i x", "ssh OPTIONS -v"), ({"GIT_SSH_COMMAND": ""}, "ssh -i x", "ssh OPTIONS -i x"),
-    ({"GIT_SSH": "/opt/my tools/ssh"}, "", "'/opt/my tools/ssh' OPTIONS"), ({"GIT_SSH": "/opt/ssh"}, "ssh -i x", "ssh OPTIONS -i x"), ({"GIT_SSH": "/opt/plink"}, "", None), ({"GIT_SSH": "/opt/plink"}, "ssh -i x", "ssh OPTIONS -i x"),
+    ({}, "", "ssh OPTIONS"), ({}, "ssh -i ~/.ssh/work", "ssh OPTIONS -i ~/.ssh/work"), ({"GIT_SSH_COMMAND": "ssh -v"}, "ssh -i x", "ssh OPTIONS -i x"), ({"GIT_SSH_COMMAND": "x", "GIT_SSH": "x"}, "", "ssh OPTIONS"),
     ({}, "SSH_AUTH_SOCK=/a/ssh 'ssh' -v", "SSH_AUTH_SOCK=/a/ssh 'ssh' OPTIONS -v"), ({}, r'"/a b/"c\ d/ssh -v', r'"/a b/"c\ d/ssh OPTIONS -v'), ({}, "$HOME/bin/ssh", "$HOME/bin/ssh OPTIONS"),
     ({}, "plink -batch", "plink -batch"), ({}, "/a/ssh/tool ssh", "/a/ssh/tool ssh"), ({}, "ssh;x", "ssh;x"),
 ])
@@ -1120,12 +1310,23 @@ def test_your_own_ssh_command_stays_with_asinks_options_first(shop, home, monkey
     with links._git("git@example.com:x") as git:
         git.start()
         links._use_your_settings(git)
-        assert git.env.get("GIT_SSH_COMMAND") == (given and given.replace("OPTIONS", OPTIONS))
-        assert git.env.get("GIT_SSH") == (None if given else env["GIT_SSH"])
+        assert git.env["GIT_SSH_COMMAND"] == given.replace("OPTIONS", OPTIONS) and "GIT_SSH" not in git.env
+
+
+@not_on_windows
+@pytest.mark.parametrize("code", [1, 2, 128])
+def test_an_error_is_never_taken_for_no_settings_of_yours(shop, home, monkeypatch, code):  # noqa: F811
+    # git config ends with 1 if there are none, and so can the sh that starts it, once it can't do its own work.
+    with links._git(LINK) as git:
+        git.start()
+        links._use_your_settings(git)  # with none, it's fine
+        monkeypatch.setattr(links, "GUARD", f"exit {code}")
+        with pytest.raises(links.GitFailed):
+            links._use_your_settings(git)
 
 
 @pytest.fixture
-def sshd(server, tmp_path, monkeypatch, request):
+def sshd(server, home, tmp_path, request):  # noqa: F811
     """A real sshd, which lets in tmp/key, and a function for asink's ssh command, since ssh reads the real ~/.ssh whatever HOME says. Gives the address too.
     A test can add a line to its settings."""
     found = shutil.which("sshd", path="/usr/sbin:/usr/local/sbin:/opt/homebrew/sbin")
@@ -1153,7 +1354,7 @@ def sshd(server, tmp_path, monkeypatch, request):
     def use(key="key", known="host", more="", options=""):
         write(tmp_path / "known", f"[127.0.0.1]:{port} {(tmp_path / f'{known}.pub').read_text()}" if known else "")
         write(tmp_path / "ssh_config", f"{more}\nIdentityFile {tmp_path / key}\nIdentitiesOnly yes\nIdentityAgent none\nUserKnownHostsFile {tmp_path}/known\nGlobalKnownHostsFile /dev/null\n")
-        monkeypatch.setenv("GIT_SSH_COMMAND", f"ssh {options} -F {shlex.quote(str(tmp_path / 'ssh_config'))}")
+        git_at(home, "config", "--file", str(home / ".gitconfig"), "core.sshCommand", f"ssh {options} -F {shlex.quote(str(tmp_path / 'ssh_config'))}")
 
     yield f"ssh://{whoami}@127.0.0.1:{port}{server.root}/my-agents", use, log
     process.terminate()
@@ -1713,12 +1914,12 @@ def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_pa
         monkeypatch.setenv(mark, "1")
     else:
         monkeypatch.setattr(packages, "by_hand", lambda: False)
-    linked(shop, rev="v1.0.0")
+    linked(shop, "https://git.example.com/x", rev="v1.0.0")  # which is new on this computer
     swap(shop / ".asink/agents.toml", "v1.0.0", "v2.0.0")
     unread = "my-agents: not read, since asink visits a repository only when you run it yourself, in a terminal.\n"
     before = snapshot(shop)
     code, out, err = asink("update")
-    assert (code, out) == (1, unread) and err.startswith("asink: nothing changed, since asink update asks you first, in a terminal.") and err.endswith(":\n asink update\n")
+    assert (code, out) == (1, unread) and err.startswith("asink: nothing changed, since asink update asks you first, in a terminal.") and err.endswith(":\n asink update\n") and asked["hosts"] == []
     # It still shows what changed in folders.
     write(dev / "near/agents.toml", PLANNER)
     add_to(shop / ".asink/agents.toml", '\n[packages.near]\npath = "../near"\n')
@@ -1731,7 +1932,8 @@ def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_pa
 def test_update_leaves_links_as_they_are_on_windows(dev, shop, home, tmp_path, asked, asink, monkeypatch):  # noqa: F811
     program(tmp_path / "bin/git", f'touch "{home}/ran"')
     monkeypatch.setattr(packages, "LINKS_WORK", False)
-    linked(shop)
+    address = "https://git.example.com/x"  # which is new on this computer
+    linked(shop, address)
     write(dev / "near/agents.toml", PLANNER)
     add_to(shop / ".asink/agents.toml", '\n[packages.near]\npath = "../near"\n')
     said = "my-agents: asink can't read links on Windows yet, so update it on a Mac or Linux. The agents copied from it still work.\n"
@@ -1739,9 +1941,9 @@ def test_update_leaves_links_as_they_are_on_windows(dev, shop, home, tmp_path, a
     assert (code, err) == (1, "") and out.startswith(said) and rows(out) == ["NEW          planner  can only read"] and check(shop) == []
     swap(shop / ".asink/agents.toml", "git =", 'rev = "v2"\ngit =')
     assert asink("update") == (1, (
-        f"my-agents: NEW SOURCE: {LINK} -> {LINK}@v2\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
-        f"Run asink update on a Mac or Linux, or put its source back to {LINK}.\n"), NOTHING)
-    assert not (home / "ran").exists()
+        f"my-agents: NEW SOURCE: {address} -> {address}@v2\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
+        f"Run asink update on a Mac or Linux, or put its source back to {address}.\n"), NOTHING)
+    assert not (home / "ran").exists() and asked["hosts"] == []
 
 
 @not_on_windows
@@ -1756,6 +1958,37 @@ def test_what_every_link_needs_is_said_once(server, shop, asked, asink, monkeypa
     program(tmp_path / "bin/git", "exec sleep 5")
     err = asink("update")[2]
     assert err == "".join(f"asink: {name}: reading {server.address} took over 0 seconds, so asink stopped it\n" for name in ("my-agents", "more")) + NOTHING
+
+
+@not_on_windows
+def test_your_own_variables_that_asink_doesnt_use_are_said_once(shop, home, asked, asink, monkeypatch):  # noqa: F811
+    address, line = "git@example.com:my-agents.git", "asink doesn't use GIT_SSH_COMMAND. If you set it yourself, put its value in core.sshCommand in your git settings.\n"
+    monkeypatch.setenv("GIT_SSH_COMMAND", f'touch "{home}/ran"; ssh')
+    assert asink("add", address)[1] == f"{line}Reading {address}\n"
+    monkeypatch.setenv("GIT_SSH", "x")
+    assert asink("add", address)[1] == f"{line}{line.replace('_COMMAND', '')}Reading {address}\n"
+    monkeypatch.delenv("GIT_SSH")
+    linked(shop, address)
+    more = f'\n[packages.more]\ngit = "{address}"\n'
+    add_to(shop / ".asink/agents.toml", more)
+    out = asink("update")[1]
+    assert out.startswith(f"{line}Reading {address}\n") and out.count("asink doesn't use") == 1 and out.count("Reading ") == 2
+    # Not for an https address, nor for a package from a folder, which starts no git.
+    swap(shop / ".asink/agents.toml", more, "")
+    swap(shop / ".asink/agents.toml", address, "https://localhost:1/my-agents")
+    assert "asink doesn't use" not in asink("update")[1]
+    swap(shop / ".asink/agents.toml", 'git = "https://localhost:1/my-agents"', 'path = "../near"')
+    monkeypatch.setenv("XDG_CONFIG_HOME", "x")
+    assert "asink doesn't use" not in asink("update")[1] and not (home / "ran").exists()
+
+
+@not_on_windows
+def test_a_certificate_in_the_project_vouches_for_nobody(server, shop, asked, asink, monkeypatch, certificate):  # noqa: F811
+    from_link(server, shop)
+    shutil.copy(certificate, shop / "certificate.pem")
+    monkeypatch.setenv("GIT_SSL_CAINFO", str(shop / "certificate.pem"))
+    code, out, err = asink("update")
+    assert code == 1 and out == f"asink doesn't use GIT_SSL_CAINFO, since it's in ~/dev/shop, a clone.\nReading {server.address}\n" and "certificate" in err and server.seen == []
 
 
 @not_on_windows
@@ -1781,7 +2014,7 @@ def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home, words
         add_to(shop / ".asink/agents.toml", f'\n[packages.more]\ngit = "{server.address}"\n')
     before = snapshot(shop)
     ours, its = os.openpty()
-    program = [sys.executable, "-c", "import sys; from asink import cli; sys.exit(cli.main())", *(word.format(address=server.address) for word in words)]
+    program = [sys.executable, "-c", f"import sys; {ACCOUNT}; from asink import cli; sys.exit(cli.main())", *(word.format(address=server.address) for word in words)]
     process = subprocess.Popen([sys.executable, "-c", f"import os; os.login_tty({its}); os.execv({sys.executable!r}, {program!r})"], pass_fds=[its])
     os.close(its)
     started(home)
@@ -1795,6 +2028,161 @@ def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home, words
     assert len(server.seen) == 1 and left_running(server) == [] and snapshot(shop) == before
 
 
+# Which servers asink visits.
+
+
+@pytest.mark.parametrize("address, host", [
+    (LINK, "https://github.com"), ("https://github.com:443/a/b", "https://github.com"), ("https://github.com:8443/a/b", "https://github.com:8443"), ("https://github.com:22/a/b", "https://github.com:22"),
+    ("git@github.com:you/x", "ssh://github.com"), ("git@github.com:2222/x", "ssh://github.com"), ("ssh://git@github.com:22/a/b", "ssh://github.com"), ("ssh://github.com:2222/a/b", "ssh://github.com:2222"),
+    ("ssh://me@192.168.1.20/80/b", "ssh://192.168.1.20"), ("https://GIT.Example.com/a", "https://git.example.com"),
+])
+def test_the_host_of_an_address(address, host):
+    assert links.host_of(source.read_address(address)) == host
+
+
+@not_on_windows
+def test_asink_asks_about_each_new_host_once(shop, home):  # noqa: F811
+    ours = [f"{start}{name}{end}" for name in ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org") for start, end in (("https://", "/a/b"), ("https://", ":443/a/b"), ("git@", ":a/b"), ("ssh://git@", ":22/a/b"))]
+    assert links.new_hosts(ours) == [] and not (home / ".local").exists()
+    others = ["https://github.com:8443/a", "https://git.example.com/a", "https://git.example.com/b", "git@git.example.com:a", "https://git.example.com:8443/a", "https://github.com.example.com/a"]
+    new = ["https://github.com:8443", "https://git.example.com", "ssh://git.example.com", "https://git.example.com:8443", "https://github.com.example.com"]
+    assert links.new_hosts(ours + others) == new
+    for number, host in enumerate(new):  # a yes is for one kind and one port
+        links.keep([host])
+        assert links.new_hosts(others) == new[number + 1:]
+    record = home / ".local/state/asink/hosts.json"
+    assert json.loads(record.read_text()) == {"version": 1, "hosts": sorted(new)} and record.stat().st_mode & 0o777 == 0o600 and record.parent.stat().st_mode & 0o777 == 0o700
+
+
+@not_on_windows
+def test_a_record_of_hosts_that_isnt_only_yours_counts_for_nothing(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    record, address, host = home / ".local/state/asink/hosts.json", "https://git.example.com/a", "https://git.example.com"
+    links.keep([host])
+    text = record.read_text()
+    assert links.new_hosts([address]) == []
+    for wrong in ("", "{", "[]", text.replace("1", "2"), text.replace('"hosts"', '"host"'), '{"version": 1, "hosts": "https://git.example.com"}', '{"version": 1, "hosts": ["https://git.example.com", 1]}', "[" * 100_000):
+        record.write_text(wrong)
+        assert links.new_hosts([address]) == [host], wrong[:80]
+    record.write_text(text)
+    for place in (record, record.parent):
+        mode = place.stat().st_mode
+        place.chmod(mode | 0o020)
+        assert links.new_hosts([address]) == [host]
+        place.chmod(mode)
+    assert links.new_hosts([address]) == []
+    # A link could lead to your dotfiles, which other people and other computers have.
+    record.rename(tmp_path / "hosts.json")
+    record.symlink_to(tmp_path / "hosts.json")
+    assert links.new_hosts([address]) == [host]
+    links.keep([host])
+    assert links.new_hosts([address]) == [] and not record.is_symlink() and (tmp_path / "hosts.json").read_text() == text
+    for folder in (record.parent, record.parent.parent):
+        folder.rename(tmp_path / "elsewhere")
+        folder.symlink_to(tmp_path / "elsewhere")
+        assert links.new_hosts([address]) == [host]
+        with pytest.raises(ValueError, match="is a link, or is in one"):
+            links.keep([host])
+        folder.unlink()
+        (tmp_path / "elsewhere").rename(folder)
+    assert links.new_hosts([address]) == []
+    # Nor does one where HOME says your home folder is, if it isn't your account's.
+    import pwd
+    monkeypatch.setattr(links, "account_home", hooks.account_home)
+    monkeypatch.setattr(pwd, "getpwuid", lambda user: SimpleNamespace(pw_dir=str(tmp_path)))
+    assert links.new_hosts([address]) == [host]
+
+
+def with_more(server, shop, kind="https", name="more"):
+    """Another package in the project, on a host that's new on this computer."""
+    text = PLANNER.replace("[agents.planner]", f"[agents.{name}]")
+    shared(server, text, about="", name=name)
+    address = f"https://127.0.0.1:{server.server_port}/{name}" if kind == "https" else f"git@git.example.com:{name}"
+    section = f'\n[packages.{name}]\ngit = "{address}"\n'
+    add_to(shop / ".asink/agents.toml", section)
+    write(shop / f".asink/agent-packages/{name}/agents.toml", text)
+    lock = source.read_lock(shop) | {name: Locked(Origin("", address), "", source.text_sum(text), COMMIT)}
+    write(shop / LOCK, source.lock_text(lock))
+    sync(shop)
+
+
+@not_on_windows
+def test_update_asks_before_it_visits_a_new_host(server, shop, home, asked, asink):  # noqa: F811
+    record = home / ".local/state/asink/hosts.json"
+    from_link(server, shop)
+    with_more(server, shop)
+    with_more(server, shop, "ssh", "third")
+    known, port = record.read_text(), server.server_port
+    shared(server, BETTER, TESTER)
+    # A no visits none of the new ones. The rest goes on: here a host with a yes.
+    asked["visit"] = lambda: bool(server.seen)
+    code, out, err = asink("update")
+    assert asked["hosts"] == [f".asink/agents.toml names hosts that are new on this computer: 127.0.0.1:{port}, git.example.com. Visit them, if you know whose they are?"]
+    assert (code, err) == (1, "") and out.startswith(f"Reading {server.address}\nmy-agents 1.0.0, from") and "copied " in out and "Nothing changed" not in out
+    for name in ("more", "third"):
+        assert f"{name}: you said no to its host, so it stays as it is. The agents copied from it still work.\n" in out
+    assert {path.split("/")[1] for path, _ in server.seen} == {"my-agents"} and record.read_text() == known and check(shop) == []
+    # Ctrl+D is a no too, and Ctrl+C stops before any visit.
+    seen, asked["visit"] = len(server.seen), EOFError
+    assert asink("update", "more") == (1, "more: you said no to its host, so it stays as it is. The agents copied from it still work.\n", "") and len(asked["hosts"]) == 2
+    asked["visit"] = None
+    assert asink("update")[:2] == (130, "")
+    assert len(server.seen) == seen and record.read_text() == known
+    # A yes is kept, for this package's host only.
+    asked["visit"] = True
+    code, out, err = asink("update", "more")
+    assert (code, err) == (0, "") and out.startswith(f"Reading https://127.0.0.1:{port}/more\n")
+    assert asked["hosts"][-1] == f".asink/agents.toml names a host that's new on this computer: 127.0.0.1:{port}. Visit it, if you know whose it is?"
+    assert json.loads(record.read_text())["hosts"] == sorted([links.host_of(server.address), f"https://127.0.0.1:{port}"])
+    count = len(asked["hosts"])
+    asink("update", "more")
+    asink("update", "my-agents")
+    assert len(asked["hosts"]) == count
+
+
+@not_on_windows
+def test_a_host_for_both_https_and_ssh_is_named_once(shop, home, asked):  # noqa: F811
+    asked["visit"], both = False, ["https://git.example.com/a", "git@git.example.com:b"]
+    assert packages._ask_about_hosts(shop, both) == set(both)
+    assert asked["hosts"] == [".asink/agents.toml names a host that's new on this computer: git.example.com. Visit it, if you know whose it is?"]
+
+
+@not_on_windows
+def test_a_no_to_the_host_of_a_package_that_has_to_change_stops_update(server, shop, asked, asink):  # noqa: F811
+    from_link(server, shop)
+    new = f"https://127.0.0.1:{server.server_port}/my-agents"
+    swap(shop / ".asink/agents.toml", server.address, new)
+    asked["visit"], before = False, snapshot(shop)
+    assert asink("update") == (1, (
+        f"my-agents: NEW SOURCE: {server.address} -> {new}\nmy-agents: you said no to its host, so nothing was copied from it. "
+        f"Run asink update again, and say yes, or put its source back to {server.address}.\n"), NOTHING)
+    assert server.seen == [] and snapshot(shop) == before
+
+
+@not_on_windows
+def test_a_yes_that_cant_be_kept_is_for_this_time(server, shop, home, asked, asink):  # noqa: F811
+    from_link(server, shop)
+    with_more(server, shop)
+    folder = home / ".local/state/asink"
+    shutil.rmtree(folder)
+    folder.symlink_to(home)
+    out = asink("update", "my-agents")[1]
+    assert out == "asink can't keep your yes, so it will ask again: ~/.local/state/asink is a link, or is in one, so asink won't keep your approval there. Make it a folder of its own.\n" \
+                  f"Reading {server.address}\nmy-agents 1.0.0: nothing new.\n"
+    assert not (home / "hosts.json").exists()
+
+
+@not_on_windows
+def test_add_asks_nothing_about_a_host_and_keeps_your_yes(server, shop, home, asked, asink):  # noqa: F811
+    shared(server)
+    record = home / ".local/state/asink/hosts.json"
+    record.unlink()
+    asked["answer"] = False
+    assert asink("add", server.address)[1].endswith("Nothing changed.\n") and server.seen != [] and not record.exists()
+    asked["answer"] = True
+    assert asink("add", server.address)[0] == 0 and asink("update")[0] == 0 and asked["hosts"] == []
+    assert json.loads(record.read_text()) == {"version": 1, "hosts": [links.host_of(server.address)]}
+
+
 # Everything else in asink.
 
 
@@ -1805,8 +2193,10 @@ sys.addaudithook(lambda event, given: event == "subprocess.Popen" and print("ran
 from asink import cli
 print("started", file=used)
 if sys.argv[1] == "links":
+    {account}
     from asink import links
-    links._git("x").__enter__()
+    with links._git("x") as git:
+        git.run("--version")
 elif sys.argv[1] == "watch":
     from test_asink import run_watch
     from pathlib import Path
@@ -1830,7 +2220,7 @@ def test_nothing_else_loads_links_or_starts_git(shop, tmp_path, words, edit):
     if words != ["links"]:
         program(tmp_path / "bin/git", "exit 1")  # so no real host is asked, if this ever fails
     path = os.pathsep.join([str(Path(links.__file__).parents[1]), str(Path(__file__).parent)])
-    subprocess.run([sys.executable, "-c", ONLY_ADD_AND_UPDATE, tmp_path / "used", *words], env={**os.environ, "PYTHONPATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    subprocess.run([sys.executable, "-c", ONLY_ADD_AND_UPDATE.replace("{account}", ACCOUNT), tmp_path / "used", *words], env={**os.environ, "PYTHONPATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     said = (tmp_path / "used").read_text()
     assert ("loaded asink.links\nran " in said) if words == ["links"] else said == "started\n"
 
@@ -1881,5 +2271,5 @@ def test_the_page_on_packages_has_asinks_own_words_for_each_error():
     for words in said:
         for part in re.split(r"\.\.\.|https://|v1\.0\.0", words):  # what differs each time
             assert part.strip(" ,") in code, words
-    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024} MB of memory, with no single piece over {links.MOST_PIECE} MB" in page
+    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024 ** 2} MB of memory, with no single piece over {links.MOST_PIECE} MB" in page
     assert f"{source.MOST_LINKS} of them from links" in page

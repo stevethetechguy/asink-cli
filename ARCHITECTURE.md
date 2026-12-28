@@ -55,7 +55,7 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
 | | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Nothing more. The owner accepted its [four risks](#threats-to-packages). |
-| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Built, for macOS and Linux. | [Step 2: links](#step-2-links) | The owner accepted its [seven risks](#threats-to-links), and has [five new ones](THREAT-MODEL.md#accepted-risks) to look at. A try with [real servers](#building-step-2) comes before the release. Windows: [six tests](#links-on-windows). |
+| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Built, for macOS and Linux. | [Step 2: links](#step-2-links) | The owner accepted its [seven risks](#threats-to-links), and has [what's left of five more](THREAT-MODEL.md#accepted-risks) to look at. A try with [real servers](#building-step-2) comes before the release. Windows: [six tests](#links-on-windows). |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
 - **Before adding anything new,** read [What every synced thing must keep](#what-every-synced-thing-must-keep).
@@ -98,7 +98,7 @@ It also adds one rule: if a tool can't enforce a limit an agent sets, the sync s
 | Scale | ASSUMED: up to about 50 agents per file, and one project per run. A sync runs at every session start and after every AI edit, in every project with asink's hooks. **Hooks:** ASSUMED up to about 20 hooks per file. A hook before a tool runs on every tool call it matches. |
 | Latency | ASSUMED: a hook sync stays well under 100 ms. questionary is imported only for `init`'s checkboxes. **Hooks:** ASSUMED asink adds at most 100 ms before your script starts. `asink --version` takes 68 ms (median of 15 runs, 0.15.0, Python 3.14, on the owner's Mac), and its imports without `urllib.request` take 48 ms against 23 ms for Python alone. So the budget holds if `asink hook` imports no `urllib` or questionary and reads only `agents.toml` and `.asink/hooks/`. |
 | Durability | The source is `agents.toml`, in git. The copies are derived from it and committed. A failed sync writes nothing. Each file is written whole (a temp file, then a replace). Nothing of yours is ever lost: asink changes only its own copies, its hook entries, its `.gitignore` lines and `config.toml`. **Hooks:** and its `.gitattributes` line. **Hooks:** `asink hook` writes no file in the project or your home folder. |
-| Constraints | Python 3.12.11+, not 3.13.0 to 3.13.3 (see [Drift](#drift)). Standard library plus questionary (CONTRIBUTING.md). Nine modules, ten with packages (1.1.0) and eleven with links (1.2.0), with imports in one direction only. macOS, Linux and Windows. No network access except in `asink upgrade`, and in `asink add` and `asink update` for a package from a link. Those need the git you have, and `ps`. Small: 668 non-blank, non-comment lines in 0.15.0 (`df419a8`), 995 in 0.15.1 (`cf87f89`), and 1,268 with 0.16.0 (`cc92b00`). Hooks phase 1 was estimated to add about 270 more: see [Open questions](#open-questions) on the module's size. The README makes no line-count claim. |
+| Constraints | Python 3.12.11+, not 3.13.0 to 3.13.3 (see [Drift](#drift)). Standard library plus questionary (CONTRIBUTING.md). Nine modules, ten with packages (1.1.0) and eleven with links (1.2.0), with imports in one direction only. macOS, Linux and Windows. No network access except in `asink upgrade`, and in `asink add` and `asink update` for a package from a link. Those need the git you have. Small: 668 non-blank, non-comment lines in 0.15.0 (`df419a8`), 995 in 0.15.1 (`cf87f89`), and 1,268 with 0.16.0 (`cc92b00`). Hooks phase 1 was estimated to add about 270 more: see [Open questions](#open-questions) on the module's size. The README makes no line-count claim. |
 
 ## Style
 
@@ -719,7 +719,7 @@ Decided by the owner on 2026-12-23, each as recommended. H1 was approved subject
 **Settled while building step 1:**
 - **`hooks.py` reads the `[hooks.<name>]` sections,** as `mcp.py` does its own.
 - **A problem with a hook stops the entries but not the agents' copies,** as for MCP servers. `sync --global` exits 1 for as long as the hooks aren't approved.
-- **The record** is `~/.local/state/asink/home-hooks.json`. asink refuses it if any folder on the way there is a link, since a dotfiles tool can link a whole folder. A file beside it, `codex-place.json`, has the entry you said you reviewed in Codex, as a hash, and its place. Only `approve` writes either one. `approve` asks, once the entry is there and isn't the one in that file, and `sync` and `check` print a `note` until you say yes. Nothing else ends it, since only Codex knows what you reviewed.
+- **The record** is `~/.local/state/asink/home-hooks.json`. asink refuses it if any folder on the way there is a link, since a dotfiles tool can link a whole folder. A file beside it, `codex-place.json`, has the entry you said you reviewed in Codex, as a hash, and its place. Only `approve` writes either one. A third, `hosts.json`, is for [links](#new-hosts). `approve` asks, once the entry is there and isn't the one in that file, and `sync` and `check` print a `note` until you say yes. Nothing else ends it, since only Codex knows what you reviewed.
 - **An entry is all asink's.** `sync` takes out a field you added, since one such as `async` would open the gate.
 - **`run`'s files.** An argument that names a file in your home folder outside `.asink/hooks/` is refused, whether or not it's a script. So is a first item that's a script given by its path. One found by name on PATH gets a `note`.
 - **Grok Build's `toolInputTruncated`** blocks when it's true, since a script would see only part of the command. So do its two forms of input when they disagree.
@@ -2527,13 +2527,13 @@ So letters from other alphabets that look like Latin ones can't be there.
 
 asink runs the git you have. [`08-links-sequence.puml`](diagrams/08-links-sequence.puml) shows it with each error.
 
-1. **Find git.** asink takes the project's folders, the active virtual environment's and relative ones off the PATH. It looks for git in what's left, and gives git the same PATH (F2). So neither git nor the `ssh` or login helper that git starts can come from a cloned project. "The project" is the one you're in, with `--global` too, and never your whole home folder. asink finds `ps` on that PATH too. If it's missing, fails or gives no usable answer, links are an error. Small Linux containers often lack it, so the error names what to install: `asink: links need ps, to limit how much memory git uses. Install it first: the package is often called procps.`
+1. **Find git.** asink takes these folders off the PATH: any in a clone in your home folder or around the folder you're in, the project's, the active virtual environment's, and relative ones. It looks for git in what's left, and gives git the same PATH (F2). So neither git nor the `ssh` or login helper that git starts can come from a cloned project. A clone is a folder with a `.git` in it. Your home folder itself isn't one, even if your dotfiles are a repository, and asink takes it from the system's account database, since a project can set `HOME`. Homebrew's `/opt/homebrew` is a clone too, and stays, unless you're in it. A tool that's a clone in your home folder, such as asdf or pyenv, is left out for this, so a login helper from there isn't found.
 2. **Make an empty repository** in a temporary folder. Every command below runs there with `--git-dir`, never in your project. A project's own `.git/config` can name a program to run, and in a test it ran.
-3. **Check your settings for one mistake** (F3): `git config -z --get-regexp '^(url\..*\.insteadof|core\.sshcommand)$'`. A `url.<...>.insteadOf` that ends inside the address's host name can add your login for one host to another: `https://github.com` with no `/` also matches `https://github.com.evil.example`. asink stops, and names that setting without the login. It also stops if git gives any error here, and never takes one as "none found". The message: `git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = https://github.com`.
+3. **Check your settings for one mistake** (F3): `git config -z --get-regexp '^(url\..*\.insteadof|core\.sshcommand|core\.hookspath)$'`. asink sets the last one itself, so there's always one, and an error is never taken for none. A `url.<...>.insteadOf` that ends inside the address's host name can add your login for one host to another: `https://github.com` with no `/` also matches `https://github.com.evil.example`. asink stops, and names that setting without the login. It also stops if git gives any error here. The message: `git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = https://github.com`.
 4. **Ask which commit:** `git ls-remote -- <address>`, with `HEAD`, or with `refs/tags/<rev>`, `refs/tags/<rev>^{}` and `refs/heads/<rev>`. Only a line with exactly that name counts: asked for `HEAD`, Codeberg also lists `refs/pull/4320/HEAD`. A full commit id skips this step. An annotated tag has an id of its own beside the commit's. asink then asks for the tag's, and records the commit ([Plain `ssh` servers](#plain-ssh-servers)).
 5. **Fetch that one commit without the files' contents:** `git fetch --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head --filter=blob:none -- <address> <id>`.
 6. **List the four names a package can have:** `git ls-tree`. Each must be a plain file. A link, a folder or a submodule is an error.
-7. **Fetch those files alone:** `git fetch` again, with the files' ids. It asks only for those that `git rev-list --objects --missing=print` says aren't there, since a server that can't leave contents out has sent them already. Then ask for each one's size with `git cat-file -s`, and read it with `git cat-file blob` only if it's under 1 MiB (F9).
+7. **Fetch those files alone,** into a second empty repository: `git fetch` again, with the files' ids. asink skips this if `git rev-list --objects --missing=print` says they're there, since a server that can't leave contents out has sent them already. Then ask for each one's size with `git cat-file -s`, and read it with `git cat-file blob` only if it's under 1 MiB (F9).
 8. **Delete the temporary folder,** also after an error, Ctrl+C, Ctrl+\, a closed terminal or `SIGTERM`.
 
 **`update` does all of it each time, even if the commit is the locked one** (F4), and compares the text. It takes about a second for each package. So it also finds text in the project that never came from the package, even if someone changed the lock to match:
@@ -2568,16 +2568,34 @@ A server of your own, with `sshd` as it comes, doesn't pass on git's newer proto
 | `http.extraHeader=` | A header you set for every host, which may hold a login, isn't sent (F8). One set for a single host still is. |
 | `http.emptyAuth=false`, `http.allowNTLMAuth=false` | On Windows, a server can otherwise get a form of your password that can be cracked (CVE-2025-66413) |
 | `http.sslVerify=true` | No unchecked certificate |
-| `GIT_ALLOC_LIMIT=100m`, `pack.threads=1`, and `MallocLargeCache=0` for a Mac | git itself refuses a big piece of memory, as [below](#limits-for-links) |
+| `GIT_ALLOC_LIMIT=20m`, `pack.threads=1`, `core.deltaBaseCacheLimit=1m`, and `MallocLargeCache=0` for a Mac | git itself refuses a big piece of memory, as [below](#limits-for-links) |
 | `GIT_NO_LAZY_FETCH=1` | git doesn't go back to the server by itself for what it misses. asink's own second fetch is all there is. |
-| `LC_ALL=C`, and no `LANGUAGE` | git doesn't tell the server your language. With `LANGUAGE` set, it did, even with `LC_ALL=C`. |
+| `LC_ALL=C` | git doesn't tell the server your language. With `LANGUAGE` set, it did, even so, but that one doesn't reach git now. |
+| `SHELL=/bin/sh` | Your `ssh` settings can start a program with it |
 | `core.hooksPath` to nothing, `--template=`, `maintenance.auto=false`, `gc.auto=0` | Fewer surprises, and nothing left running. A hook set in git's own settings can still run: it's yours, as for any git command. |
 | `GIT_DEFAULT_HASH`, by the commit id's length | If your git makes SHA-256 repositories, a fetch from a usual one fails, and the other way round |
 
-- **Your own `ssh` command stays,** from `GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`. If its program is `ssh`, the four options go right after the program's name, since `ssh` takes the first value it's given. Another program, such as PuTTY's, is left as it is.
+- **Your own `ssh` command stays,** from `core.sshCommand` in your git settings. If its program is `ssh`, the four options go right after the program's name, since `ssh` takes the first value it's given. Another program, such as PuTTY's, is left as it is.
 - **Your git settings are read,** since that's where your logins are. A setting for one host only, such as `http.https://git.example.com.sslVerify`, wins over these.
-- **Of the other `GIT_*` variables, only `GIT_SSH_VARIANT`, `GIT_SSL_CAINFO` and `GIT_SSL_CAPATH` are passed on.** An inherited `GIT_DIR` points git at another repository.
+- **Only 25 variables of yours reach git,** and what it starts: `USER`, `LOGNAME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `SSH_AUTH_SOCK`, `KRB5CCNAME`, three of `gh`'s, one each for `glab`, VS Code's containers and WSL, six for a proxy, and five for certificates. Many others can name a program to run, and a list of those never ends. So asink passes on what git needs, and no more. A login helper that needs another one can't log in, and asink then says that it can't read the repository.
+- **What leads to your settings, logins or certificates can't be in a project.** Such a variable must be a full path, and not in a folder that step 1 takes off the PATH. If it isn't, asink says so and goes on without it: `asink doesn't use GIT_SSL_CAINFO, since it's in ~/dev/shop, a clone.` It says nothing of an `XDG_CONFIG_HOME` that's `~/.config`, where git looks anyway.
+- **git's `HOME` is always your account's home folder,** since that's where your settings and logins are. If yours is set to another one, links are an error, as `asink approve` is: `HOME isn't your account's home folder, so asink can't trust it. Unset HOME, or set it to that folder.`
+- **`GIT_SSH_COMMAND` and `GIT_SSH` aren't used.** For an `ssh` address, asink says so once: `asink doesn't use GIT_SSH_COMMAND. If you set it yourself, put its value in core.sshCommand in your git settings.` A project can set it too.
 - **If your settings send the address elsewhere,** such as from `https` to `ssh` or to a company's copy, the first line says so: `Reading https://github.com/you/my-agents (your git settings: git@github.com:you/my-agents)`. `git ls-remote --get-url` tells asink, and contacts nobody. A login in it isn't shown.
+
+##### New hosts
+
+A project you cloned can name any server, also one on your own network. So before `asink update` visits any, it asks once about all those that are new on this computer:
+
+```text
+.asink/agents.toml names hosts that are new on this computer: git.example.com, 192.168.1.20:8443. Visit them, if you know whose they are? (y/N)
+```
+
+- **Four never need a yes,** on their usual ports: `github.com`, `gitlab.com`, `codeberg.org` and `bitbucket.org`.
+- **A no visits none of the new ones.** Those packages stay as they are, asink says so, and the rest goes on: folders, and hosts with a yes. It ends with exit code 1, as when it can't read a repository. A package that has to change, such as one with a new `git` line, stops `update` there, as for any other error.
+- **A yes counts for the kind of address, the host and the port,** such as `https://git.example.com:8443`, whatever the name leads to. If your git settings send an address elsewhere, asink asks about the one in the project.
+- **`asink add` doesn't ask,** since you typed the address. Your yes to its agents counts for that host too.
+- **asink keeps it in `~/.local/state/asink/hosts.json`,** beside the record of `asink approve` and under the same rules. If asink can't trust that file, it asks again. If it can't write it, it says so, and your yes is for this time.
 
 ##### Limits for links
 
@@ -2586,20 +2604,30 @@ For each package (F9):
 | Limit | How |
 |---|---|
 | 60 seconds | asink stops git and everything it started |
-| 300 MB of memory, for git and what it started | Looked up with `ps` every 0.2 seconds, which takes 20 ms. macOS has no limit that works. |
-| 100 MB for any one piece of memory | git refuses a bigger one itself, since a few KB on the way can become hundreds of MB between two looks. With one thread, it has two such pieces at a time, 197 MB in tests on a Mac and 194 MB on Linux, or up to five for a moment if a server sends the same objects in both fetches: 494 MB on a Mac. A Mac also keeps much of what a program lets go, up to 738 MB here, unless `MallocLargeCache=0` tells it not to. |
+| 300 MB of memory, for git and what it started | asink adds up what the system counts for each process, every 0.05 seconds. On a Mac that's its "physical footprint", which has what it compressed too, and on Linux it's in `/proc`. It takes 1 or 2 ms, and starts no `ps`, which small containers lack. macOS has no limit that works. |
+| 20 MB for any one piece of memory | git refuses a bigger one itself, since a few KB on the way can become hundreds of MB between two looks. It has up to three at a time: with one thread, with no store of pieces for later (`core.deltaBaseCacheLimit`), and with a second repository for the files. In one repository, it compares an object that comes twice with the one it has. A Mac also keeps much of what a program lets go, up to 738 MB here, unless `MallocLargeCache=0` tells it not to. |
 | 20 MB for any file git writes, its messages too | A limit that git inherits, so it holds even if asink is gone. `fetch.unpackLimit=1` keeps each fetch in one file: without it, git wrote 30 MB as separate ones. A fetch that leaves contents out is one file anyway, so there it's a second guard. |
 | 1 MiB for each of the package's files | Its size is asked first, since 400 KB on the way can be 400 MB |
 
-`GIT_ALLOC_LIMIT` isn't in git's manual, and `MallocLargeCache` isn't in Apple's. If either stops working, the look with `ps` is still there, and a test fails. The cost: a repository with a file of over 100 MB can't be read from a server that can't leave contents out.
+`GIT_ALLOC_LIMIT` isn't in git's manual, and `MallocLargeCache` isn't in Apple's. If either stops working, asink still looks, and a test fails. The cost: a repository with a file of over 20 MB can't be read from a server that can't leave contents out. Nor can one with over about 200,000 branches and tags from an `https` server that knows only git's older protocol.
 
-git and all it starts run apart from your terminal, as one group, so asink can stop all of it. What git prints goes to files, so a process that's left can't keep asink waiting.
+**The most that git and all it started had in tests,** by the system's own count, for the worst answers known:
+
+| Answer | Mac | Linux |
+|---|---|---|
+| Objects just under the limit, each made from the last, in both fetches | 78 MB | 104 MB |
+| The same, after as many names as fit | 287 MB | 263 MB |
+| Names without end | 324 MB | 305 MB |
+
+With 50 MB for a piece, the second one came to 404 MB: git's own lists of names, in three processes, beside its pieces for the objects. At 20 MB, git refuses such a list.
+
+git and all it starts run apart from your terminal, as one group, so asink can stop all of it. A small `sh` in that group starts git, and waits on a pipe that only asink holds open. When asink ends, however that is, also by `kill -9`, the pipe closes, and that `sh` stops its own group. It names no process or group by its number, so it can't stop a stranger's. After `kill -9`, only the temporary folder is left. What git prints goes to files, so a process that's left can't keep asink waiting.
 
 **While git runs, two keys need care:**
 - **Ctrl+C stops all packages,** not only the current one.
 - **Ctrl+Z is ignored.** It would pause asink and its limits, but not git.
 
-**No git?** `asink: links need git, and it isn't installed. See https://git-scm.com.` Folders still work.
+**No git?** `asink: links need git, and it isn't installed. See https://git-scm.com.` If asink left one out, it says where: `links need git, and the one on your PATH is in ~/homebrew, a clone, so asink doesn't run it. Put another git on your PATH, such as your system's.` Folders still work.
 
 #### Private repositories
 
@@ -2690,7 +2718,7 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 
 #### Threats to links
 
-**[THREAT-MODEL.md](THREAT-MODEL.md) has these rows as the code has them,** and that's the one that counts. It also has five risks that came up in the code's review, which the owner hasn't accepted yet. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
+**[THREAT-MODEL.md](THREAT-MODEL.md) has these rows as the code has them,** and that's the one that counts. It also has what's left of five risks that came up in the code's review, which were fixed on 2026-12-28. The owner hasn't accepted these yet. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2707,7 +2735,7 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 
 | Threat | Mitigation | Status |
 |---|---|---|
-| A cloned project brings its own `git`, `ssh` or login helper | The project's folders and the active virtual environment's aren't on the PATH that finds git, or on git's own. Tested with `ssh`. | Mitigated |
+| A cloned project brings its own `git`, `ssh` or login helper | No folder of a clone in your home folder or around you, of the project or of the active virtual environment is on the PATH that finds git, or on git's own. Tested with `ssh`. | Partly |
 | An address or `rev` makes git run a command | The closed form, `--` before both, and `GIT_ALLOW_PROTOCOL`. Tested: without `--`, an address such as `--upload-pack=...` ran one. | Mitigated |
 | A project's own `.git/config`, as in a downloaded archive, runs a program | git never runs in the project. Tested: there, it ran one. | Mitigated |
 | Something in the package runs, or a link in it leads to your files | Nothing is checked out, and only plain files are read. Tested with a link and a folder in their place, and with filters. | Mitigated |
@@ -2716,7 +2744,8 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 | A hostile `https` server gets a login of yours | git gives one only to the host it's for, no redirect is followed, nothing asks you, and headers set for every host aren't sent. A setting that would add a login to a look-alike host is an error. A login you set up for every host in another way still goes there. | Partly |
 | On Windows, a server gets a form of your password | Links don't run there until the six tests pass | Mitigated |
 | A login is written to a file or shown | An address with one is refused and not printed. Git's words aren't shown if they have what may be a key. | Partly |
-| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. It asks before [a new host](#new-hosts). At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| A project's environment makes git run another program, or trust another certificate | Only a short list of variables reaches git, and none that leads into a clone or the project | Partly |
 | Someone changes the project's text and the lock together | The next `update` compares the text with the package's, whatever the lock says. Until then, only the pull request shows it. | Partly |
 | A tag is moved to other text, or replaced by a branch | `MOVED` with both full ids, or an error that the tag is gone. Not if the lock was changed too. | Partly |
 | A name that looks like another's, such as `micros0ft` | The whole address is shown, in plain letters. asink doesn't know who owns it. | Partly |
@@ -2731,14 +2760,14 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 | # | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|---|
 | 1 | You say yes to a stranger's text without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
-| 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
+| 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. Since 2026-12-28, there's one for a new host. | Maintainer, 2026-12-26 | A visit is found to give more |
 | 3 | A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
 | 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Maintainer, 2026-12-27 | People report it |
 | 5 | Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | As for 1 |
 | 6 | A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Maintainer, 2026-12-27 | GitHub stops serving them there |
 | 7 | A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Maintainer, 2026-12-27 | Such a bug is found |
 
-**For the code review,** a test for each: every row of the two address tables; an address and a `rev` that start with `-`; a project with a hostile `.git/config`; a `git` and an `ssh` in the project's active virtual environment; an inherited `GIT_DIR`; a link, folder and submodule in place of each file; a redirect; an `insteadOf` with and without its `/`; a server that asks for a login; a server's last line with what may be a key; a long address in what a hook prints; an `ssh` server it doesn't know, with `accept-new` in the settings and in your own command, and a check that no key was offered; a header for every host; a slow, a big, an endless and a compressed answer, and a closed terminal, each with nothing left running; Ctrl+C with several packages, and Ctrl+Z; no `ps`, and one that fails; an error from git when its settings are read; a branch with a version's name; a moved tag, also with the same text; a tag replaced by a branch; the project's text and the lock changed together; `sync`, `check`, `watch` and the hooks, seen to start no git.
+**For the code review,** a test for each: every row of the two address tables; an address and a `rev` that start with `-`; a project with a hostile `.git/config`; a `git` and an `ssh` in the project's active virtual environment; an inherited `GIT_DIR`; a link, folder and submodule in place of each file; a redirect; an `insteadOf` with and without its `/`; a server that asks for a login; a server's last line with what may be a key; a long address in what a hook prints; an `ssh` server it doesn't know, with `accept-new` in the settings and in your own command, and a check that no key was offered; a header for every host; a slow, a big, an endless and a compressed answer, and a closed terminal, each with nothing left running; Ctrl+C with several packages, and Ctrl+Z; a system that can't count memory; an error from git when its settings are read; a branch with a version's name; a moved tag, also with the same text; a tag replaced by a branch; the project's text and the lock changed together; `sync`, `check`, `watch` and the hooks, seen to start no git.
 
 **An empty `HOME` doesn't keep these tests apart from your own logins.** `ssh` still reads the real `~/.ssh`, and Homebrew's git the keychain. Use `ssh -F` with a test key, and `GIT_CONFIG_NOSYSTEM=1`.
 
@@ -2748,11 +2777,11 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 
 | An earlier version said | What's true |
 |---|---|
-| Ask before a new address, since `ssh` offers it your keys | Not with the `ssh` options asink sets. So `update` needs no extra question (LK3). |
+| Ask before a new address, since `ssh` offers it your keys | Not with the `ssh` options asink sets. So `update` needs no extra question for that (LK3). |
 | Read with `git cat-file`, since `git show` applies filters | `git show` did so only with `--textconv`. `cat-file` is still right: it never does. |
 | Check the size first | Only once the file is there. If contents are left out, asking for the size downloads the file. |
 | One fetch, tested at 760 KB | Without contents it's 28 KB for asink's repository, and 2.3 MB for Rust's, in under a second. GitHub, GitLab, Codeberg and Bitbucket all allow both fetches. A server that can't leave contents out sends them all. |
-| Drop the `GIT_*` variables | Keep those about how you connect, or some people's logins stop working |
+| Drop the `GIT_*` variables | Keep those for certificates, or some people's logins stop working |
 | Stop at the locked commit | Then a changed text with a changed lock got `nothing new` (F4) |
 
 **And while it was built,** with git 2.47 and 2.50:
@@ -2765,7 +2794,12 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | git's last line says what went wrong | Not after an `ssh` error: it's always `and the repository exists.` |
 | An `ssh` server it doesn't know is one case | One whose key has changed ends in the same words, and needs other advice |
 | `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
-| Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, on one thread, and a Mac needs one more setting: [Limits for links](#limits-for-links). |
+| Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, asink looks every 0.05 seconds, and the files go to a repository of their own: [Limits for links](#limits-for-links). |
+| A cloned project's addresses can do no harm | They can be on your own network. So asink asks about a new host. It doesn't look up where the name leads, since git does that again itself, and can get another answer. |
+| It's enough to leave out the variables that name a program | Too many do, in `ssh`, `sh`, Apple's git and login helpers. So only a short list reaches git. |
+| Only the project you're in can bring a `git` | A clone around it can too, or one you were in before, if its folder is on your PATH. So no clone in your home folder counts. |
+| `ps` says how much memory git uses | On a Mac, it leaves out what the system compressed, and a small container has none. asink asks the system itself. |
+| Nothing can act after `kill -9` | A pipe closes then. So a small `sh` that waits on one can stop git. |
 | Try `git ls-remote <address>` | In a project, that reads the project's own settings, which can name a program to run. So it has `-C /`. |
 | A moved tag with the same text needs no question | Then it says `MOVED` at every `update`, and nothing can settle it. So it asks, as for a new source. |
 | `MOVED` means that the tag moved | Or that someone changed the commit in the lock. asink can't tell, so it says both. |
@@ -2810,11 +2844,11 @@ A later source, such as a website where people share agents, isn't designed here
 
 | Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
-| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `source.py`, `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
+| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. Keeps which hosts you said yes to. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit. `new_hosts(addresses)` and `keep(hosts)` are for the question before it, and `unused(addresses)` says which of your variables don't count. | `source.py`, `paths.py`, what `hooks.py` knows of the project's folders, your account and its own records, git | git's settings, the limits | One message. Nothing changed, and nothing left running. |
 | Packages, more of it | Chooses between a folder and a link, and says `MOVED` and `NEW SOURCE`. | As in step 1 | Links | none | As in step 1 |
 | Source reader, more of it | Knows `git`, `rev` and `commit`, and refuses an address that isn't in the closed form. | As in step 1 | none | The address's form. It's here since `sync` and `check` need it, and they never load Links. | As in step 1 |
 
-- **As built:** about 575 lines, without comments and empty ones: 345 in `links.py`, 140 in `packages.py` and 90 in `source.py`. The tests have 1,500, since each limit and each hostile answer needs a server or a program of its own.
+- **As built:** about 715 lines, without comments and empty ones: 450 in `links.py`, 175 in `packages.py` and 90 in `source.py`. The tests have 1,800, since each limit and each hostile answer needs a server or a program of its own.
 - **The estimate was about 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
 - **Windows adds about 100 lines and 150 of tests,** later: the Job Object, the folder's size, git's version and the settings for Credential Manager.
 - **No new Python dependency,** but links need git.
@@ -2829,7 +2863,7 @@ A later source, such as a website where people share agents, isn't designed here
 | # | Part | Needs from step 1 | Tests that come with it |
 |---|---|---|---|
 | 1 | **The source,** in `source.py`: `git` and `rev` in a section, `rev` and `commit` in the lock, the address's closed form, at most 20 links | `_check_packages`, `read_packages`, `read_lock`, `lock_text`, and the error for a source that isn't the lock's. `Package` and `Locked` hold a source where they now hold `path`. `is_address` stays: it tells a link from a folder, and then the closed form checks it. | Every row of the two address tables, in `agents.toml` and the lock. An address and a `rev` that start with `-`. `path` beside `git`, and `rev` without `git`. 21 links. A source that isn't the lock's, in `sync` and `check`. A project with only folders keeps its lock byte for byte. |
-| 2 | **Running git,** in `links.py`, new: finding git and `ps`, the PATH, the settings, the four limits, stopping all of it, the temporary folder | Only `_project_code` in `hooks.py`, which knows the project's folders and the active virtual environment's | A `git`, `ssh` and `ps` in the project, and in the active virtual environment. An inherited `GIT_DIR`. No git, no `ps`, and a `ps` that fails. A slow, a big and an endless answer, Ctrl+C, Ctrl+Z and a closed terminal, each with nothing left running and no folder left. |
+| 2 | **Running git,** in `links.py`, new: finding git, the PATH, the settings, the four limits, stopping all of it, the temporary folder | Only `_project_code` in `hooks.py`, which knows the project's folders and the active virtual environment's | A `git` and `ssh` in the project, and in the active virtual environment. An inherited `GIT_DIR`. No git, and a system that can't count memory. A slow, a big and an endless answer, Ctrl+C, Ctrl+Z and a closed terminal, each with nothing left running and no folder left. |
 | 3 | **Reading a repository,** in `links.py`: your settings, which commit, its files | The four names in `FILES`, and what `read_files` gives: the place as shown, the files' bytes and a name. A link gives the same three, with the commit and `rev`'s full name. | No `rev`, a branch, a tag, a commit id, and a tag and branch with one name. A tag replaced by a branch. A link, folder and submodule in place of each file. A compressed file over 1 MiB. A redirect, a server that asks for a login, an `ssh` server it doesn't know, a header for every host, `insteadOf` with and without its `/`. A hostile `.git/config` in the project. |
 | 4 | **`asink add <address>`,** in `packages.py` | `typed_path`, which now refuses links, and all of `add_package` from `read_package` on | The walk-through. No terminal, and an AI's variable: nothing is contacted. The second try with `.git`. The name from the address. The line for a branch, and the one for a commit id. On Windows, the message. |
 | 5 | **`asink update`,** in `packages.py` | `update_packages`: `NEW SOURCE`, `nothing new`, the lines for a folder that isn't there, going on with the other packages, and [what stops them all](#what-stops-all-of-asink-update). Ctrl+C already does. | The walk-through. A moved tag, also with the same text. The project's text and the lock changed together. Another agent chosen in `agents`. A folder and two links, one of them offline. From a folder to a link, and to another `rev`. |
@@ -2856,7 +2890,7 @@ A later source, such as a website where people share agents, isn't designed here
 |---|---|---|---|
 | LK1 | What do you get from an address with no version? | (a) The newest from its default branch, at each `asink update`. (b) The newest version tag, which stays until you change it. (c) An error: name a version. | **(a).** You paste an address, and `update` brings what's new. It's safe, since nothing changes without your yes. Cost: you may be offered work its author hasn't released. |
 | LK2 | Can git ask for your login? | (a) No: asink uses only a login git already has. (b) Yes, as in `git clone`. | **(a).** A cloned project could otherwise bring up a login question for its own server. Cost: without a saved login, you sign in with git first. |
-| LK3 | Does `update` ask before it visits an address? | (a) No, it shows the address and goes. (b) Yes, each time. (c) Once for each address on each computer. | **(a).** One question, about the text. With the settings above, a new server gets no key, and no login you keep for another host. It learns [a few things](#threats-to-links) about you. A second question would help little: a look-alike address would often get a yes. Cost: a cloned project can choose up to 20 addresses that your computer visits. |
+| LK3 | Does `update` ask before it visits an address? | (a) No, it shows the address and goes. (b) Yes, each time. (c) Once for each address on each computer. | **(a).** One question, about the text. With the settings above, a new server gets no key, and no login you keep for another host. It learns [a few things](#threats-to-links) about you. A second question would help little: a look-alike address would often get a yes. Cost: a cloned project can choose up to 20 addresses that your computer visits. **One exception since 2026-12-28,** as the owner wanted the risk to your own network fixed: `update` asks once before it visits [a new host](#new-hosts). |
 | LK4 | Which addresses can you give? | (a) Whole ones, `https` or `ssh`. (b) Also `you/my-agents`, meaning GitHub. | **(a).** It's what the browser and GitHub's own button give you, and it keeps the short form free for later. Cost: more to type by hand. |
 | LK5 | How many packages can a repository hold? | (a) One, and you choose agents from it. (b) Several, each in its own folder. | **(a)** first. Nothing to explain. Cost: a team that wants separate packages needs a repository for each. |
 | LK6 | A version tag was moved to other text. Then what? | (a) Say `MOVED` with both commits, show the change, and ask. (b) Refuse until you change `rev`. | **(a).** You see all of it, and authors do fix tags. Cost: someone can say yes to a change that should worry them. |
@@ -3278,7 +3312,7 @@ The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by o
 | Where a package's text and lock are (decided 2026-12-26) | `.asink/agent-packages/`, with `lock.toml` in it | `.asink/packages/` and `packages.lock`, with lines in `.gitignore`; a warning | Common `.gitignore` files leave out the old names | A longer path |
 | What a link with no version brings (LK1, decided 2026-12-26) | The newest from the repository's default branch, at each `asink update` | The newest version tag; an error that asks for a version | You paste an address, and nothing changes without your yes | You may be offered work its author hasn't released |
 | Logins for links (LK2, decided 2026-12-26) | Only one git already has. git never asks. | Let git ask, as in `git clone` | A cloned project can't bring up a login question for its own server | Without a saved login, you sign in with git first |
-| A question before `update` visits an address (LK3, decided 2026-12-26) | None. It shows the address and goes. | Each time; once for each address on each computer | One question, about the text. A look-alike address would often get a yes. | A cloned project can choose up to 20 addresses that your computer visits |
+| A question before `update` visits an address (LK3, decided 2026-12-26) | None for GitHub, GitLab, Codeberg and Bitbucket. Since 2026-12-28, one for all other hosts that are new on this computer. | Each time; once for each address on each computer | One question, about the text. A look-alike address would often get a yes. | A cloned project can choose up to 20 addresses that your computer visits |
 | What a link looks like (LK4, decided 2026-12-26) | A whole `https` or `ssh` address | Also `you/my-agents`, meaning GitHub | It's what the browser gives you, and the short form stays free | More to type by hand |
 | Packages in one repository (LK5, decided 2026-12-26) | One | Several, each in its own folder | Nothing to explain | Separate packages need separate repositories |
 | A version tag that moved (LK6, decided 2026-12-26) | `MOVED`, with both commits, then the change and the question | Refuse until `rev` changes | You see all of it, and authors do fix tags | Someone can say yes to a change that should worry them |

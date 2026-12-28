@@ -19,15 +19,16 @@ else it is
   alt no terminal, or an AI tool's variable is set
     pk --> you : run it yourself, in a terminal.\nNothing was contacted. Exit 1.
   else in your terminal
+    pk -> you : update only: may it visit these hosts?\nOnce, about all that are new on this computer.\nA no leaves those packages as they are.
     pk -> you : NEW SOURCE, if git or rev isn't the lock's
     pk -> links : address, rev, the lock's entry
     links -> you : Reading https://github.com/you/my-agents
-    links -> links : find git, with the project's folders off the PATH
+    links -> links : find git, with the folders of clones in your home folder,\nor around you, off the PATH
     links -> temp : make it, outside the project
     links -> git : your settings: could one send a login\nto this address by mistake?
 
 == which commit ==
-    links -> git : ls-remote: the default branch, or rev by its full name.\nNo prompts, no redirects. 60 s, 300 MB of memory,\n100 MB for one piece of it, 20 MB a file.
+    links -> git : ls-remote: the default branch, or rev by its full name.\nNo prompts, no redirects. 60 s, 300 MB of memory,\n20 MB for one piece of it, 20 MB a file.
     git -> host : with a login git already has
     alt a setting like that, offline, gone, moved, private with no login,\na server ssh doesn't know, or over a limit
       links --> you : what git or the server said, and what to try.\nThe agents copied from it still work.\nOther packages go on. Exit 1 at the end.\nIf its source changed or its text here is gone, update stops here.
@@ -42,7 +43,7 @@ else it is
       alt agents.toml is missing, a link or a folder, or .asink/ has one too
         links --> you : what's wrong. Nothing changed. Exit 1.
       else plain files
-        links -> git : fetch those files: agents.toml, config.toml
+        links -> git : fetch those files, into a second empty repository:\nagents.toml, config.toml
         git -> host
         links -> git : how big is each? Read it only if it's under 1 MiB.
         links --> pk : the commit, rev's full name, and the files' bytes
