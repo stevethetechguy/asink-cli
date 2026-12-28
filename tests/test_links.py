@@ -569,6 +569,7 @@ class Server(http.server.ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Answer)
         self.root, self.seen, self.answers, self.sent, self.login = root, [], {}, 0, ""
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(certificate)
         self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
         self.address = f"https://localhost:{self.server_port}/my-agents"
@@ -1014,6 +1015,7 @@ def test_a_slow_answer_and_an_endless_one(server, monkeypatch):
     assert refused(server.address) == f"reading {server.address} took over 1 seconds, so asink stopped it" and left_running(server) == []
     monkeypatch.setattr(links, "MOST_SECONDS", 30)
     monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
+    monkeypatch.setitem(links.VARIABLES, "GIT_ALLOC_LIMIT", "2g")  # or a fast computer's git can reach that limit before asink looks
     server.answers["my-agents"] = endless
     assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
 
