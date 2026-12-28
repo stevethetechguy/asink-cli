@@ -125,7 +125,7 @@ def read_origin(root: Path, origin: Origin, locked: str = "", name: str = "") ->
     except links.CantRead as error:
         raise NotHere(str(error), error.rows, error.command, error.moved) from None
     except ValueError as error:
-        if not name or isinstance(error, links.NoProgram):
+        if not name or isinstance(error, links.NoLinks):
             raise
         raise ValueError(f"{name}: {error}") from None
     except KeyboardInterrupt:

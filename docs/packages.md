@@ -289,7 +289,7 @@ The agents you copied before still work, whatever happens to the repository. `as
 | `It leads to another address` | The repository was renamed or moved. If your browser ends up at one that still belongs to the same owner, use that address. |
 | `ssh doesn't know this server yet` | Use the `https` address. Or, if you know whose server it is, connect to it once with `ssh`, and say yes only if the key it shows is the one its owner gives. |
 | `The server's key isn't the one that ssh has for it` | Don't connect. Ask whoever runs the server if its key changed. |
-| `asink stopped it` | The repository is too big, or the server too slow. asink allows 60 seconds, 20 MB a file and 300 MB of memory, with no single piece over 100 MB. If you know whose it is, clone it with git, and [add its folder](#from-a-folder). If you don't, leave it: git has no such limits of its own. |
+| `asink stopped it` | The repository is too big, or the server too slow. asink allows 60 seconds, 20 MB a file and 300 MB of memory, with no single piece over 20 MB. If you know whose it is, clone it with git, and [add its folder](#from-a-folder). If you don't, leave it: git has no such limits of its own. |
 
 ## Good to know
 

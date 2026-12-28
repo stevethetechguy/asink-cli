@@ -10,34 +10,38 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
-from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
 
 from .hooks import _project_code
-from .paths import _short, escaped
+from .paths import _contents, _short, escaped
 from .source import ADDRESS, COMMIT, FILES, MOST_SOURCE, has_key
 
 try:
     import resource
 except ImportError:  # on Windows, where links don't work yet
     resource = None
+if sys.platform == "darwin":
+    import ctypes
+
+    _LIB = ctypes.CDLL("/usr/lib/libproc.dylib")
 
 # The limits, for each package. A server chooses how much it sends, and how slowly.
 MOST_SECONDS = 60
-MOST_MEMORY = 300 * 1024  # KB, for git and all it started. macOS has no limit of its own that works, so asink looks every LOOK seconds.
-LOOK = 0.2
-MOST_PIECE = 100  # MB, for any one piece of memory. git itself refuses a bigger one, since asink's look could come too late. In tests, it then had up to 200 MB, or 500 MB for a moment.
-PS_SECONDS = 5  # that ps itself can take, which is usually 20 ms
+MOST_MEMORY = 300 * 1024 ** 2  # bytes, for git and all it started. macOS has no limit of its own that works, so asink looks every LOOK seconds.
+LOOK = 0.05
+MOST_PIECE = 20  # MB, for any one piece of memory. git itself refuses a bigger one, also for a server's list of names, since asink's look could come too late.
 MOST_FILE = 20 * 1024 * 1024  # bytes in any file they write, their messages too. They inherit this one, so it holds even if asink is gone.
 
 MOST_WORDS = 200  # characters of what git or the server said
 
-NEEDS_PS = "links need ps, to limit how much memory git uses. Install it first: the package is often called procps."
+CANT_COUNT = "asink can't tell how much memory a program uses on this system, so it can't limit git, and won't read links here."
 KEPT = ("GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH")  # of git's own variables. An inherited GIT_DIR points git at another repository.
 VARIABLES = {
     "GIT_ALLOW_PROTOCOL": "https:ssh",  # no other kind of address, wherever it comes from
@@ -56,6 +60,7 @@ SETTINGS = {
     "core.hooksPath": os.devnull, "maintenance.auto": "false", "gc.auto": "0",  # nothing else runs, or is left running
     "fetch.unpackLimit": "1",  # each fetch in one file, for MOST_FILE
     "pack.threads": "1",  # or each thread has pieces of memory of its own
+    "core.deltaBaseCacheLimit": "1m",  # nor are big pieces kept for later
 }
 # No question from ssh, and no key of yours for a server it doesn't know. ssh takes the first value it's given, so these win over your settings.
 SSH_OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no"
@@ -79,8 +84,8 @@ class Found:
     rev: str
 
 
-class NoProgram(ValueError):
-    """git or ps isn't here, so no link can be read."""
+class NoLinks(ValueError):
+    """No link can be read here, whatever it is."""
 
 
 class GitFailed(ValueError):
@@ -189,16 +194,15 @@ class Git:
         self.address, self.folder, self.came = address, folder, came
         self.until = time.monotonic() + MOST_SECONDS
         path = _path()
-        git, ps = shutil.which("git", path=path), shutil.which("ps", path=path)
+        git = shutil.which("git", path=path)
         if not git:
-            raise NoProgram("links need git, and it isn't installed. See https://git-scm.com.")
-        if not ps:
-            raise NoProgram(NEEDS_PS)
-        self.git, self.ps, self.name = git, ps, "sha1"
+            raise NoLinks("links need git, and it isn't installed. See https://git-scm.com.")
+        if not _memory(os.getpgrp()):  # asink's own
+            raise NoLinks(CANT_COUNT)
+        self.git, self.name = git, "sha1"
         kept = {name: value for name, value in os.environ.items() if name in KEPT or not name.startswith("GIT_")}
         self.env = kept | VARIABLES | {"PATH": path}
         self.env.pop("LANGUAGE", None)  # which git would tell the server, whatever LC_ALL says
-        self._memory(0)  # before git starts, that ps works
 
     def start(self, commit: str = "", name: str = "") -> None:
         """Make the empty repository, for commits with ids as long as this one: git can't fetch from one kind of repository into the other. With a name, it's
@@ -234,40 +238,48 @@ class Git:
 
     def _watch(self, process: subprocess.Popen) -> None:
         """Wait for git to end, and see that it stays in its limits."""
-        look = 0.0
         while True:
             try:
-                process.wait(0.05)
+                process.wait(LOOK)
                 return
             except subprocess.TimeoutExpired:
-                now = time.monotonic()
+                pass
             if self.came:
                 raise KeyboardInterrupt
-            if now > self.until:
+            if time.monotonic() > self.until:
                 raise ValueError(f"reading {self.address} took over {MOST_SECONDS} seconds, so asink stopped it")
-            if now > look:
-                if self._memory(process.pid) > MOST_MEMORY:
-                    raise ValueError(f"reading {self.address} took git over {MOST_MEMORY // 1024} MB of memory, so asink stopped it")
-                look = time.monotonic() + LOOK
-
-    def _memory(self, group: int) -> int:
-        """The memory that git and all it started use now, in KB. An error if ps doesn't say it for asink itself, since it then can't for git."""
-        used: Counter[int] = Counter()
-        try:
-            done = subprocess.run(  # also apart from the terminal, so Ctrl+C doesn't end it
-                [self.ps, "-A", "-o", "pgid=", "-o", "rss="], env=self.env, stdin=subprocess.DEVNULL, capture_output=True, timeout=PS_SECONDS, start_new_session=True, check=True)
-            for line in done.stdout.splitlines():
-                one, memory = map(int, line.split())
-                used[one] += memory
-        except (OSError, ValueError, subprocess.SubprocessError):
-            used.clear()
-        if not used[os.getpgrp()]:
-            raise NoProgram(NEEDS_PS)
-        return used[group]
+            if _memory(process.pid) > MOST_MEMORY:
+                raise ValueError(f"reading {self.address} took git over {MOST_MEMORY // 1024 ** 2} MB of memory, so asink stopped it")
 
     def _biggest(self) -> int:
         """The size of the biggest file git left. The system stops whatever would write one over MOST_FILE right there, and git doesn't take it away."""
         return max((os.lstat(os.path.join(place, name)).st_size for place, _, names in os.walk(self.folder) for name in names), default=0)
+
+
+if sys.platform == "darwin":
+
+    def _memory(group: int) -> int:
+        """The memory that a group of processes uses now, in bytes. This is what the system counts for each, with what it compressed, which ps leaves out."""
+        ids, used = (ctypes.c_int * 1024)(), 0
+        for one in ids[:max(_LIB.proc_listpgrppids(group, ids, ctypes.sizeof(ids)), 0)]:
+            about = (ctypes.c_uint64 * 64)()  # rusage_info_v0 is 12 of them. The 10th is ri_phys_footprint.
+            if _LIB.proc_pid_rusage(one, 0, about) == 0:  # or it has just ended
+                used += about[9]
+        return used
+
+else:
+
+    def _memory(group: int) -> int:
+        """The memory that a group of processes uses now, in bytes. 0 on a system that isn't Linux, which has no /proc like this."""
+        used = 0
+        for one in filter(str.isdigit, os.listdir("/proc") if os.path.isdir("/proc") else ()):
+            try:
+                about = _contents(Path(f"/proc/{one}/stat"), 10_000)[0].rpartition(b")")[2].split()  # from the 3rd field on, as a program's name can have anything in it
+            except OSError:  # it has just ended
+                continue
+            if int(about[2]) == group:
+                used += int(about[21]) * os.sysconf("SC_PAGE_SIZE")
+        return used
 
 
 def _limit_files(most: int) -> None:
@@ -401,9 +413,10 @@ def _files(git: Git, commit: str, listed: str) -> dict[str, bytes]:
                 raise ValueError(f"{name} in {git.address} is {KINDS.get(number, 'something else')}, not a file, so asink won't read it.")
     # A server that can't leave contents out has sent them already, and may refuse to send a file on its own. This only looks: it downloads nothing.
     looked = _visit(git, "rev-list", "--objects", "--missing=print", commit, "--", *ids).decode() if ids else ""
-    if missing := {line[1:] for line in looked.splitlines() if line.startswith("?")} & set(ids.values()):
+    if {line[1:] for line in looked.splitlines() if line.startswith("?")} & set(ids.values()):
         try:
-            _visit(git, *FETCH, WITHOUT_CONTENTS, "--", git.address, *sorted(missing))
+            git.start(commit, "files")  # another repository. Otherwise git holds an object that comes again beside the one it has, up to five pieces of memory at once.
+            _visit(git, *FETCH, WITHOUT_CONTENTS, "--", git.address, *sorted(set(ids.values())))
         except CantRead as error:
             if NOT_LISTED not in error.rows[0]:
                 raise

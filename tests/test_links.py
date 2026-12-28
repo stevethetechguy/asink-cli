@@ -285,12 +285,12 @@ def test_no_program_comes_from_the_project_or_the_active_environment(shop, home,
 
 @not_on_windows
 def test_what_asink_sets_wins_over_your_settings(shop, home):  # noqa: F811
-    other = {"http.followRedirects": "true", "fetch.uriProtocols": "http,https", "promisor.acceptFromServer": "all", "core.askPass": "x", "http.extraHeader": "X: y", "core.hooksPath": "/x", "fetch.unpackLimit": "100", "pack.threads": "8"}
+    other = {"http.followRedirects": "true", "fetch.uriProtocols": "http,https", "promisor.acceptFromServer": "all", "core.askPass": "x", "http.extraHeader": "X: y", "core.hooksPath": "/x", "fetch.unpackLimit": "100", "pack.threads": "8", "core.deltaBaseCacheLimit": "4g"}
     for name in links.SETTINGS:
         subprocess.run([GIT, "config", "--file", home / ".gitconfig", name, other.get(name, "false" if links.SETTINGS[name] == "true" else "true")], check=True)
     assert {name: run("config", "--get", name).removesuffix("\n") for name in links.SETTINGS} == {
         "http.followRedirects": "false", "transfer.bundleURI": "false", "fetch.uriProtocols": "", "promisor.acceptFromServer": "none", "core.askPass": "", "credential.interactive": "false",
-        "http.extraHeader": "", "http.emptyAuth": "false", "http.allowNTLMAuth": "false", "http.sslVerify": "true", "core.hooksPath": "/dev/null", "maintenance.auto": "false", "gc.auto": "0", "fetch.unpackLimit": "1", "pack.threads": "1",
+        "http.extraHeader": "", "http.emptyAuth": "false", "http.allowNTLMAuth": "false", "http.sslVerify": "true", "core.hooksPath": "/dev/null", "maintenance.auto": "false", "gc.auto": "0", "fetch.unpackLimit": "1", "pack.threads": "1", "core.deltaBaseCacheLimit": "1m",
     }
     assert run("config", "--get-all", "http.extraHeader") == "X: y\n\n"  # an empty one takes away those before it
 
@@ -333,23 +333,23 @@ def test_links_need_git(shop, tmp_path, monkeypatch):
 
 
 @not_on_windows
-@pytest.mark.parametrize("ps", [None, "exit 1", "true", "echo x y", "echo 1 2 3", "echo 999999 5", "echo $PPID", 'sleep 3; exec /bin/ps "$@"'])
-def test_links_need_a_ps_that_says_how_much_memory_git_uses(shop, home, tmp_path, monkeypatch, ps):  # noqa: F811
-    monkeypatch.setattr(links, "PS_SECONDS", 1)
+def test_links_need_a_system_that_says_how_much_memory_git_uses(shop, home, tmp_path, monkeypatch):  # noqa: F811
     program(tmp_path / "bin/git", f'touch "{home}/ran"')
-    if ps:
-        program(tmp_path / "bin/ps", ps)
-    else:
-        monkeypatch.setenv("PATH", str(tmp_path / "bin"))
-    assert error_of(run) == "links need ps, to limit how much memory git uses. Install it first: the package is often called procps."
-    assert not (home / "ran").exists()
+    monkeypatch.setattr(links, "_memory", lambda group: 0)
+    assert error_of(run) == "asink can't tell how much memory a program uses on this system, so it can't limit git, and won't read links here." and not (home / "ran").exists()
 
 
 @not_on_windows
-def test_a_ps_that_fails_later_stops_git(shop, home, tmp_path):  # noqa: F811
-    program(tmp_path / "bin/git", WAITS)
-    program(tmp_path / "bin/ps", f'[ -e "{home}/started" ] || exec /bin/ps "$@"\nexit 1')
-    assert error_of(run) == links.NEEDS_PS and all_gone(home)
+def test_memory_is_counted_for_a_whole_group_and_no_other(shop, home, tmp_path):  # noqa: F811
+    # On Linux, a program's name is in the middle of what's counted, and can have anything in it.
+    uses = program(tmp_path / "a) 1 (b", f'"{sys.executable}" -c "import time; x = bytes(range(256)) * (60 * 4096); print(1, flush=True); time.sleep(60)"\n:')
+    process = subprocess.Popen(["/bin/sh", "-c", '"$0" & "$0" & wait', uses], stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        assert process.stdout.read(4) == b"1\n1\n" and 120 < links._memory(process.pid) / 1024 ** 2 < 220
+        assert 0 < links._memory(os.getpgrp()) and links._memory(2 ** 22 + 1) == 0  # which no system gives out
+    finally:
+        links._end(process)
+    assert links._memory(process.pid) == 0
 
 
 @not_on_windows
@@ -365,8 +365,7 @@ def test_the_limit_on_time_is_for_the_whole_package(shop, home, tmp_path, monkey
 
 @not_on_windows
 def test_the_limit_on_memory_is_for_git_and_all_it_started(shop, home, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(links, "MOST_MEMORY", 150 * 1024)
-    # Each goes on using it, or a Mac short of memory would compress it, and it wouldn't count.
+    monkeypatch.setattr(links, "MOST_MEMORY", 150 * 1024 ** 2)
     uses = f'"{sys.executable}" -c "import time; x = bytearray(90 * 1024 ** 2)\nfor turn in range(300): x[::4096] = bytes([turn % 256]) * (len(x) // 4096); time.sleep(0.1)" &\n'
     program(tmp_path / "bin/git", f"{uses}{WAITS}")
     with pytest.raises(ValueError, match="took over 2 seconds"):
@@ -1014,7 +1013,7 @@ def test_a_slow_answer_and_an_endless_one(server, monkeypatch):
     server.answers["my-agents"] = slow
     assert refused(server.address) == f"reading {server.address} took over 1 seconds, so asink stopped it" and left_running(server) == []
     monkeypatch.setattr(links, "MOST_SECONDS", 30)
-    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024)
+    monkeypatch.setattr(links, "MOST_MEMORY", 50 * 1024 ** 2)
     monkeypatch.setitem(links.VARIABLES, "GIT_ALLOC_LIMIT", "2g")  # or a fast computer's git can reach that limit before asink looks
     server.answers["my-agents"] = endless
     assert refused(server.address) == f"reading {server.address} took git over 50 MB of memory, so asink stopped it" and left_running(server) == []
@@ -1024,45 +1023,75 @@ def test_a_slow_answer_and_an_endless_one(server, monkeypatch):
 def test_a_big_answer_and_a_compressed_one(server, monkeypatch):
     folder = server.root / "my-agents"
     git_at(folder, "config", "uploadpack.allowFilter", "false")
-    commit(folder, {"agents.toml": AGENTS} | {f"big{number}": os.urandom(7 * 1024 ** 2) for number in range(3)})  # which git writes as one file
+    commit(folder, {"agents.toml": AGENTS, "long": bytes(120 * 1024 ** 2)} | {f"big{number}": os.urandom(7 * 1024 ** 2) for number in range(3)})  # which git writes as one file
     assert refused(server.address) == f"reading {server.address} took a file of over 20 MB, so asink stopped it" and left_running(server) == []
     git_at(folder, "config", "uploadpack.allowFilter", "true")
     assert read(server.address)[0].files == {"agents.toml": AGENTS}  # since the rest is never asked for
     commit(folder, {"agents.toml": bytes(120 * 1024 ** 2)})  # 120 KB on the way
-    assert refused(server.address) == f"reading {server.address} took git over 100 MB of memory at once, so asink stopped it" and left_running(server) == []
+    assert refused(server.address) == f"reading {server.address} took git over 20 MB of memory at once, so asink stopped it" and left_running(server) == []
 
 
-INDEX_PACK = """
+MOST_USED = """
 import resource, sys
 from asink import links
-with links._git("https://example.com/x") as git:
-    git.start()
-    try:
+try:
+    if sys.argv[1].startswith("https:"):
+        links.read(sys.argv[1], say=lambda line: None)
+    with links._git("https://example.com/x") as git:
+        git.start()
         git.run("index-pack", "-o", "x.idx", sys.argv[1])
-    except ValueError as error:
-        print(error)
+except ValueError as error:
+    print(error)
 print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // (1024 ** 2 if sys.platform == "darwin" else 1024))
 """
 
 
+def most_used(what):
+    """What asink says of a pack or an address, and the most memory that git had for it, in MB, by the system's own count of its biggest process."""
+    *said, most = subprocess.run([sys.executable, "-c", MOST_USED, what], capture_output=True, text=True, check=True).stdout.splitlines()
+    return "\n".join(said), int(most)
+
+
 @not_on_windows
-def test_a_small_pack_never_takes_git_much_memory(server, tmp_path):
-    # A few KB on the way can be hundreds of MB in memory. This has the system's own count of the most that git had, for objects just under its limit.
-    first = [(3, os.urandom(1024 ** 2)) for _ in range(8)]
+def test_a_small_pack_never_takes_git_much_memory(server, tmp_path, monkeypatch):
+    # A few KB on the way can be hundreds of MB in memory. These objects are just under git's limit, and it has up to three at a time.
+    first, top = [(3, os.urandom(1024 ** 2)) for _ in range(8)], links.MOST_PIECE - 1
+    each_from_the_last = [first[0], times(top - 7), *(times(top - 6 + number, top - 7 + number, 1 + number) for number in range(7))]
     for name, objects in {
-        "each bigger than the last": [first[0], *map(times, range(89, 96))],  # a Mac would keep what git lets go of
-        "each made from another": [*first, *(times(88 + number, other=number) for number in range(8))],  # which git would do at the same time
-        "each made from the last": [first[0], times(88), *(times(89 + number, 88 + number, 1 + number) for number in range(7))],
+        "each bigger than the last": [first[0], *map(times, range(top - 7, top + 1))],  # a Mac would keep what git lets go of
+        "each made from another": [*first, *(times(top, other=number) for number in range(8))],  # which git would do at the same time
+        "each made from the last": each_from_the_last,  # which git would keep for later
     }.items():
         (tmp_path / "pack").write_bytes(packed(*objects))
-        most = int(subprocess.run([sys.executable, "-c", INDEX_PACK, tmp_path / "pack"], capture_output=True, text=True, check=True).stdout)
-        assert most < 300, name
-    pack = packed(first[0], *map(times, range(400, 404)))
-    (tmp_path / "pack").write_bytes(pack)
-    said, most = subprocess.run([sys.executable, "-c", INDEX_PACK, tmp_path / "pack"], capture_output=True, text=True, check=True).stdout.splitlines()
-    assert int(most) < 50 and "over 100 MB of memory at once" in said
-    server.answers["my-agents"] = gives({"HEAD": server.commit}, pack)
-    assert refused(server.address) == f"reading {server.address} took git over 100 MB of memory at once, so asink stopped it" and left_running(server) == []
+        said, most = most_used(tmp_path / "pack")
+        assert said == "" and most < 80, (name, most)
+    (tmp_path / "pack").write_bytes(packed(first[0], *map(times, range(400, 404))))
+    said, most = most_used(tmp_path / "pack")
+    assert most < 30 and said == "reading https://example.com/x took git over 20 MB of memory at once, so asink stopped it"
+    # The same objects in both fetches. In one repository, git would hold each beside the one it has.
+    tree = b"100644 agents.toml\0" + b"5" * 20
+    objects = [(2, tree), (1, f"tree {sha1(b'tree %d\0' % len(tree) + tree).hexdigest()}\nauthor x <x@example.com> 1 +0000\ncommitter x <x@example.com> 1 +0000\n\nx\n".encode())]
+    head = sha1(b"commit %d\0" % len(objects[1][1]) + objects[1][1]).hexdigest()
+    server.answers["my-agents"] = gives({"HEAD": head}, packed(*each_from_the_last, *objects))
+    said, most = most_used(server.address)
+    assert said == f"can't read {server.address}" and most < 110
+    before, real = [], links.Git.run
+
+    def run(git, *args, **options):
+        if args[0] == "fetch":
+            before.append(os.listdir(f"{git.folder}/{git.name}/objects/pack"))
+        return real(git, *args, **options)
+
+    monkeypatch.setattr(links.Git, "run", run)
+    assert refused(server.address).startswith(f"can't read {server.address}") and before == [[], []]
+
+
+@not_on_windows
+def test_a_long_list_of_names_is_one_piece_of_memory(server):
+    # Otherwise it takes git three times as much, beside what it needs for the pack.
+    server.answers["my-agents"] = gives({"HEAD": server.commit} | {f"refs/heads/{number:06x}": f"{number:040x}" for number in range(300_000)}, b"")
+    said, most = most_used(server.address)
+    assert said == f"reading {server.address} took git over 20 MB of memory at once, so asink stopped it" and most < 50
 
 
 @not_on_windows
@@ -1881,5 +1910,5 @@ def test_the_page_on_packages_has_asinks_own_words_for_each_error():
     for words in said:
         for part in re.split(r"\.\.\.|https://|v1\.0\.0", words):  # what differs each time
             assert part.strip(" ,") in code, words
-    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024} MB of memory, with no single piece over {links.MOST_PIECE} MB" in page
+    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024 ** 2} MB of memory, with no single piece over {links.MOST_PIECE} MB" in page
     assert f"{source.MOST_LINKS} of them from links" in page
