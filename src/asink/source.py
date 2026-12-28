@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path
 
-from .paths import PACKAGES, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
+from .paths import FIRST_TOOLS, PACKAGES, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
 
 SOURCE = ".asink/agents.toml"
 # Agents in .asink/agents.local.toml are synced like the others, with .local in each
@@ -847,6 +847,11 @@ def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
     return [f"{_and(names)} {'isn' if len(names) == 1 else 'aren'}'t in {TOOLS[tool][0]}, which can't {ASKS[ask][1].format(one='an agent')}" for (tool, ask), names in out.items()]
 
 
+def not_yet(tools: Collection[str], what: str) -> str:
+    """The start of an error or a note, for tools that asink doesn't do something in so far, such as "add hooks to"."""
+    return f"asink doesn't {what} {' or '.join(TOOLS[tool][0] for tool in tools)} yet"
+
+
 def loose_in_grok(agent: Agent, tools: list[str]) -> bool:
     """Whether an agent from a package has limits that Grok Build may ignore: it has no copy of its own there, but reads Claude Code's."""
     return bool(agent.package) and agent.limited and {"claude-code", "grok-build"} <= {*tools} and goes_to(agent, "claude-code") and not goes_to(agent, "grok-build")
@@ -874,11 +879,11 @@ def grok_problem(root: Path, agent: Agent, tools: list[str], chosen: bool) -> st
 
 def load_config(root: Path, missing_ok: bool = False) -> list[str]:
     """The tools in .asink/config.toml. Without the file, an error, or with missing_ok, as for
-    a first asink init, every tool."""
+    a first asink init, FIRST_TOOLS."""
     text = _read_source(root, CONFIG)
     if text is None:
         if missing_ok:
-            return list(TOOLS)
+            return list(FIRST_TOOLS)
         raise ValueError(f"no {CONFIG} in {_from_home(root)}. Run {_command(root, 'init')} to choose your tools.")
     settings = parse_config(text, CONFIG)
     if "tools" not in settings:

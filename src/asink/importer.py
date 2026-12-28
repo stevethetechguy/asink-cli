@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .paths import CODEX_FOLDER, MARKDOWN_FOLDERS, TOOLS, _at, _command, _contents, _inside, _is_link, _message, _named, _read, _short, is_home
+from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
     ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
@@ -87,7 +87,7 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
     shared: dict[tuple[int, int], list[str]] = {}  # the tools' folders by where they are, since a link can make two of them one
     claimed = set()  # the tool of each file left out, and the name it seems to have
     for tool, fmt in [(tool, fmt) for tool in TOOLS if tool in tools for fmt in TOOLS[tool][1]]:  # in this order, wherever config.toml has them
-        folder, below = _folder(root, fmt), 0
+        folder, below = _at(root, FORMATS[fmt].folder), 0
         place = _inside(root, folder)
         names = sorted(os.listdir(place)) if place.is_dir() else []
         if names:
@@ -101,9 +101,9 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
             if room < 0:
                 raise ValueError(f"the agents in the tools' folders are over {MOST_BYTES // 1024 ** 2} MiB, too much to import from. Move some of them out.")
             linked = _is_link(path)
-            if not linked and path.is_dir() or path.suffix != _suffix(fmt):
+            if not linked and path.is_dir() or path.suffix != FORMATS[fmt].suffix:
                 taken.setdefault(rel.casefold(), []).append(rel)
-                below += not linked and path.is_dir() and fmt not in ("codex", "gemini")  # those two read no folder in it
+                below += not linked and path.is_dir() and FORMATS[fmt].subfolders
                 continue
             try:
                 data, mode = ((_read(_inside(root, rel)) or "").encode(), 0) if linked else _contents(path, MOST_SOURCE)
@@ -132,14 +132,6 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
     return [offer for offer in offers if offer], left
 
 
-def _folder(root: Path, fmt: str) -> str:
-    return CODEX_FOLDER if fmt == "codex" else _at(root, MARKDOWN_FOLDERS[fmt])
-
-
-def _suffix(fmt: str) -> str:
-    return ".toml" if fmt == "codex" else ".md"
-
-
 def _offer(
     root: Path, tools: list[str], own: Agent | None, files: list[Original], taken: dict[str, list[str]], claimed: set[tuple[str, str]], left: list[str],
 ) -> Found | None:
@@ -152,7 +144,7 @@ def _offer(
     def in_the_way(tool: str) -> bool:
         """Whether a file that would stay is where this agent's copy goes, or has its name."""
         mine = {file.rel for file in files if file.tool == tool}
-        places = [f"{_folder(root, fmt)}/{name}{_suffix(fmt)}".casefold() for fmt in TOOLS[tool][1]]
+        places = [_copy_path(root, fmt, name).casefold() for fmt in TOOLS[tool][1]]
         return (tool, name) in claimed or any(rel not in mine for place in places for rel in taken.get(place, ()))
 
     for tool in dict.fromkeys(file.tool for file in files):

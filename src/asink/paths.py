@@ -14,22 +14,37 @@ import stat
 import sys
 import time
 from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path, PurePath, PureWindowsPath
 
-MARKDOWN_FOLDERS = {
-    "claude": ".claude/agents",
-    "cursor": ".cursor/agents",
-    "grok": ".grok/agents",
-    "gemini": ".gemini/agents",
-    "antigravity": ".agents/agents",
+
+@dataclass(frozen=True)
+class Format:
+    """A form that a tool reads agents in: where, and what's special about a copy there. What it can enforce is in source.py's LIMITS."""
+    folder: str
+    home: str = ""  # the folder in your home folder, if it's another one there
+    suffix: str = ".md"
+    fields: tuple[str, ...] = ()  # lines every copy has, below its name and description
+    model: str | None = "inherit"  # what a copy says if you give no model, or None for no such line
+    subfolders: bool = True  # whether the tool finds agents in folders below this one too
+    own_names: tuple[str, ...] = ()  # agents of the tool's own, which one of yours with the name would replace
+
+
+FORMATS = {
+    "claude": Format(".claude/agents"),
+    "cursor": Format(".cursor/agents"),
+    "grok": Format(".grok/agents"),
+    "gemini": Format(".gemini/agents", fields=("kind: local",), subfolders=False),
+    "antigravity": Format(".agents/agents", home=".gemini/config/agents"),
+    "codex": Format(".codex/agents", suffix=".toml", model=None, subfolders=False),
 }
-CODEX_FOLDER = ".codex/agents"
+MARKDOWN_FOLDERS = {fmt: form.folder for fmt, form in FORMATS.items() if form.suffix == ".md"}
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
 # The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
 # files leave out, so that git takes all of it.
 PACKAGES = ".asink/agent-packages"
 # Each tool, as named in config.toml: its name on screen, the formats it reads agents in
-# (a key of MARKDOWN_FOLDERS, or "codex"), and the settings files that hold its hooks. Grok Build
+# (keys of FORMATS), and the settings files that hold its hooks. Grok Build
 # comes as a Terminal UI, which reads .grok/, and an Agents Window, the former Cursor, which reads .cursor/.
 TOOLS = {
     "claude-code": ("Claude Code", ["claude"], [".claude/settings.json"]),
@@ -38,8 +53,11 @@ TOOLS = {
     "grok-build": ("Grok Build", ["cursor", "grok"], [".grok/hooks/asink.json", ".cursor/hooks.json"]),
     "antigravity": ("Antigravity", ["antigravity"], [".agents/hooks.json"]),
 }
-# In your home folder, Antigravity reads its agents and hooks from ~/.gemini/config/, not ~/.agents/.
-HOME_PATHS = {".agents/agents": ".gemini/config/agents", ".agents/hooks.json": ".gemini/config/hooks.json"}
+# Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once
+# you choose it, so an upgrade changes nothing for a project that doesn't use it.
+FIRST_TOOLS = ("claude-code", "codex", "gemini-cli", "grok-build", "antigravity")
+# What a tool reads from another place in your home folder. Antigravity's hooks are in ~/.gemini/config/ there too, not ~/.agents/.
+HOME_PATHS = {form.folder: form.home for form in FORMATS.values() if form.home} | {".agents/hooks.json": ".gemini/config/hooks.json"}
 
 # The hooks init adds: each tool's settings file, the events that run a sync, and
 # the tool calls each event matches (None matches all).
@@ -147,9 +165,20 @@ def shown(text: str, root: Path) -> str:
     return re.sub(r"(?<![\w/\\~])\.(?=[a-z])", "~/.", text) if is_home(root) else text  # not in C:\Users\sam\.claude
 
 
-def _copy_folders(root: Path) -> tuple[str, ...]:
-    """Where each tool reads its agents."""
-    return (*(_at(root, folder) for folder in MARKDOWN_FOLDERS.values()), CODEX_FOLDER)
+def formats_for(tools: Collection[str]) -> list[str]:
+    """The formats of FIRST_TOOLS, chosen or not, and of each tool added since that's among these."""
+    used = {fmt for tool, (_, formats, _) in TOOLS.items() if tool in FIRST_TOOLS or tool in tools for fmt in formats}
+    return [fmt for fmt in FORMATS if fmt in used]
+
+
+def _copy_folders(root: Path, tools: Collection[str] | None = None) -> tuple[str, ...]:
+    """Where each tool reads its agents. Given the tools in config.toml, only the folders of formats_for."""
+    return tuple(_at(root, FORMATS[fmt].folder) for fmt in formats_for(TOOLS if tools is None else tools))
+
+
+def _copy_path(root: Path, fmt: str, stem: str) -> str:
+    """Where an agent's copy goes in a format."""
+    return f"{_at(root, FORMATS[fmt].folder)}/{stem}{FORMATS[fmt].suffix}"
 
 
 def _apply(root: Path, changes: dict[str, str | None], modes: dict[str, int] | None = None, later: Collection[str] = ()) -> list[str]:

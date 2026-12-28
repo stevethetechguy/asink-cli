@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from .paths import FLAT_HOOK_FILE, HOOK_FILES, TOOLS, _apply, _check_way, _contents, _from_home, _inside, _is_link, _message, _named, _remove, _short, _start, check_version, escaped, project_here, shown
-from .source import NAME, NEWER, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, parse_sections
+from .source import NAME, NEWER, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, not_yet, parse_sections
 
 WINDOWS = os.name == "nt"  # where hooks don't run yet: finding your home folder there without the environment isn't settled
 SCRIPTS = ".asink/hooks"  # the files your hooks run
@@ -156,8 +156,8 @@ def check_hooks(hooks: list[Hook], tools: list[str]) -> None:
         if untested := [tool for tool in goes if tool not in SHELL_TOOLS]:
             rest = [tool for tool in dict.fromkeys(hook.tools or tools) if tool in SHELL_TOOLS]
             raise ValueError(
-                f"{SOURCE}: [hooks.{hook.name}]: asink doesn't add hooks to {' or '.join(TOOLS[tool][0] for tool in untested)} yet, since they haven't been tested there. "
-                + (f"Leave it out with tools = {json.dumps(rest)}." if rest else "Give the hook another tool, or remove it.")
+                f"{SOURCE}: [hooks.{hook.name}]: {not_yet(untested, 'add hooks to')}, since they haven't been tested there. "
+                + (f"Leave {'it' if len(untested) == 1 else 'them'} out with tools = {json.dumps(rest)}." if rest else "Give the hook another tool, or remove it.")
             )
     for tool in tools:
         hooks_for(tool, hooks)
