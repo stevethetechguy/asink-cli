@@ -57,7 +57,9 @@ SETTINGS = {
 SSH_OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no"
 _WORD = r"""(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'\\;&|<>()`])+"""  # in a shell's command
 SSH_PROGRAM = re.compile(rf"\s*(?:[A-Za-z_]\w*=(?:{_WORD})?\s+)*({_WORD})(?=\s|\Z)", re.DOTALL)
-FETCH = ("fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none")
+FETCH = ("fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head")
+WITHOUT_CONTENTS = "--filter=blob:none"
+NOT_LISTED = "does not allow request for unadvertised object"  # git's words for a server that gives only what a branch or tag leads to
 KINDS = {"120000": "a link", "040000": "a folder", "160000": "another repository"}  # what isn't a file, by git's number for it
 
 
@@ -174,22 +176,24 @@ class Git:
             raise ValueError("links need git, and it isn't installed. See https://git-scm.com.")
         if not ps:
             raise ValueError(NEEDS_PS)
-        self.git, self.ps, self.kind = git, ps, "sha1"
+        self.git, self.ps, self.name = git, ps, "sha1"
         kept = {name: value for name, value in os.environ.items() if name in KEPT or not name.startswith("GIT_")}
         self.env = kept | VARIABLES | {"PATH": path}
         self.env.pop("LANGUAGE", None)  # which git would tell the server, whatever LC_ALL says
         self._memory(0)  # before git starts, that ps works
 
-    def start(self, commit: str = "") -> None:
-        """Make the empty repository, for commits with ids as long as this one: git can't fetch from one kind of repository into the other."""
-        self.env["GIT_DEFAULT_HASH"] = self.kind = "sha256" if len(commit) == 64 else "sha1"
+    def start(self, commit: str = "", name: str = "") -> None:
+        """Make the empty repository, for commits with ids as long as this one: git can't fetch from one kind of repository into the other. With a name, it's
+        another one."""
+        self.env["GIT_DEFAULT_HASH"] = kind = "sha256" if len(commit) == 64 else "sha1"
+        self.name = name or kind
         self.run("init", "--quiet", "--bare", "--template=")
 
     def run(self, *args: str, fine: tuple[int, ...] = (0,)) -> bytes:
         """What git prints. An error if it ends with one, or goes over a limit. Either way, nothing it started in its group is left running. It prints to
         files, not pipes, so a process that did leave can't keep asink waiting."""
         settings = [part for name, value in SETTINGS.items() for part in ("-c", f"{name}={value}")]
-        command = [self.git, f"--git-dir={os.path.join(self.folder, self.kind)}", *settings, *args]
+        command = [self.git, f"--git-dir={os.path.join(self.folder, self.name)}", *settings, *args]
         with tempfile.TemporaryFile(dir=self.folder) as out, tempfile.TemporaryFile(dir=self.folder) as err:
             process = subprocess.Popen(  # in a session of its own, which has no terminal
                 command, cwd=self.folder, env=self.env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
@@ -283,18 +287,20 @@ def read(address: str, rev: str = "", locked: str = "", say: Callable[[str], Non
         real = _visit(git, "ls-remote", "--get-url", "--", address).decode("utf-8", "replace").removesuffix("\n")  # which visits nobody
         elsewhere = _without_login(real) != _without_login(address)
         say(f"Reading {address}" + (f" (your git settings: {_shown(real)})" if elsewhere else ""))
-        commit, name = (given, given) if given else _find(git, rev, locked)
+        commit, listed, name = (given, given, given) if given else _find(git, rev, locked)
         if len(commit) == 64 and not given:
             git.start(commit)
         try:
-            _visit(git, *FETCH, "--", address, commit)
+            _visit(git, *FETCH, WITHOUT_CONTENTS, "--", address, listed)
         except CantRead as error:
             if given and "not our ref" in error.rows[0]:
                 raise ValueError(f"{address} has no commit {rev}.") from None
+            if given and NOT_LISTED in error.rows[0]:
+                raise ValueError(f"{address} only gives the newest commit of a branch or tag. Give a tag or branch instead, or clone the repository and add its folder.") from None
             raise
         if _visit(git, "cat-file", "-t", commit) != b"commit\n":
             raise ValueError(f"{rev} isn't a commit in {address}, and doesn't lead to one.")
-        return Found(address, _files(git, commit), re.split("[/:]", address)[-1].removesuffix(".git"), commit, name)
+        return Found(address, _files(git, commit, listed), re.split("[/:]", address)[-1].removesuffix(".git"), commit, name)
 
 
 def _visit(git: Git, *args: str) -> bytes:
@@ -340,15 +346,17 @@ def _safe_ssh(command: str) -> str:
     return f"{command[:found.end()]} {SSH_OPTIONS}{command[found.end():]}"
 
 
-def _find(git: Git, rev: str, locked: str) -> tuple[str, str]:
-    """The commit that rev leads to, and git's full name for it. A tag comes before a branch, as in git."""
+def _find(git: Git, rev: str, locked: str) -> tuple[str, str, str]:
+    """The commit that rev leads to, the id to ask the server for, and git's full name for rev. A tag comes before a branch, as in git. The id is an annotated
+    tag's own, if it's one, since a plain ssh server gives only what it lists by name."""
     names = [locked] if locked else [f"refs/tags/{rev}", f"refs/heads/{rev}"] if rev else ["HEAD"]
     asked = [name for each in names for name in ((f"{each}^{{}}", each) if each.startswith("refs/tags/") else (each,))]  # ^{} is what a tag leads to
     listed = _visit(git, "ls-remote", "--", git.address, *asked).decode("utf-8", "replace")
     there = {name: commit for commit, _, name in (line.partition("\t") for line in listed.split("\n")) if COMMIT.fullmatch(commit)}
     for name in asked:  # exactly these: git also lists each that ends like one
         if name in there:
-            return there[name], "" if name == "HEAD" else name.removesuffix("^{}")
+            whole = name.removesuffix("^{}")
+            return there[name], there.get(whole, there[name]), "" if name == "HEAD" else whole
     if locked:
         kind = "tag" if locked.startswith("refs/tags/") else "branch"
         raise ValueError(f"{rev} isn't a {kind} there any more. Set rev to another version, then run asink update.")
@@ -358,22 +366,28 @@ def _find(git: Git, rev: str, locked: str) -> tuple[str, str]:
     raise ValueError(f"{git.address} has no commits on its default branch.")
 
 
-def _files(git: Git, commit: str) -> dict[str, bytes]:
-    """The bytes of those of FILES that a commit has. A config.toml counts only beside an agents.toml, as in read_files."""
-    listed = {}
+def _files(git: Git, commit: str, listed: str) -> dict[str, bytes]:
+    """The bytes of those of FILES that a commit has. A config.toml counts only beside an agents.toml, as in read_files. listed is as _find gives it."""
+    there = {}
     for entry in _visit(git, "ls-tree", "-z", commit, *FILES).decode("utf-8", "replace").split("\0")[:-1]:
         about, _, name = entry.partition("\t")
-        listed[name] = about.split()
+        there[name] = about.split()
     ids = {}
     for name in FILES:
-        if name in listed and name.replace("config", "agents") in listed:
-            number, _, ids[name] = listed[name]
+        if name in there and name.replace("config", "agents") in there:
+            number, _, ids[name] = there[name]
             if not number.startswith("100"):
                 raise ValueError(f"{name} in {git.address} is {KINDS.get(number, 'something else')}, not a file, so asink won't read it.")
     # A server that can't leave contents out has sent them already, and may refuse to send a file on its own. This only looks: it downloads nothing.
     looked = _visit(git, "rev-list", "--objects", "--missing=print", commit, "--", *ids).decode() if ids else ""
     if missing := {line[1:] for line in looked.splitlines() if line.startswith("?")} & set(ids.values()):
-        _visit(git, *FETCH, "--", git.address, *sorted(missing))
+        try:
+            _visit(git, *FETCH, WITHOUT_CONTENTS, "--", git.address, *sorted(missing))
+        except CantRead as error:
+            if NOT_LISTED not in error.rows[0]:
+                raise
+            git.start(commit, "whole")  # it left them out, and won't give them one by one either. So once more, with everything in that commit.
+            _visit(git, *FETCH, "--", git.address, listed)
     for name, one in ids.items():
         if int(_visit(git, "cat-file", "-s", one)) > MOST_SOURCE:
             raise ValueError(f"{name} in {git.address} is over 1 MiB, more than asink reads.")

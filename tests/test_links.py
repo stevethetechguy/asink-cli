@@ -1031,6 +1031,30 @@ def test_a_repository_is_read_by_ssh(server, sshd, filters, agent):
 
 
 @not_on_windows
+@pytest.mark.parametrize("filters", ["false", "true"])
+@pytest.mark.parametrize("kind", ["sha1", "sha256"])
+def test_a_plain_ssh_server_gives_what_a_branch_or_tag_names(server, sshd, monkeypatch, kind, filters):
+    # sshd as it comes keeps git from its newer protocol, so git gives only what it lists. If it can also leave contents out, it won't give them alone after that.
+    use, folder, address = sshd[1], server.root / "mine", sshd[0].removesuffix("my-agents") + "mine"
+    use()
+    old, noted, tagged, newest = (commit(folder, {"agents.toml": text, "other": text * 9}, kind) for text in (b"old", b"noted", b"tagged", b"newest"))
+    git_at(folder, "config", "uploadpack.allowFilter", filters)
+    git_at(folder, "tag", "--annotate", "-m", "x", "v1", noted)
+    git_at(folder, "tag", "--annotate", "-m", "x", "v1-again", "v1")  # a tag of a tag
+    git_at(folder, "tag", "v2", tagged)
+    for rev, one, text, name in [
+        ("", newest, b"newest", ""), ("main", newest, b"newest", "refs/heads/main"), (newest, newest, b"newest", newest), ("v2", tagged, b"tagged", "refs/tags/v2"),
+        ("v1", noted, b"noted", "refs/tags/v1"), ("v1-again", noted, b"noted", "refs/tags/v1-again"),
+    ]:
+        assert read(address, rev)[0] == links.Found(address, {"agents.toml": text}, "mine", one, name)
+    for one in (old, noted):
+        assert refused(address, one) == f"{address} only gives the newest commit of a branch or tag. Give a tag or branch instead, or clone the repository and add its folder."
+    monkeypatch.setattr(links, "MOST_FILE", 1024 ** 2)
+    commit(folder, {"agents.toml": b"x", "other": os.urandom(1_200_000)})
+    assert refused(address) == f"reading {address} took a file of over 1 MB, so asink stopped it"
+
+
+@not_on_windows
 def test_a_server_ssh_doesnt_know_gets_no_key(sshd, tmp_path):
     address, use, log = sshd
     unknown = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Connect to it once with ssh, or use the https address."

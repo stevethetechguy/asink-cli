@@ -2527,10 +2527,10 @@ asink runs the git you have. [`08-links-sequence.puml`](diagrams/08-links-sequen
 1. **Find git.** asink takes the project's folders, the active virtual environment's and relative ones off the PATH. It looks for git in what's left, and gives git the same PATH (F2). So neither git nor the `ssh` or login helper that git starts can come from a cloned project. "The project" is the one you're in, with `--global` too, and never your whole home folder. asink finds `ps` on that PATH too. If it's missing, fails or gives no usable answer, links are an error. Small Linux containers often lack it, so the error names what to install: `asink: links need ps, to limit how much memory git uses. Install it first: the package is often called procps.`
 2. **Make an empty repository** in a temporary folder. Every command below runs there with `--git-dir`, never in your project. A project's own `.git/config` can name a program to run, and in a test it ran.
 3. **Check your settings for one mistake** (F3): `git config -z --get-regexp '^(url\..*\.insteadof|core\.sshcommand)$'`. A `url.<...>.insteadOf` that ends inside the address's host name can add your login for one host to another: `https://github.com` with no `/` also matches `https://github.com.evil.example`. asink stops, and names that setting without the login. It also stops if git gives any error here, and never takes one as "none found". The message: `git would treat github.com.evil.example as github.com, and could send it your login. In your git settings, add a / to the end of insteadOf = https://github.com`.
-4. **Ask which commit:** `git ls-remote -- <address>`, with `HEAD`, or with `refs/tags/<rev>`, `refs/tags/<rev>^{}` and `refs/heads/<rev>`. Only a line with exactly that name counts: asked for `HEAD`, Codeberg also lists `refs/pull/4320/HEAD`. A full commit id skips this step.
-5. **Fetch that one commit without the files' contents:** `git fetch --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head --filter=blob:none -- <address> <commit>`.
+4. **Ask which commit:** `git ls-remote -- <address>`, with `HEAD`, or with `refs/tags/<rev>`, `refs/tags/<rev>^{}` and `refs/heads/<rev>`. Only a line with exactly that name counts: asked for `HEAD`, Codeberg also lists `refs/pull/4320/HEAD`. A full commit id skips this step. An annotated tag has an id of its own beside the commit's. asink then asks for the tag's, and records the commit ([Plain `ssh` servers](#plain-ssh-servers)).
+5. **Fetch that one commit without the files' contents:** `git fetch --depth=1 --no-tags --no-recurse-submodules --no-write-fetch-head --filter=blob:none -- <address> <id>`.
 6. **List the four names a package can have:** `git ls-tree`. Each must be a plain file. A link, a folder or a submodule is an error.
-7. **Fetch those files alone:** `git fetch` again, with the files' ids. Then ask for each one's size with `git cat-file -s`, and read it with `git cat-file blob` only if it's under 1 MiB (F9).
+7. **Fetch those files alone:** `git fetch` again, with the files' ids. It asks only for those that `git rev-list --objects --missing=print` says aren't there, since a server that can't leave contents out has sent them already. Then ask for each one's size with `git cat-file -s`, and read it with `git cat-file blob` only if it's under 1 MiB (F9).
 8. **Delete the temporary folder,** also after an error, Ctrl+C, a closed terminal or `SIGTERM`.
 
 **`update` does all of it each time, even if the commit is the locked one** (F4), and compares the text. It takes about a second for each package. So it also finds text in the project that never came from the package, even if someone changed the lock to match:
@@ -2542,6 +2542,16 @@ my-agents: still at 3f9c2ab04d1c, but the text in this project isn't what's ther
 Then come the differences and the question, as for any update. asink says this only if an agent in the project's text isn't exactly so in that commit. If you only chose other agents in `agents`, nobody changed anything. With this line, there's no `SAME VERSION` row, since the package is the same.
 
 Nothing is ever checked out, so nothing in the package runs: no hook, filter, submodule or link.
+
+##### Plain `ssh` servers
+
+A server of your own, with `sshd` as it comes, doesn't pass on git's newer protocol. Then git gives only what it lists by name: the newest commit of each branch, and each tag. In the first tests, GitHub, GitLab, Codeberg and Bitbucket had no such limit. Tested with a local `sshd`:
+
+| What you ask for there | What happens |
+|---|---|
+| No `rev`, a branch or a tag | Works. For an annotated tag, that's because asink asks for the tag's own id: git refuses the commit it leads to, unless a branch or another tag names that too. |
+| A commit id that no branch or plain tag names | An error: `<address> only gives the newest commit of a branch or tag. Give a tag or branch instead, or clone the repository and add its folder.` |
+| Any of these, if the server also has `uploadpack.allowFilter` on | It leaves the contents out, then refuses to give one file. asink reads that commit once more with everything in it, under the same limits. |
 
 **What asink sets for git,** each time:
 
@@ -2570,7 +2580,7 @@ Nothing is ever checked out, so nothing in the package runs: no hook, filter, su
 |---|---|
 | 60 seconds | asink stops git and everything it started |
 | 300 MB of memory, for git and what it started | Looked up with `ps` every 0.2 seconds, which takes 20 ms. macOS has no limit that works. A quick answer can go somewhat over it. |
-| 20 MB for any file git writes, its messages too | A limit that git inherits, so it holds even if asink is gone. `fetch.unpackLimit=1` keeps each fetch in one file: without it, git wrote 30 MB as separate ones. |
+| 20 MB for any file git writes, its messages too | A limit that git inherits, so it holds even if asink is gone. `fetch.unpackLimit=1` keeps each fetch in one file: without it, git wrote 30 MB as separate ones. A fetch that leaves contents out is one file anyway, so there it's a second guard. |
 | 1 MiB for each of the package's files | Its size is asked first, since 400 KB on the way can be 400 MB |
 
 git and all it starts run apart from your terminal, as one group, so asink can stop all of it. What git prints goes to files, so a process that's left can't keep asink waiting.
@@ -2602,6 +2612,8 @@ The agents' text goes into files you commit, as the question says. So agents fro
 | The tag or branch isn't there any more | An error that names it, also if a branch now has the tag's name: `v1.0.0 isn't a tag there any more. Set rev to another version, then run asink update.` The agents copied from it still work. |
 | You changed `git` or `rev` and forgot `update` | `sync` and `check` stop, as above |
 | `ssh` doesn't know the server yet | It stops before it offers your key. Connect once with `ssh`, or use the `https` address. |
+| The server's `ssh` key isn't the one `ssh` has for it | It stops before it offers your key, and says to find out why first. git's last words are the same as for a server it doesn't know, so asink looks for `HOST IDENTIFICATION HAS CHANGED` in what `ssh` says. |
+| A server of your own gives only branches and tags | [Plain `ssh` servers](#plain-ssh-servers), above |
 | Your `ssh` key has a passphrase | It stops, since nothing can ask. Run `ssh-add` first. |
 | It has both `agents.toml` and `.asink/agents.toml` | An error, as for a folder. A link can't say which one you mean, so clone the repository and add the folder you want. |
 | It's too big or too slow | It stops at the limit, and says which |
@@ -2613,12 +2625,12 @@ One message covers the first three:
 
 ```text
 asink: my-agents: can't read https://github.com/you/my-agents, so it stays as it is. The agents copied from it still work.
-  Git or the server said: could not read Username for 'https://github.com': terminal prompts disabled
+  Git or the server said: unable to get password from user
   You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:
   git ls-remote https://github.com/you/my-agents
 ```
 
-`Git or the server said` is git's last line, escaped, up to 200 characters. A server can put any words there (F10). If it has what may be a key, asink shows none of it: `What git or the server said isn't shown, in case it has a key.` The command below it shows you the rest.
+`Git or the server said` is the line that says what went wrong, escaped, up to 200 characters. It's git's last one. After an `ssh` error, git always ends with the same three lines, from `Could not read from remote repository` on, so it's the one before those. A server can put any words there (F10). If it has what may be a key, asink shows none of it: `What git or the server said isn't shown, in case it has a key.` The command below it shows you the rest.
 
 If the lock or the package's text here is gone as well, the first line says to put that file back with git, [as for a folder](#when-somethings-wrong).
 
@@ -2726,6 +2738,17 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | Drop the `GIT_*` variables | Keep those about how you connect, or some people's logins stop working |
 | Stop at the locked commit | Then a changed text with a changed lock got `nothing new` (F4) |
 
+**And while it was built,** with git 2.47 and 2.50:
+
+| The design said | What's true |
+|---|---|
+| Fetch the commit that `ls-remote` gives | A plain `ssh` server refuses an older one, so an annotated tag there didn't work. asink asks for the tag's id. |
+| Fetch the four files alone | A server that can't leave contents out has sent them already, and may refuse to give one alone. So asink looks first at what's missing. |
+| Without a login, git says `could not read Username` | With `credential.interactive=false`, it says `unable to get password from user` |
+| git's last line says what went wrong | Not after an `ssh` error: it's always `and the repository exists.` |
+| An `ssh` server it doesn't know is one case | One whose key has changed ends in the same words, and needs other advice |
+| `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
+
 **Where a simpler rule than the review's does the same:**
 - **F6:** `update` asks for the lock's full name, so a tag that became a branch is just gone. There's no second kind of `MOVED`.
 - **F9:** where the system has a file limit that git inherits, it replaces watching the folder.
@@ -2765,7 +2788,7 @@ A later source, such as a website where people share agents, isn't designed here
 
 | Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
-| Links (`links.py`, new) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked)` gives the commit, `rev`'s full name and the files' bytes | `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
+| Links (`links.py`, new) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
 | Packages, more of it | Chooses between a folder and a link, and says `MOVED` and `NEW SOURCE`. | As in step 1 | Links | none | As in step 1 |
 | Source reader, more of it | Knows `git`, `rev` and `commit`, and refuses an address that isn't in the closed form. | As in step 1 | none | The address's form. It's here since `sync` and `check` need it, and they never load Links. | As in step 1 |
 
