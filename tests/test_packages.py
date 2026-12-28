@@ -710,7 +710,7 @@ files = {{ "agents.toml" = "{source.text_sum((shop / TEXT).read_text())}" }}
     monkeypatch.chdir(blog)
     asked["choose"] = ["tester"]
     assert run("add", "../my-agents")[0] == 0
-    assert (blog / ".asink/agents.toml").read_text() == f'\n{SECTION}agents = ["tester"]\n'
+    assert (blog / ".asink/agents.toml").read_text() == '\n[packages.my-agents]\nagents = ["tester"]\npath = "../my-agents"\n'
     assert (blog / TEXT).read_text() == TESTER
     assert not (blog / ".claude/agents/reviewer.md").exists()
 
@@ -1542,7 +1542,7 @@ def test_add_leaves_out_a_name_you_have(dev, asked, run):
     make(dev / "shop", own=agent_with("", "tester"))
     code, out, _ = run("add", "../my-agents")
     assert code == 0 and "left out  tester, since you have an agent with that name\n" in out
-    assert (dev / "shop/.asink/agents.toml").read_text().endswith(f'{SECTION}agents = ["reviewer"]\n')
+    assert (dev / "shop/.asink/agents.toml").read_text().endswith('[packages.my-agents]\nagents = ["reviewer"]\npath = "../my-agents"\n')
     package(dev / "more", REVIEWER, about=None)
     code, out, err = run("add", "../more")
     assert code == 1 and "left out  reviewer, since you have an agent with that name, from my-agents\n" in out and "there's nothing to add: every agent is left out." in err
@@ -1960,7 +1960,7 @@ def test_add_leaves_out_an_agent_for_none_of_your_tools(dev, asked, run):
     package(dev / "my-agents", REVIEWER, agent_with("tools = ['gemini-cli', 'claude-code']", "helper"), agent_with("", "free"))
     code, out, _ = run("add", "../my-agents")
     assert code == 0 and "left out  reviewer, since none of your tools can keep its limits\nleft out  helper, which is only for Gemini CLI and Claude Code\n" in out
-    assert asked["checked"] == ["free"] and (root / ".asink/agents.toml").read_text() == f'\n{SECTION}agents = ["free"]\n'
+    assert asked["checked"] == ["free"] and (root / ".asink/agents.toml").read_text() == '\n[packages.my-agents]\nagents = ["free"]\npath = "../my-agents"\n'
     # And if that's all of them, there's nothing to say yes to.
     package(dev / "more", TESTER, about=None)
     before, asked["question"] = snapshot(dev), None

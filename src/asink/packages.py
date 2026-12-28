@@ -542,11 +542,11 @@ def _will_say(changes: dict[str, dict]) -> list[str]:
 
 
 def _with_package(source: str, package: Package) -> str:
-    """agents.toml with a package's section at its end, and those of _settled for its agents. A link is the last line, for the reason in _with_changes."""
+    """agents.toml with a package's section at its end, and those of _settled for its agents. Its source is the last line, for the reason in _with_changes."""
     origin, agents = package.origin, f"agents = {json.dumps(package.agents)}\n" if package.agents else ""
     rev = f"rev = {_string(origin.rev)}\n" if origin.rev else ""
-    fields = f"{agents}{rev}git = {_string(origin.git)}\n" if origin.git else f"path = {_string(origin.path)}\n{agents}"
-    return _with_changes(source, package.changes, f"[packages.{package.name}]\n{fields}")
+    where = f"git = {_string(origin.git)}" if origin.git else f"path = {_string(origin.path)}"
+    return _with_changes(source, package.changes, f"[packages.{package.name}]\n{agents}{rev}{where}\n")
 
 
 def _with_changes(source: str, changes: dict[str, dict], *sections: str) -> str:

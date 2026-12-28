@@ -1241,6 +1241,31 @@ def test_links_that_two_branches_added_are_both_there_after_a_merge(server, dev,
     assert asink("sync")[0] == 0 and check(root) == [] and [package.origin.rev for package in source.read_packages(root)] == ["v1.0.0"] * 2
 
 
+@pytest.mark.parametrize("kinds", [("folder", "folder"), *(pytest.param(kinds, marks=not_on_windows) for kinds in [("folder", "link"), ("link", "folder"), ("link", "link")])], ids="-".join)
+def test_the_same_choice_in_two_branches_is_there_twice_after_a_merge(request, dev, asked, asink, kinds):  # noqa: F811
+    # Of two sections that end with the same line, git keeps it once. Without it, one package would count as if you had chosen all of its agents.
+    root, typed = dev / "shop", {}
+    git_at(root, "init", "-q", "-b", "main"), git_at(root, "add", "-A"), git_at(root, "commit", "-qm", "x")
+    asked["choose"] = ["reviewer"]
+    for name, kind in zip(("api", "docs"), kinds):
+        agents = [REVIEWER.replace("Reviews code", f"Reviews the {name}"), TESTER]
+        if kind == "link":
+            server = request.getfixturevalue("server")
+            shared(server, *agents, about="", name=name)
+            git_at(server.root / name, "tag", "v1.0.0")
+            typed[name] = f"{server.address.replace('my-agents', name)}@v1.0.0"
+        else:
+            write(dev / name / "agents.toml", "\n".join(agents))
+            typed[name] = f"../{name}"
+        git_at(root, "checkout", "-qb", name, "main")
+        assert asink("add", typed[name])[0] == 0
+        git_at(root, "add", "-A"), git_at(root, "commit", "-qm", "x")
+    with pytest.raises(subprocess.CalledProcessError):
+        git_at(root, "merge", "-q", "api")
+    write(root / ".asink/agents.toml", re.sub(r"(?m)^(<<<<<<<|=======|>>>>>>>).*\n", "", (root / ".asink/agents.toml").read_text()))
+    assert {package.name: (str(package.origin), package.agents) for package in source.read_packages(root)} == {name: (origin, ("reviewer",)) for name, origin in typed.items()}
+
+
 # asink update: packages.py.
 
 
