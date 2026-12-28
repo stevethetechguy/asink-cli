@@ -61,7 +61,8 @@ TOOLS = {
     "opencode": ("OpenCode", ["opencode"], []),  # it runs only plugins, in JavaScript, so no command of asink's
 }
 # Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once
-# you choose it, so an upgrade changes nothing for a project that doesn't use it.
+# you choose it, so an upgrade changes nothing for a project that doesn't use it. Each of its forms needs a line in fields that no other form has,
+# since you may have put another tool's copies in its folder yourself, and asink takes out only its own.
 FIRST_TOOLS = ("claude-code", "codex", "gemini-cli", "grok-build", "antigravity")
 # What a tool reads from another place in your home folder. Antigravity's hooks are in ~/.gemini/config/ there too, not ~/.agents/.
 HOME_PATHS = {form.folder: form.home for form in FORMATS.values() if form.home} | {".agents/hooks.json": ".gemini/config/hooks.json"}
@@ -470,6 +471,12 @@ def _inside(root: Path, rel: str) -> Path:
     if ".git" in (part.casefold() for part in place.relative_to(project).parts):  # .GIT too, where it's the same folder
         raise ValueError(f"{_named(rel)} leads to {_named(place.relative_to(project).as_posix())}, among git's own files, through a symlink, so asink won't touch it.")
     return place
+
+
+def in_another_project(root: Path, place: Path) -> bool:
+    """Whether a place that links lead to from root is in another project with an .asink/, whose own asink looks after the copies there."""
+    top, own = _real(root), _real(root / ".asink").parent  # which may be your dotfiles
+    return any(os.path.lexists(above / ".asink") for above in place.parents if above != own and not top.is_relative_to(above))
 
 
 def _write(root: Path, rel: str, text: str, mode: int | None = None, lasting: bool = False) -> None:

@@ -111,6 +111,31 @@ def test_dropping_opencode_removes_its_copies_from_your_home_folder(home):  # no
     assert sorted(cli.sync(home)) == ["removed .config/opencode/agents/demo-qa.md", "wrote .codex/agents/demo-qa.toml"]
 
 
+@pytest.mark.parametrize("link, to", [(".config/opencode", "opencode"), (".config/opencode/agents", "opencode/agents"), (".config/opencode/agents/demo-qa.md", "opencode/agents/demo-qa.md")])
+def test_dropping_opencode_removes_its_copies_from_your_dotfiles(home, link, to):  # noqa: F811
+    # The folder a link leads to has an .asink/ here, but that's the one of your home folder.
+    dotfiles = home / "dotfiles"
+    for place, target in ((".asink", ".asink"), (link, to)):
+        (dotfiles / target).parent.mkdir(parents=True, exist_ok=True)
+        if not target.endswith(".md"):
+            (dotfiles / target).mkdir()
+        symlink(home / place, dotfiles / target)
+    write(home / ".asink/agents.toml", QA)
+    set_tools(home, "opencode")
+    assert cli.sync(home) == ["wrote .config/opencode/agents/demo-qa.md"] and (dotfiles / "opencode/agents/demo-qa.md").exists()
+    set_tools(home, "claude-code")
+    assert "removed .config/opencode/agents/demo-qa.md" in cli.sync(home) and not os.path.lexists(home / ".config/opencode/agents/demo-qa.md")
+
+
+def test_dropping_opencode_leaves_a_copy_you_edited(tmp_path):
+    root = upgraded(tmp_path, QA, BUILDER)
+    cli.init(root, [*FIRST, "opencode"])
+    edited = root / FOLDER / "demo-qa.md"
+    write(edited, edited.read_text(encoding="utf-8") + "Mine.\n")
+    set_tools(root, *FIRST)
+    assert cli.sync(root) == [f"removed {FOLDER}/demo-builder.md"] and cli.sync(root) == cli.check(root) == [] and edited.exists()
+
+
 # What it can't be given.
 
 
@@ -362,3 +387,52 @@ def test_a_limited_agent_of_claude_codes_that_opencode_would_find_through_a_link
         cli.sync(root)
     set_tools(root, "claude-code")
     assert cli.check(root) == []
+
+
+# What people had in OpenCode's folder before asink knew it.
+
+
+@pytest.mark.parametrize("how", ["linked", "copied", "changed"])
+def test_a_copy_you_put_in_opencodes_folder_yourself_is_left_alone_until_you_choose_it(tmp_path, how):
+    root = upgraded(tmp_path, QA, "[agents.x]\ndescription = 'd'\ninstructions = '''\nFor OpenCode, write:\nmode: subagent\n'''\n")
+    for name in ("demo-qa.md", "x.md"):
+        copy, here = root / ".claude/agents" / name, root / FOLDER / name
+        text = copy.read_text(encoding="utf-8")
+        if how == "linked":
+            symlink(here, copy)
+        else:
+            write(here, text.replace("model: inherit", "mode: subagent") if how == "changed" else text)
+    assert "\nmode: subagent\n" in text
+    before = snapshot(root)
+    assert cli.check(root) == cli.sync(root) == cli.init(root) == [] and snapshot(root) == before
+
+
+@pytest.mark.skipif(os.name == "nt" or not os.geteuid(), reason="every file can be read here")
+@pytest.mark.parametrize("place", [f"{FOLDER}/x.md", FOLDER, ".opencode"])
+def test_what_you_cant_read_in_opencodes_folder_stops_nothing_until_you_choose_it(tmp_path, place):
+    root = upgraded(tmp_path, QA)
+    write(root / FOLDER / "x.md", "Mine.")
+    (root / place).chmod(0)
+    try:
+        assert cli.check(root) == cli.sync(root) == cli.init(root) == []
+    finally:
+        (root / place).chmod(0o755)
+
+
+@pytest.mark.parametrize("link", [".config/opencode", ".config/opencode/agents", ".config/opencode/agents/demo-qa.md"])
+@pytest.mark.parametrize("inside", [True, False])
+def test_a_link_at_home_to_another_projects_copies_is_left_alone_until_you_choose_opencode(home, tmp_path, link, inside):  # noqa: F811
+    other = make_project(home / "dev/shop" if inside else tmp_path / "shop", QA)
+    set_tools(other, "opencode")
+    cli.sync(other)
+    write(home / ".asink/agents.toml", BUILDER)
+    set_tools(home, "claude-code")
+    symlink(home / link, other / link.replace(".config/", "."))
+    before = snapshot(other)
+    assert cli.sync(home) == ["wrote .claude/agents/demo-builder.md"] and cli.check(home) == [] and snapshot(other) == before
+
+
+def test_each_tool_after_the_first_five_has_a_line_that_tells_its_copies_from_other_tools():
+    forms = {fmt: {*form.fields} for fmt, form in paths.FORMATS.items()}
+    for later in (fmt for tool, (_, formats, _) in paths.TOOLS.items() if tool not in FIRST for fmt in formats):
+        assert forms[later] - {line for fmt, lines in forms.items() if fmt != later for line in lines}, later

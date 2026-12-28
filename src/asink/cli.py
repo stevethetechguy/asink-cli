@@ -25,7 +25,8 @@ from .mcp import report_servers, server_notice, sync_servers
 from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
     FORMATS, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
-    _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, formats_for, is_home, shown,
+    _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
+    find_root, formats_for, in_another_project, is_home, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
@@ -190,21 +191,21 @@ def plan(
     current, used = {}, _copy_folders(root, tools)
 
     def leads_away(folder: str, rel: str) -> bool:
-        """Whether to skip rel, since a link takes it out of the project, in the folder of a tool you don't use. asink takes its old copies out of
-        there, but such a link is none of its business. In the folder of a tool you do use, it's an error, here or below."""
+        """Whether to skip rel, since a link takes it out of the project, or into another one, in the folder of a tool you don't use. asink takes its
+        old copies out of there, but such a link is none of its business. In the folder of a tool you do use, it's an error, here or below."""
+        if folder in used:
+            _check_way(root, rel)
+            return False
         try:
-            (_check_way if folder in used else _inside)(root, rel)
+            return in_another_project(root, _inside(root, rel))
         except ValueError:
-            if folder in used:
-                raise
             return True
-        return False
 
     for folder in _copy_folders(root):
         if leads_away(folder, folder):
             continue
         for path in sorted((root / folder).glob("[!.]*")):  # not names that start with a dot: no copy's does, and _write writes those first
-            if not leads_away(folder, rel := f"{folder}/{path.name}"):
+            if not leads_away(folder, rel := f"{folder}/{path.name}") and (folder in used or _old_copy(root, folder, path)):
                 current[rel] = _read(path)
     writes = {rel: text for rel, text in wanted.items() if current.get(rel) != text}
     needed, folded = _check_links(root, wanted), {rel.casefold(): rel for rel in wanted}
@@ -249,6 +250,17 @@ def plan(
     if edited:
         raise Problems([*_say_edited(root, edited, agents, files)])
     return changes
+
+
+def _old_copy(root: Path, folder: str, path: Path) -> bool:
+    """Whether a file in the folder of a tool you don't use is a copy that asink wrote for that tool, and nobody changed. You may have put another
+    tool's copy there yourself, before asink knew this one, and that's yours."""
+    try:
+        text = _read(path)
+    except OSError:  # one you can't read stops nothing
+        return False
+    [fields] = [form.fields for form in FORMATS.values() if _at(root, form.folder) == folder]
+    return generated(text) and not edited_by_hand(text) and {*fields} <= {*text.partition("\n---\n")[0].split("\n")}
 
 
 def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
