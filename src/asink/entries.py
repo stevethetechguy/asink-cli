@@ -23,7 +23,7 @@ from .hooks import (
 )
 from .paths import (
     FLAT_HOOK_FILE, GROUPED_HOOK_FILE, HOOK_FILES, HOOK_GROUP, TOOLS, _apply, _at, _check_way, _command, _contents, _find_program, _from_home,
-    _inside, _message, _named, _read, _reason, escaped, is_home, project_here, shown,
+    _inside, _message, _named, _read, _reason, escaped, hook_files_for, is_home, leads_away, project_here, shown,
 )
 from .source import CONFIG, MOST_SOURCE, load_config, load_toml
 
@@ -39,10 +39,10 @@ SYNC_HOOK = re.compile(rf"(?:{HOOK_COMMAND}|(?:{PYTHON_COMMAND})?{HOOK_COMMAND} 
 # The gate you said you had reviewed in Codex, and where it was in the file, since Codex's trust goes by both. Only asink approve writes it.
 PLACE = ".local/state/asink/codex-place.json"
 # The shells that may run each settings file's hooks on Windows. Codex uses PowerShell, or cmd.exe without it,
-# and Antigravity uses cmd.exe. Both hand cmd.exe the command as it is. Gemini CLI and Grok Build's Agents
-# Window use PowerShell, and Claude Code uses Git Bash, or PowerShell without it. Neither looks in the current
-# folder, as cmd.exe does. Grok Build's Terminal UI, "grok" here, reads ~/.claude/settings.json and
-# .cursor/hooks.json as well as its own (_hook_shells).
+# and Antigravity uses cmd.exe. Qwen Code uses the one it was started from, by its source. All hand cmd.exe the
+# command as it is. Gemini CLI and Grok Build's Agents Window use PowerShell, and Claude Code uses Git Bash, or
+# PowerShell without it. Neither looks in the current folder, as cmd.exe does. Grok Build's Terminal UI, "grok"
+# here, reads ~/.claude/settings.json and .cursor/hooks.json as well as its own (_hook_shells).
 # On macOS and Linux, every tool runs hooks through sh, or a shell like it.
 HOOK_SHELLS = {
     ".claude/settings.json": ("git-bash", "powershell", "grok"),
@@ -51,6 +51,8 @@ HOOK_SHELLS = {
     ".grok/hooks/asink.json": ("grok",),
     ".cursor/hooks.json": ("powershell", "grok"),
     ".agents/hooks.json": ("cmd",),
+    # Its entries can name powershell, but it starts that by name, which Windows may look for in the project's folder first.
+    ".qwen/settings.json": ("cmd", "git-bash", "powershell"),
 }
 
 
@@ -86,10 +88,14 @@ def _hook_files(root: Path, tools: list[str]) -> dict[str, tuple[str | None, lis
     check --global to name. A tool that was dropped loses asink's hook, and everything else in each file
     is kept. A file that isn't a JSON object is an error, before any is changed."""
     changes: dict[str, tuple[str | None, list[str]]] = {}
-    hooked = {setting for tool in tools for setting in TOOLS[tool][2]}
+    hooked, looked = {setting for tool in tools for setting in TOOLS[tool][2]}, hook_files_for(tools)
     for setting, events in HOOK_FILES.items():
         rel = _at(root, setting)
         path = root / rel
+        if setting in looked:
+            _check_way(root, rel)
+        elif not _old_hooks(root, setting):
+            continue
         if setting not in hooked and HOOK_COMMAND not in (_read(path) or ""):
             continue  # a tool you don't use, with no asink hook to take out
         raw = _read_settings(path, rel) if path.exists() else "{}"
@@ -131,6 +137,22 @@ def _hook_files(root: Path, tools: list[str]) -> dict[str, tuple[str | None, lis
     return changes
 
 
+def _old_hooks(root: Path, setting: str) -> bool:
+    """Whether a tool's settings file has the hook that asink adds for that tool after an edit, with the tool's own names for it. For a tool that's not
+    among FIRST_TOOLS, in place of its row in config.toml: you may have put another tool's hooks there yourself, before asink knew this one, and those
+    are yours. A file that asink can't read, or that leads away, stops nothing."""
+    rel = _at(root, setting)
+    if leads_away(root, rel):
+        return False
+    try:
+        hooks = _settings(_read_settings(root / rel, rel), rel).get("hooks")
+    except (OSError, ValueError):
+        return False
+    return isinstance(hooks, dict) and any(
+        entry.get("matcher") == matcher for event, matcher in HOOK_FILES[setting].items() if matcher for entry, _ in _asinks_hooks(hooks.get(event), event)
+    )
+
+
 def _hook_rewrites(root: Path) -> tuple[dict[str, tuple[str, list[str]]], list[Exception]]:
     """The settings files whose hooks of asink's run asink otherwise than this asink writes them, such as
     by name, as before 0.15.1: each one's text with those commands rewritten where they are, and the
@@ -140,6 +162,8 @@ def _hook_rewrites(root: Path) -> tuple[dict[str, tuple[str, list[str]]], list[E
     for setting in HOOK_FILES:
         rel = _at(root, setting)
         path = root / rel
+        if setting not in hook_files_for(()) and not _old_hooks(root, setting):
+            continue
         try:
             _check_way(root, rel)
             raw = _read_settings(path, rel) if path.exists() else ""
@@ -419,6 +443,13 @@ def _shell_word(path: str, setting: str, windows: bool = os.name == "nt") -> str
     if not windows:
         return shlex.quote(path)
     shells, plain = _hook_shells(setting), re.fullmatch(r"[\w\\/.:-]+", path)
+    if {"cmd", "git-bash"} <= shells:  # in any quotes, one of them reads it as something else
+        if plain:
+            return path.replace("\\", "/")
+        raise HookCommandError(
+            f"on Windows, Qwen Code runs the hooks in {setting} through cmd.exe, PowerShell or Git Bash, and there's no way to write a path such as "
+            f"{_named(_from_home(Path(path)))} that all of them run. Install asink where its path has no spaces or symbols, then run {_command(Path.home(), 'init')}."
+        )
     if "cmd" in shells:
         path = path.replace("/", "\\")
         if plain:

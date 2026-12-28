@@ -29,6 +29,8 @@ class Format:
     subfolders: bool = True  # whether the tool finds agents in folders below this one too
     own_names: tuple[str, ...] = ()  # agents of the tool's own, which one of yours with the name would replace
     older: bool = False  # whether the tool still reads the folder's older name too, without the s, and may take an agent there over a copy
+    refuses: tuple[tuple[str, str], ...] = ()  # the names it loads no agent with, and doesn't say so: a pattern for the whole name, and why, after the tool's name
+    shortest: int = 0  # the fewest characters of instructions it loads an agent with, as JavaScript counts them. It doesn't say so either
 
 
 FORMATS = {
@@ -42,6 +44,14 @@ FORMATS = {
     "opencode": Format(
         ".opencode/agents", home=".config/opencode/agents", fields=("mode: subagent",), model=None,
         own_names=("build", "plan", "general", "explore", "compaction", "title", "summary"), older=True,
+    ),
+    # Its form is Gemini CLI's without kind, which leaves no field that only it has. So the line is a comment, for asink to know its copies by.
+    "qwen": Format(
+        ".qwen/agents", fields=("# For Qwen Code",), subfolders=False, shortest=10, refuses=(
+            ("self|system|user|model|tool|config|default|main", "keeps the name {} for itself"),
+            (".|.{51,}", "takes only names of 2 to 50 characters"),
+            (".*-", "takes no name that ends in a hyphen"),
+        ),
     ),
 }
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
@@ -58,10 +68,12 @@ TOOLS = {
     "grok-build": ("Grok Build", ["cursor", "grok"], [".grok/hooks/asink.json", ".cursor/hooks.json"]),
     "antigravity": ("Antigravity", ["antigravity"], [".agents/hooks.json"]),
     "opencode": ("OpenCode", ["opencode"], []),  # it runs only plugins, in JavaScript, so no command of asink's
+    "qwen-code": ("Qwen Code", ["qwen"], [".qwen/settings.json"]),
 }
 # Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once
 # you choose it, so an upgrade changes nothing for a project that doesn't use it. Each of its forms needs a line in fields that no other form has,
-# since you may have put another tool's copies in its folder yourself, and asink takes out only its own.
+# and its settings file in HOOK_FILES a matcher that no other has, since you may have put another tool's copies or hooks there yourself, and asink
+# takes out only its own.
 FIRST_TOOLS = ("claude-code", "codex", "gemini-cli", "grok-build", "antigravity")
 # What a tool reads from another place in your home folder. Antigravity's hooks are in ~/.gemini/config/ there too, not ~/.agents/.
 HOME_PATHS = {form.folder: form.home for form in FORMATS.values() if form.home} | {".agents/hooks.json": ".gemini/config/hooks.json"}
@@ -77,6 +89,7 @@ HOOK_FILES = {
     ".grok/hooks/asink.json": {"sessionStart": None, "postToolUse": "Write|Edit"},
     ".cursor/hooks.json": {"sessionStart": None, "postToolUse": "Write|Edit"},
     ".agents/hooks.json": {"SessionStart": None, "PostToolUse": "write_file|edit_file"},
+    ".qwen/settings.json": {"SessionStart": None, "PostToolUse": "write_file|edit"},
 }
 # Antigravity's hooks file holds named groups of hooks, and asink's group is this one.
 GROUPED_HOOK_FILE, HOOK_GROUP = ".agents/hooks.json", "asink"
@@ -176,6 +189,12 @@ def formats_for(tools: Collection[str]) -> list[str]:
     """The formats of FIRST_TOOLS, chosen or not, and of each tool added since that's among these."""
     used = {fmt for tool, (_, formats, _) in TOOLS.items() if tool in FIRST_TOOLS or tool in tools for fmt in formats}
     return [fmt for fmt in FORMATS if fmt in used]
+
+
+def hook_files_for(tools: Collection[str]) -> list[str]:
+    """Those of HOOK_FILES that are of FIRST_TOOLS, chosen or not, and of each tool added since that's among these."""
+    used = {setting for tool, (_, _, settings) in TOOLS.items() if tool in FIRST_TOOLS or tool in tools for setting in settings}
+    return [setting for setting in HOOK_FILES if setting in used]
 
 
 def _copy_folders(root: Path, tools: Collection[str] | None = None) -> tuple[str, ...]:
@@ -482,6 +501,15 @@ def in_another_project(root: Path, place: Path) -> bool:
     """Whether a place that links lead to from root is in another project with an .asink/, whose own asink looks after the copies there."""
     top, own = _real(root), _real(root / ".asink").parent  # which may be your dotfiles
     return any(os.path.lexists(above / ".asink") for above in place.parents if above != own and not top.is_relative_to(above))
+
+
+def leads_away(root: Path, rel: str) -> bool:
+    """Whether a link takes rel out of the project, or into another one, for a file or folder of a tool you don't use. asink takes what it once wrote
+    out of there, but such a link is none of its business, so it isn't opened, nor an error."""
+    try:
+        return in_another_project(root, _inside(root, rel))
+    except ValueError:
+        return True
 
 
 def _write(root: Path, rel: str, text: str, mode: int | None = None, lasting: bool = False) -> None:

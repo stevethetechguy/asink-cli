@@ -354,7 +354,7 @@ def test_a_first_init_that_cant_ask_chooses_the_first_five(tmp_path, monkeypatch
     asked = []
     monkeypatch.setattr(cli, "_checkboxes", lambda question, choices, needs: asked.extend(choices))
     cli.ask_tools(cli.load_config(tmp_path / "new", missing_ok=True))  # and in a terminal, it starts unchecked
-    assert {tool: checked for _, tool, checked in asked} == {tool: tool != "opencode" for tool in cli.TOOLS}
+    assert {tool: checked for _, tool, checked in asked} == {tool: tool in FIRST for tool in cli.TOOLS}
 
 
 def test_nothing_changes_for_a_project_from_before_opencode(tmp_path):
@@ -386,7 +386,7 @@ def test_opencode_gets_its_gitignore_line_only_once_you_choose_it(tmp_path):
     assert (root / ".gitignore").read_text().splitlines()[-1] == IGNORED
     other = tmp_path / "other"
     cli.init(other, ["opencode"])
-    assert {f"/{form.folder}/*.local{form.suffix}" for form in paths.FORMATS.values()} <= {*(other / ".gitignore").read_text().splitlines()}
+    assert {f"/{paths.FORMATS[fmt].folder}/*.local{paths.FORMATS[fmt].suffix}" for fmt in paths.formats_for(["opencode"])} <= {*(other / ".gitignore").read_text().splitlines()}
 
 
 @pytest.mark.parametrize("place", [".opencode", FOLDER, f"{FOLDER}/mine.md", f"{FOLDER}/demo-qa.md", ".opencode/agent"])

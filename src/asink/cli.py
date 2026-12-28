@@ -24,17 +24,17 @@ from .importer import IMPORTED, Found, Original, added_text, check_same, find_ag
 from .mcp import report_servers, server_notice, sync_servers
 from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
-    FORMATS, HOOK_FILES, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
+    FORMATS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
     _from_home, _inside, _is_link, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
-    find_root, formats_for, in_another_project, is_home, read_folders, shown,
+    find_root, formats_for, hook_files_for, is_home, leads_away, read_folders, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Problems, Unenforced,
-    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents, name_taken,
+    ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, OWN_NAME, SOURCE, Agent, Problems, Unenforced,
+    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
     load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
-    refuse, text_sum, unless_used, watched_packages,
+    refusal, refuse, text_sum, unless_used, watched_packages,
 )
 
 GITIGNORE_HEADER = "# asink: local agents and their copies"
@@ -71,9 +71,9 @@ MOST_TOLD = 3  # problems that a sync hook tells the AI about
 # exits with 0 whatever is wrong in your files, and asink hook with 0 or 2, in the form its tool reads.
 BUG = 70
 # Every file and folder asink may open in any project, but for the files in the copies' folders. _check_ways looks where each leads first. The
-# folder of a tool that's not among FIRST_TOOLS isn't here, since it's opened only if you chose the tool, and is checked just before.
+# folder and settings of a tool that's not among FIRST_TOOLS aren't here, since they're opened only if you chose the tool, and are checked just before.
 PROJECT_PATHS = (
-    SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitignore", ".agents", *(FORMATS[fmt].folder for fmt in formats_for(())), SKILLS, SKILL_COPIES, *HOOK_FILES,
+    SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitignore", ".agents", *(FORMATS[fmt].folder for fmt in formats_for(())), SKILLS, SKILL_COPIES, *hook_files_for(()),
 )
 
 
@@ -189,22 +189,19 @@ def plan(
                 older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:]]
     current, used = {}, _copy_folders(root, tools)
 
-    def leads_away(folder: str, rel: str) -> bool:
-        """Whether to skip rel, since a link takes it out of the project, or into another one, in the folder of a tool you don't use. asink takes its
-        old copies out of there, but such a link is none of its business. In the folder of a tool you do use, it's an error, here or below."""
+    def skipped(folder: str, rel: str) -> bool:
+        """Whether to skip rel, since it leads away in the folder of a tool you don't use. In the folder of a tool you do use, a link that leads out
+        is an error, here or below."""
         if folder in used:
             _check_way(root, rel)
             return False
-        try:
-            return in_another_project(root, _inside(root, rel))
-        except ValueError:
-            return True
+        return leads_away(root, rel)
 
     for folder in _copy_folders(root):
-        if leads_away(folder, folder):
+        if skipped(folder, folder):
             continue
         for path in sorted((root / folder).glob("[!.]*")):  # not names that start with a dot: no copy's does, and _write writes those first
-            if not leads_away(folder, rel := f"{folder}/{path.name}") and (folder in used or _old_copy(root, folder, path)):
+            if not skipped(folder, rel := f"{folder}/{path.name}") and (folder in used or _old_copy(root, folder, path)):
                 current[rel] = _read(path)
     writes = {rel: text for rel, text in wanted.items() if current.get(rel) != text}
     needed, folded = _check_links(root, wanted), {rel.casefold(): rel for rel in wanted}
@@ -315,7 +312,7 @@ def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | Non
 
 def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: bool) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
-    limited but not be, or that has its name for an agent of its own. It names every such tool, and how to fix it. chosen is
+    limited but not be, and for each tool that can't have it (refusal). It names every such tool, and how to fix it. chosen is
     whether asink init gave the tools."""
     unsettled = read_by_grok(agents, tools)
     for agent in agents:
@@ -324,9 +321,9 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
             continue
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
         unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
+        rest = [tool for tool in dict.fromkeys(agent.tools or tools) if not _unmet(tool, agent) and not refusal(tool, agent)]
+        yield from (_refused(agent, tool, why, rest) for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (why := refusal(tool, agent)))
         if not unmet:
-            if taken := [tool for tool in dict.fromkeys(tools) if goes_to(agent, tool) and name_taken(tool, agent)]:
-                yield _name_problem(agent, taken, [tool for tool in dict.fromkeys(agent.tools or tools) if tool not in taken])
             continue
         reasons = [f"{TOOLS[tool][0]} can't {ASKS[asks[0]][1].format(one='one' if i else 'an agent')}" for i, (tool, asks) in enumerate(unmet.items())]
         reason = ", and ".join(filter(None, [", ".join(reasons[:-1]), reasons[-1]]))
@@ -340,7 +337,6 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
             line = "readonly" if agent.readonly else "can"
             lines = f"{line} line" if agent.mcp is None else f"{line} and mcp lines"  # mcp needs one of them
             drop = f"delete the {lines}, which removes all of {agent.name}'s limits"
-        rest = [tool for tool in dict.fromkeys(agent.tools or tools) if not _unmet(tool, agent)]
         own = not agent.package  # or you can't loosen its limits, only choose where it goes
         if not own:
             drop = f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
@@ -356,13 +352,14 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
         yield f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {reason}, so {agent.name} can't {limit} there. {fix[0].upper()}{fix[1:]}."
 
 
-def _name_problem(agent: Agent, taken: list[str], rest: list[str]) -> str:
-    """What's wrong with an agent that has the name of one of these tools' own, and how to fix it. rest is the other tools it goes to."""
-    names = _and([TOOLS[tool][0] for tool in taken])
-    fixes = [] if agent.package else ["rename it"]  # you can't rename a package's, only choose where it goes
-    fixes += [f"leave {names} out with tools = {json.dumps(rest)}"] if rest else []
+def _refused(agent: Agent, tool: str, why: str, rest: list[str]) -> str:
+    """What's wrong with an agent that a tool can't have, from refusal, and how to fix it. rest is the tools that can have it."""
+    name = TOOLS[tool][0]
+    problem = f"{agent.name} is the name of an agent of {name}'s own" if why == OWN_NAME else f"{name} {why}, so it wouldn't load {agent.name}"
+    fixes = [] if agent.package else ["give it longer instructions" if "instructions" in why else "rename it"]  # you can't change a package's, only choose where it goes
+    fixes += [f"leave {name} out with tools = {json.dumps(rest)}"] if rest else []
     fix = ", or ".join(fixes) or f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
-    return f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {agent.name} is the name of an agent of {names}'s own. {fix[0].upper()}{fix[1:]}."
+    return f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {problem}. {fix[0].upper()}{fix[1:]}."
 
 
 def _check_links(root: Path, wanted: dict[str, str]) -> set[tuple[int, int, str]]:
@@ -517,8 +514,8 @@ def _links_on(root: Path, rel: str) -> dict[str, bool]:
 def _no_stand_ins(root: Path) -> None:
     """An error if the project's folder, its .asink/ or its .agents/ holds a program named asink, such
     as asink.cmd, which a cloned repo could leave there. On Windows, cmd.exe, which Antigravity runs hooks
-    through, and Codex may, runs one in the current folder before the asink on your PATH. Its name counts in
-    any case, as Windows' does. This finds one, as in CI, but can't stop cmd.exe running it first."""
+    through, and Codex and Qwen Code may, runs one in the current folder before the asink on your PATH. Its name
+    counts in any case, as Windows' does. This finds one, as in CI, but can't stop cmd.exe running it first."""
     if is_home(root):
         return
     found, names = [], _stand_ins()
@@ -532,7 +529,7 @@ def _no_stand_ins(root: Path) -> None:
     if found:
         one = len(found) == 1
         raise ValueError(
-            f"{', '.join(map(_named, found))} {'is' if one else 'are'} in the project. On Windows, cmd.exe, which Antigravity runs hooks through, and Codex may, "
+            f"{', '.join(map(_named, found))} {'is' if one else 'are'} in the project. On Windows, cmd.exe, which Antigravity runs hooks through, and Codex and Qwen Code may, "
             f"runs a program named asink from the current folder before the asink on your PATH, so {'it' if one else 'they'} could run in asink's place. "
             f"Rename or delete {'it' if one else 'them'}, then run {_command(root, 'sync')}."
         )
@@ -718,14 +715,18 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
     return make_changes(root, plan(root, tools, files))
 
 
-def no_hook_notes(root: Path, before: list[str]) -> list[str]:
-    """For each tool you've just chosen that can't run asink in a hook, when its copies update. before is the tools you had."""
+def tool_notes(root: Path, before: list[str]) -> list[str]:
+    """For each tool you've just chosen that can't run asink in a hook, when its copies update, and for Qwen Code in a project, that it asks you
+    about the hook first. before is the tools you had."""
     tools = load_config(root)
     others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
-    return [
+    notes = [
         f"note: {TOOLS[tool][0]} can't run asink by itself. Its copies update {others}when you run {_command(root, 'sync')}. {_command(root, 'watch')} does it as you edit."
         for tool in tools if tool not in before and not TOOLS[tool][2]
     ]
+    if "qwen-code" in tools and "qwen-code" not in before and not is_home(root):
+        notes.append("note: Qwen Code asks you to approve asink's hook the next time you start it in this project.")
+    return notes
 
 
 # Importing the agents you already have.
@@ -1058,7 +1059,7 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError):  # there's none yet, or it's broken, and --tools replaces it
                 before = []
             changes = init(root, tools)
-            for change in [*changes, *no_hook_notes(root, before)]:
+            for change in [*changes, *tool_notes(root, before)]:
                 print(shown(change, root))
             code = add_rest(changes)
             if not code:  # or what's wrong is what to do next
@@ -1087,8 +1088,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"note: {note}")
                 return code
             elif is_home(root) and args.hook in ("SessionStart", "sessionStart") and (notice := "\n".join(filter(None, [_hook_notice(root), gate_notice(root), server_notice(root), permission_notice(root)]))):
-                # systemMessage, which these tools show you, not the AI. Antigravity has nothing like it, and the
-                # Agents Window shows nothing at a session's start, so they say nothing.
+                # systemMessage, which these tools show you, not the AI. Antigravity has nothing like it, the Agents Window
+                # shows nothing at a session's start, and Qwen Code has it only in its debug log, so they say nothing.
                 print(json.dumps({"systemMessage": notice}))
     except KeyboardInterrupt:
         return 130

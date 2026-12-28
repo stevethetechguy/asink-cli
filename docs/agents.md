@@ -6,7 +6,7 @@ Each coding tool reads its agents from its own folder, in its own format: Markdo
 
 ## .asink/agents.toml
 
-Each agent is an `[agents.<name>]` section. The name is lowercase letters, digits and hyphens, but not one Windows keeps for a device, such as `con`, `nul` or `com1`, since its copies couldn't be files there. In OpenCode, `build`, `plan`, `general`, `explore`, `compaction`, `title` and `summary` are agents of its own, and one of yours would replace it. So an agent with one of those names is an error there: rename it, or leave OpenCode out with `tools`.
+Each agent is an `[agents.<name>]` section. The name is lowercase letters, digits and hyphens, but not one Windows keeps for a device, such as `con`, `nul` or `com1`, since its copies couldn't be files there. In OpenCode, `build`, `plan`, `general`, `explore`, `compaction`, `title` and `summary` are agents of its own, and one of yours would replace it. So an agent with one of those names is an error there: rename it, or leave OpenCode out with `tools`. Qwen Code keeps `self`, `system`, `user`, `model`, `tool`, `config`, `default` and `main` for itself, and takes only names of 2 to 50 characters that don't end in a hyphen, and instructions of at least 10 characters. It loads no other agent, and may not say so, so that's an error there too.
 
 | Field | | |
 |---|---|---|
@@ -52,18 +52,18 @@ instructions = '''
 - `mcp` names servers you've set up, in each tool's own settings or [with asink](mcp-servers.md). It never defines one, so no copy asink writes can start a program. A name is letters, digits, hyphens and single underscores between them.
 - Write a server's name as it appears in the names of its tools. Claude Code turns any other character, such as a space or `.`, into `_`, so `my.server` is `my_server` there. It gives a plugin's server a longer name, such as `plugin_my-plugin_github`, and a claude.ai connector one that starts with `claude_ai_`. Gemini CLI can't take a name with `_`, so for an agent that goes to both, name the server `my-server` in each tool's settings.
 
-In Claude Code and Gemini CLI, a limited agent gets an exact list of tools:
+In Claude Code, Gemini CLI and Qwen Code, a limited agent gets an exact list of tools:
 
-| | Claude Code | Gemini CLI |
-|---|---|---|
-| Reading, always | `Read`, `Grep`, `Glob` | `read_file`, `read_many_files`, `list_directory`, `glob`, `grep_search` |
-| `edit` | `Edit`, `Write`, `NotebookEdit` | `write_file`, `replace` |
-| `shell` | `Bash`, `PowerShell` | `run_shell_command` |
-| `web` | `WebFetch`, `WebSearch` | `google_web_search`, `web_fetch` |
-| `agents` | `Agent` | can't |
-| `mcp = ["github"]` | `mcp__github__*` | `mcp_github_*` |
+| | Claude Code | Gemini CLI | Qwen Code |
+|---|---|---|---|
+| Reading, always | `Read`, `Grep`, `Glob` | `read_file`, `read_many_files`, `list_directory`, `glob`, `grep_search` | `read_file`, `list_directory`, `glob`, `grep_search` |
+| `edit` | `Edit`, `Write`, `NotebookEdit` | `write_file`, `replace` | `edit`, `write_file`, `notebook_edit` |
+| `shell` | `Bash`, `PowerShell` | `run_shell_command` | `run_shell_command` |
+| `web` | `WebFetch`, `WebSearch` | `google_web_search`, `web_fetch` | `web_fetch`, `web_search` |
+| `agents` | `Agent` | can't | `agent` |
+| `mcp = ["github"]` | `mcp__github__*` | `mcp_github_*` | can't |
 
-Any other tool is withheld too, such as Claude Code's `TodoWrite`. By default, Claude Code lets agents start agents down to three levels below your session. Grok Build has one limit, its read-only mode, which leaves the web on, so it takes only `can = ["read", "web"]`.
+Any other tool is withheld too, such as Claude Code's `TodoWrite`. Qwen Code gives an agent `list_directory` and `web_search` only if they're switched on there. By default, Claude Code lets agents start agents down to three levels below your session. Grok Build has one limit, its read-only mode, which leaves the web on, so it takes only `can = ["read", "web"]`.
 
 `readonly = true` is the older way to write `can = ["read"]`, and still works. The one difference is that Grok Build takes it too, and leaves the web on there.
 
@@ -71,15 +71,15 @@ Any other tool is withheld too, such as Claude Code's `TodoWrite`. By default, C
 
 asink never writes a limit into a copy for a tool that won't enforce it. If an agent goes to a tool that can't enforce its limits, `sync`, `check` and `init` stop with an error before any file changes:
 
-| | Claude Code | Gemini CLI | Grok Build | Codex | Antigravity | OpenCode |
-|---|---|---|---|---|---|---|
-| `can = ["read"]` | yes | yes | no | no | no | no |
-| `can = ["read", "web"]` | yes | yes | yes | no | no | no |
-| `can = ["read", "shell"]` | yes | yes | no | no | no | no |
-| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | no | no | no | no |
-| `can = ["read", "agents"]`, or any with `agents` | yes | no | no | no | no | no |
-| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no |
-| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no |
+| | Claude Code | Gemini CLI | Qwen Code | Grok Build | Codex | Antigravity | OpenCode |
+|---|---|---|---|---|---|---|---|
+| `can = ["read"]` | yes | yes | yes | no | no | no | no |
+| `can = ["read", "web"]` | yes | yes | yes | yes | no | no | no |
+| `can = ["read", "shell"]` | yes | yes | yes | no | no | no | no |
+| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | yes | no | no | no | no |
+| `can = ["read", "agents"]`, or any with `agents` | yes | no | yes | no | no | no | no |
+| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no | no |
+| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no | no |
 
 "Yes" means the tool withholds the tools for everything the agent doesn't list. It doesn't limit what a command does: with `shell`, an agent can still change files and reach the network, whether or not it has `edit` or `web`. Nor does it limit the agents that one with `agents` starts.
 
@@ -87,6 +87,7 @@ asink never writes a limit into a copy for a tool that won't enforce it. If an a
 - **Antigravity** gives every agent every MCP server you've set up there, whatever the agent's copy says.
 - **Grok Build**'s read-only mode takes away edits, commands and MCP servers together, and leaves the web on in its Terminal UI. Its Agents Window gives none of these agents the web, so `can = ["read", "web"]` is stricter there. Run from the `grok` command line, a read-only agent can't start another agent either, but it can still send a message to an agent in the session that has no limits, which may then act on it. When a whole Grok session runs as a read-only agent, with `GROK_AGENT=<name>`, its limit has no effect: it could still run commands when we tested it in Grok 2.0.25.
 - **Gemini CLI** reads `mcp_my_server_*` as a server named `my`, so it can't be given one with `_` in its name. None of its agents can start another.
+- **Qwen Code** gives a limited agent an MCP server's tool only by the tool's full name, which asink doesn't know. So `can` works there, but not with `mcp`. It also lets an agent edit files without asking you, except in a folder you chose not to trust. So limit an agent that shouldn't.
 - **OpenCode** puts an agent's own permissions after yours, and the last one wins. So a limit would undo your own rules: when we tested 1.19.6 and 2.6.7, an agent limited to reading could read a file that the settings deny. An agent without limits follows your rules.
 
 The error names the tools and the fix:
@@ -123,7 +124,7 @@ A local agent can't share its name with a project agent, and `.asink/agents.toml
 tools = ["claude-code", "codex"]
 ```
 
-asink writes copies and hooks only for those tools. To change them, run `asink init` again. The copies asink made for a tool you drop are removed, and its hook is taken out. If you edit the list instead, `asink sync` adds and removes the copies, but not the hooks, until you run `asink init`. If `config.toml` is missing, `sync` and `check` stop with an error rather than guess. In scripts and CI, `asink init --tools claude-code,codex` skips the checkboxes. Outside a terminal, plain `asink init` doesn't ask: it keeps the tools in `config.toml`, or on a first run, chooses all but OpenCode. [What it writes](files.md) has each tool's name.
+asink writes copies and hooks only for those tools. To change them, run `asink init` again. The copies asink made for a tool you drop are removed, and its hook is taken out. If you edit the list instead, `asink sync` adds and removes the copies, but not the hooks, until you run `asink init`. If `config.toml` is missing, `sync` and `check` stop with an error rather than guess. In scripts and CI, `asink init --tools claude-code,codex` skips the checkboxes. Outside a terminal, plain `asink init` doesn't ask: it keeps the tools in `config.toml`, or on a first run, chooses all but OpenCode and Qwen Code. [What it writes](files.md) has each tool's name.
 
 To give an agent to only some of those tools, list them in its `tools` field:
 

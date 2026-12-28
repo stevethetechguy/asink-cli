@@ -28,9 +28,9 @@ from .paths import (
 from .skills import make_changes
 from .source import (
     COMMIT, CONFIG, DOES, FILES, HAS_LOGIN, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_PROBLEMS, MOST_REV, MOST_SOURCE, NEWER, NOT_SHOWN, OWN_AGENT, REV, SOURCE, Agent, Locked, Origin, Package, Problems, _and,
-    _count, _safe, _string, changed_agents, check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, name_taken, own_agents,
+    _count, _safe, _string, _unmet, changed_agents, check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
     package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_address, read_by_grok, read_lock, read_packages,
-    refuse, text_sum, unless_used,
+    refusal, refuse, text_sum, unless_used,
 )
 
 LONG, AROUND = 300, 60  # characters in a line that's shown only where it changed, and how many are shown on each side of that
@@ -554,10 +554,10 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
             offered.append(agent)
         elif agent.tools and not {*agent.tools} & {*tools}:
             _say(f"left out  {agent.name}, which is only for {_names(agent.tools)}")
-        elif agent.limited:
-            _say(f"left out  {agent.name}, since none of your tools can keep its limits")
+        elif refused := [f"{TOOLS[tool][0]} {why}" for tool in tools if (not agent.tools or tool in agent.tools) and not _unmet(tool, agent) and (why := refusal(tool, agent))]:
+            _say(f"left out  {agent.name}, since {_and(refused)}")
         else:
-            _say(f"left out  {agent.name}, since {_names([tool for tool in tools if name_taken(tool, agent)])} has an agent of its own with that name")
+            _say(f"left out  {agent.name}, since none of your tools can keep its limits")
     if not offered:
         raise ValueError("there's nothing to add: every agent is left out.")
     grok, about_grok = read_by_grok(offered, tools), shown(f"Grok Build also reads Claude Code's copies, and may ignore their limits. {unless_used(root)}", root)
