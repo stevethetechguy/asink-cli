@@ -22,7 +22,7 @@ from hashlib import sha1
 from pathlib import Path
 
 import pytest
-from test_asink import QA, home, snapshot, write  # noqa: F401, home is a fixture
+from test_asink import QA, REPO_ROOT, home, snapshot, write  # noqa: F401, home is a fixture
 from test_packages import ABOUT, LOCK, PLANNER, REVIEWER, SECTION, TESTER, TEXT, add_to, asked, copied, dev, error_of, make, rows, swap  # noqa: F401, asked and dev are fixtures
 from test_packages import run as asink  # noqa: F401, a fixture too: git has the name run here
 
@@ -1789,3 +1789,53 @@ def test_nothing_else_loads_links_or_starts_git(shop, tmp_path, words, edit):
     subprocess.run([sys.executable, "-c", ONLY_ADD_AND_UPDATE, tmp_path / "used", *words], env={**os.environ, "PYTHONPATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     said = (tmp_path / "used").read_text()
     assert ("loaded asink.links\nran " in said) if words == ["links"] else said == "started\n"
+
+
+# What docs/packages.md says of links. test_packages.py compares the rest of its screens.
+
+
+@not_on_windows
+def test_the_page_on_packages_shows_what_asink_prints_for_a_link(server, shop, asked, asink):  # noqa: F811
+    page, repo = (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8"), server.root / "my-agents"
+    first = shared(server)
+
+    def shown(text, *commits):
+        """What asink printed, with the page's address and ids in place of these."""
+        for one, its in zip(commits, ("3f9c2ab04d1c5b7e9a6f8d2b3c4e5f60718293a4", "81d0e4c2b7f3a9d6581e0c4f7b2a8d3e96f1c5b0")):
+            text = text.replace(one, its).replace(one[:12], its[:12])
+        return text.replace(server.address, "https://github.com/you/my-agents")
+
+    out = asink("add", server.address)[1]
+    assert "$ asink add https://github.com/you/my-agents\n" + "\n".join(shown(out, first).splitlines()[:3]) in page
+    assert shown((shop / ".asink/agents.toml").read_text()).strip() == '[packages.my-agents]\ngit = "https://github.com/you/my-agents"'
+    second = shared(server, BETTER, TESTER, about=ABOUT.replace("1.0.0", "1.1.0"))
+    out = asink("update")[1]
+    assert "$ asink update\n" + "\n".join(shown(out, first, second).splitlines()[:2]) in page
+    assert f"`{asink('update')[1].splitlines()[1]}`" in page
+    # One version: the section it has, then another version, then a tag that moved.
+    git_at(repo, "tag", "v1.0.0", first)
+    git_at(repo, "tag", "v1.1.0", second)
+    section = page.split("**To go to another version,**")[1].split("```toml\n")[1].split("```")[0]
+    write(shop / ".asink/agents.toml", section.replace("v1.1.0", "v1.0.0").replace("https://github.com/you/my-agents", server.address))
+    assert asink("update")[0] == 0 and source.read_lock(shop)["my-agents"].commit == first
+    git_at(repo, "tag", "--force", "v1.0.0", second)
+    moved = page.split("```text\n")[1].split("```")[0]
+    assert moved.startswith("my-agents: v1.0.0 MOVED") and moved in shown(asink("update")[1], first, second)
+    # Adding one at a version writes the section that the page shows.
+    write(shop / ".asink/agents.toml", "")
+    sync(shop)
+    assert asink("add", f"{server.address}@v1.1.0")[0] == 0 and shown((shop / ".asink/agents.toml").read_text()).strip() == section.strip()
+
+
+def test_the_page_on_packages_has_asinks_own_words_for_each_error():
+    page = (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8")
+    code = "".join((REPO_ROOT / "src/asink" / name).read_text(encoding="utf-8") for name in ("links.py", "packages.py", "source.py"))
+    _, _, *lines = page.split("## When a link doesn't work")[1].split("\n\n|")[1].split("\n\n")[0].splitlines()
+    said = [words for line in lines for words in re.findall(r"`([^`]+)`", line.split(" | ")[0])]
+    assert len(said) > 12
+    code = re.sub(r'"\n\s*f?"', "", code).replace("{kind}", "tag").replace("{what}", "its source")
+    for words in said:
+        for part in re.split(r"\.\.\.|https://|v1\.0\.0", words):  # what differs each time
+            assert part.strip(" ,") in code, words
+    assert f"{links.MOST_SECONDS} seconds, {links.MOST_FILE // 1024 ** 2} MB a file and {links.MOST_MEMORY // 1024} MB of memory" in page
+    assert f"{source.MOST_LINKS} of them from links" in page

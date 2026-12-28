@@ -857,9 +857,9 @@ Start here:
 Also:
   check     report on asink's files and copies, and exit 1 if anything is wrong
   watch     sync on every change to .asink/agents.toml, or to a skill it copies
-  add       choose agents from a folder on your computer, such as ../my-agents,
-            and copy them into .asink/. It asks before it changes anything
-  update    show what changed in the folders you added, and copy it if you agree
+  add       choose agents from a git repository or a folder, and copy them into
+            .asink/. It asks before it changes anything
+  update    show what changed in your packages, and copy it if you agree
   approve   approve the hooks in ~/.asink/agents.toml, after showing changes
   upgrade   upgrade asink to the newest version, or to the one you name.
             On Windows, give the command that does"""
@@ -900,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
     add_command = commands.add_parser("add", parents=[home])
-    add_command.add_argument("folder", metavar="FOLDER", help="the folder with the agents, such as ../my-agents, or another project's, or the address of a git repository")
+    add_command.add_argument("folder", metavar="FOLDER", help="where the agents are: a git repository's address, such as https://github.com/you/my-agents, or a folder, such as ../my-agents")
     add_command.add_argument("--name", metavar="NAME", help="what to call the package here, if its own name is taken")
     update_command = commands.add_parser("update", parents=[home])
     update_command.add_argument("name", nargs="?", metavar="NAME", help="one package, instead of all of them")

@@ -12,11 +12,12 @@ It describes:
   - **0.19.1:** on Windows, `asink upgrade` no longer breaks asink. It changes nothing there, and prints the command to run.
   - **1.0.0:** a limited agent can start others, with `can = ["agents"]`, and the commands, errors and docs are clearer for someone new. It's the first version that keeps what [docs/stability.md](docs/stability.md) promises. Its design is in [1.0.0](#100).
   - **1.1.0:** packages from a folder, with `asink add` and `asink update` ([#75](https://github.com/stevethetechguy/asink-cli/pull/75)), described in [Agent packages](#agent-packages). And `asink upgrade` says when asink is still the old one.
+  - **For 1.2.0, built and not released:** packages from a link, on macOS and Linux, described in [Step 2: links](#step-2-links).
 - Hooks you write once for every tool, **approved on 2026-12-21. [Step 1](#a-smaller-phase-1) is built, on 2026-12-23, and the rest isn't**. On 2026-12-23 the owner asked to go ahead with them. The [split of `cli.py`](#splitting-clipy) that prepares for them was merged that day. Their parts are marked **Hooks**. This is the design's third revision, after two security reviews and tests in the real tools. The owner decided all seven of its decisions (hooks D1 to D7), each as recommended, and they're in the [Decision record](#decision-record). On 2026-12-22 the owner amended D2 and D3, and settled the form of global entries. T9 to T14 were partly answered in the real tools on 2026-12-23. What they change was approved that day too, as H1 to H5, and H1 after a security review: [What the tests changed](#what-the-tests-changed).
 - Permission rules for each tool's main AI, **approved on 2026-12-23. Step 1, command rules at home, is built, on 2026-12-23, and the rest isn't**. The owner decided P1 to P9, each as recommended. It's all in one section, [Permissions](#permissions). PT1 to PT4 are answered, and PT5 to PT7 are open.
 - MCP servers you define once for every tool, **approved on 2026-12-23, and built** in [#46](https://github.com/stevethetechguy/asink-cli/pull/46), with a follow-up in [#49](https://github.com/stevethetechguy/asink-cli/pull/49). The owner decided M1 to M8, each as recommended. It's all in one section, [MCP servers](#mcp-servers). MT1 and MT3 are answered, and MT4 in part. MT2, MT5, MT6 and MT7 are still open.
 - What else the tools share, **approved on 2026-12-23**. Skills are built, in [#47](https://github.com/stevethetechguy/asink-cli/pull/47). It covers skills, slash commands, ignore files, project instructions, and the rules every synced thing must keep. It's all in one section, [Skills and the rest](#skills-and-the-rest). The owner decided S1 to S6, each as recommended. ST1 is answered, and ST2 to ST4 are still open.
-- Agent packages, which share agents between projects. **From a folder: approved on 2026-12-26, PK1 to PK12, and built for 1.1.0. From a link: approved the same day, LK1 to LK7, for 1.2.0, and not built.** It's all in one section, [Agent packages](#agent-packages).
+- Agent packages, which share agents between projects. **From a folder: approved on 2026-12-26, PK1 to PK12, and built for 1.1.0. From a link: approved the same day, LK1 to LK7, and built for 1.2.0, on macOS and Linux only.** It's all in one section, [Agent packages](#agent-packages).
 - Importing the agents you already have, **approved and built on 2026-12-23**. The owner decided IM1 to IM9. It's all in one section, [Importing agents](#importing-agents).
 - 1.0.0: agents that start agents, **decided by the coordinator under the owner's rule of 2026-12-25, and released in 1.0.0**, and which open-source tools come after it, **decided the same way, not built**. The owner accepted the risk of agents that start agents on 2026-12-26. What 1.0.0 promises is **approved by the owner on 2026-12-26**. All of it is in [1.0.0](#100).
 
@@ -34,7 +35,7 @@ The diagrams are in [`diagrams/`](diagrams), in PlantUML. Render them with `plan
 | `05-mcp-sequence.puml` | **MCP servers:** a global sync, with its error branches |
 | `06-import-sequence.puml` | **Import:** what it writes and in what order, with its error branches |
 | `07-packages-sequence.puml` | **Packages:** adding from a folder, updating and syncing, with their error branches |
-| `08-links-sequence.puml` | **Packages from a link (approved, not built):** how git reads one, with its error branches |
+| `08-links-sequence.puml` | **Packages from a link:** how git reads one, with its error branches |
 
 ## Where to start
 
@@ -54,7 +55,7 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
 | | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Nothing more. The owner accepted its [four risks](#threats-to-packages). |
-| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Not built. | [Step 2: links](#step-2-links), then [Building step 2](#building-step-2) | Step 1 is merged, and the owner accepted its [seven risks](#threats-to-links). |
+| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Built, for macOS and Linux. | [Step 2: links](#step-2-links) | The owner accepted its [seven risks](#threats-to-links), and has [five new ones](THREAT-MODEL.md#accepted-risks) to look at. A try with [real servers](#building-step-2) comes before the release. Windows: [six tests](#links-on-windows). |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
 - **Before adding anything new,** read [What every synced thing must keep](#what-every-synced-thing-must-keep).
@@ -97,7 +98,7 @@ It also adds one rule: if a tool can't enforce a limit an agent sets, the sync s
 | Scale | ASSUMED: up to about 50 agents per file, and one project per run. A sync runs at every session start and after every AI edit, in every project with asink's hooks. **Hooks:** ASSUMED up to about 20 hooks per file. A hook before a tool runs on every tool call it matches. |
 | Latency | ASSUMED: a hook sync stays well under 100 ms. questionary is imported only for `init`'s checkboxes. **Hooks:** ASSUMED asink adds at most 100 ms before your script starts. `asink --version` takes 68 ms (median of 15 runs, 0.15.0, Python 3.14, on the owner's Mac), and its imports without `urllib.request` take 48 ms against 23 ms for Python alone. So the budget holds if `asink hook` imports no `urllib` or questionary and reads only `agents.toml` and `.asink/hooks/`. |
 | Durability | The source is `agents.toml`, in git. The copies are derived from it and committed. A failed sync writes nothing. Each file is written whole (a temp file, then a replace). Nothing of yours is ever lost: asink changes only its own copies, its hook entries, its `.gitignore` lines and `config.toml`. **Hooks:** and its `.gitattributes` line. **Hooks:** `asink hook` writes no file in the project or your home folder. |
-| Constraints | Python 3.12.11+, not 3.13.0 to 3.13.3 (see [Drift](#drift)). Standard library plus questionary (CONTRIBUTING.md). Nine modules, and ten with packages (1.1.0), with imports in one direction only. macOS, Linux and Windows. No network access except `asink upgrade`. Small: 668 non-blank, non-comment lines in 0.15.0 (`df419a8`), 995 in 0.15.1 (`cf87f89`), and 1,268 with 0.16.0 (`cc92b00`). Hooks phase 1 was estimated to add about 270 more: see [Open questions](#open-questions) on the module's size. The README makes no line-count claim. |
+| Constraints | Python 3.12.11+, not 3.13.0 to 3.13.3 (see [Drift](#drift)). Standard library plus questionary (CONTRIBUTING.md). Nine modules, ten with packages (1.1.0) and eleven with links (1.2.0), with imports in one direction only. macOS, Linux and Windows. No network access except in `asink upgrade`, and in `asink add` and `asink update` for a package from a link. Those need the git you have, and `ps`. Small: 668 non-blank, non-comment lines in 0.15.0 (`df419a8`), 995 in 0.15.1 (`cf87f89`), and 1,268 with 0.16.0 (`cc92b00`). Hooks phase 1 was estimated to add about 270 more: see [Open questions](#open-questions) on the module's size. The README makes no line-count claim. |
 
 ## Style
 
@@ -128,9 +129,9 @@ The code is in `src/asink/`. Each module imports only from those above it in thi
 | `entries.py` | Global entry command, the Hook installer's settings code, Hook entries, and the note when a project switches your hooks off |
 | `cli.py` | The rest: Command line, Planner, Renderers, Ownership check, Hook installer, Reporter, Watcher, Upgrader, Stand-in check, Limits check, Link check |
 
-Four more: `mcp.py` for [MCP servers](#mcp-servers), below `entries.py`, `skills.py` for [Skills](#skills), below `source.py`, `importer.py` for [Importing agents](#importing-agents), below `skills.py`, and `packages.py` (1.1.0) for [Agent packages](#agent-packages), below `importer.py`. `permissions.py`, for [Permissions](#permissions), comes after `mcp.py`.
+Five more: `mcp.py` for [MCP servers](#mcp-servers), below `entries.py`, `skills.py` for [Skills](#skills), below `source.py`, `importer.py` for [Importing agents](#importing-agents), below `skills.py`, `packages.py` (1.1.0) for [Agent packages](#agent-packages), below `importer.py`, and `links.py` (1.2.0) for [links](#step-2-links), which only `packages.py` loads, once it has a link to read. `permissions.py`, for [Permissions](#permissions), comes after `mcp.py`.
 
-In `02-components.puml`, the 0.15.1 parts are green, the 0.16.0 parts grey, the hooks parts blue, and packages yellow.
+In `02-components.puml`, the 0.15.1 parts are green, the 0.16.0 parts grey, the hooks parts blue, and packages and links yellow.
 
 | Component | Responsibility (one sentence) | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
@@ -146,7 +147,7 @@ In `02-components.puml`, the 0.15.1 parts are green, the 0.16.0 parts grey, the 
 | Hook reply | Turns a sync error into the JSON each tool's hook protocol shows the AI and you. | `hook_reply(event, error) -> str` | none | each tool's reply shape | Never fails the hook: exit 0. **Hooks:** it also reports a hook that failed where nothing can be blocked, and hooks with no entry yet. |
 | Reporter | Lists each of asink's files and the state of the copies, for `asink check`. | `report(root) -> (lines, ok)`, `check(root)` | Source reader, Planner | none | `ok` is false, so the exit code is 1. **Hooks:** it also lists each hook and what it runs (as JSON), a `note` where a gate fails open, and the fingerprint. It walks the project, except `.git`, for a planted `asink.*`. |
 | Watcher | Syncs whenever the agents files' contents change, until Ctrl+C. | `watch(root)` | Planner, Writer | none | Prints the error, and retries on the next save. **Hooks:** it watches `.asink/hooks/` too, and never adds an entry. |
-| Upgrader | Asks PyPI for asink's versions and reinstalls through uv or pipx. Then asks this asink, and the one on your PATH, for their versions, each in a process of its own. On Windows, prints the command that does. | `upgrade(version)`, `_release` | `urllib`, `subprocess` | `PYPI` | An error, and nothing changes. It's the only network access. **Hooks:** `urllib.request` is imported only here, which saves about 11 ms on every hook run (measured). |
+| Upgrader | Asks PyPI for asink's versions and reinstalls through uv or pipx. Then asks this asink, and the one on your PATH, for their versions, each in a process of its own. On Windows, prints the command that does. | `upgrade(version)`, `_release` | `urllib`, `subprocess` | `PYPI` | An error, and nothing changes. Besides [Links](#the-size-of-step-2), it's the only network access. **Hooks:** `urllib.request` is imported only here, which saves about 11 ms on every hook run (measured). |
 | Message guards | Keep a name or path from a file from adding lines, escape codes, or words that pass for asink's own. | `_named(value)`, `shown(text, root)` | none | none | None. |
 | Global entry command (0.15.1) | Works out the command of a global sync entry, for the shells that may run it, and checks that its Python will do. | `_hook_command(root, setting, event)`, `_shell_word`, `_check_python()`, `_check_hook_commands(root, tools)` | `subprocess`, `GROK_SHELL` | `HOOK_SHELLS`: the shells that may run each settings file's hooks on Windows | A `ValueError` before `init --global` changes any file. `sync --global` rewrites the entries it can, and reports the rest. **Hooks:** it writes global hook entries too. |
 | Stand-in check (0.15.1) | Stops at a program named asink in the project's folder, `.asink/` or `.agents/`. | `_no_stand_ins(root)`, first in `plan()`, and in `report()` | `PATHEXT`, on Windows | `STAND_INS` | It only detects one. Where cmd.exe runs the program in asink's place, asink never starts. |
@@ -1760,7 +1761,7 @@ It answers [#10](https://github.com/stevethetechguy/asink-cli/issues/10), in two
 | Step | State |
 |---|---|
 | 1. A package from a folder on your computer | **Approved by the owner on 2026-12-26,** PK1 to PK12 as recommended. Built in [#75](https://github.com/stevethetechguy/asink-cli/pull/75), for 1.1.0. The owner accepted its [four risks](#threats-to-packages), the first on 2026-12-26 and the other three on 2026-12-27. |
-| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended, for 1.2.0. Not built. Step 1, which it builds on, is merged. The owner accepted its [seven risks](#threats-to-links): 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27. Designed in [Step 2: links](#step-2-links). |
+| 2. A package from a link | **Approved by the owner on 2026-12-26,** LK1 to LK7 as recommended. Built for 1.2.0, on macOS and Linux. The owner accepted its [seven risks](#threats-to-links): 1, 2, 3 and 5 on 2026-12-26, and 4, 6 and 7 on 2026-12-27. Designed in [Step 2: links](#step-2-links). |
 | Later: another source, such as a website | Not designed. The owner wants its own architecture first: [Room for a third source](#room-for-a-third-source). |
 
 **Six changes to step 1, decided by the coordinator on 2026-12-26 under the owner's rule of 2026-12-25.** Step 2's design turned them up while step 1 was being built, and they're in the text below. The `security-engineer` approved the first two the same day:
@@ -1867,11 +1868,11 @@ asink: ~/dev/my-agents/agents.toml: [agents.tester]: has what may be a key, whic
 
 ```toml
 [packages.my-agents]
-path = "../my-agents"
 agents = ["tester"]        # only if you left some out. No line means all of them.
+path = "../my-agents"
 ```
 
-Later, from a link, only the source changes:
+From a link, only the source differs:
 
 ```toml
 [packages.my-agents]
@@ -1923,7 +1924,7 @@ It exits with 1, and other packages are still updated.
 1. **The path's text,** once `~` is replaced: with either kind of slash, no `\\server`, `\\?\`, `\\.\` or `\??\`, and no drive without a slash, such as `C:name`.
 2. **Every link** from the drive down to each of the two files, read without following it, by the same rule.
 
-A mapped drive works. An argument with `://`, or like `git@host:`, is a link. Step 1 says what works today, and doesn't print the address back, since people paste ones with a token in them: `asink: links aren't supported yet. Clone the repository next to this project with git, then add its folder: asink add ../my-agents`.
+A mapped drive works. An argument with `://`, or like `git@host:`, is a link. 1.1.0 refused every link, and didn't print it back, since people paste ones with a token in them. From 1.2.0, [the address's form](#the-address) decides.
 
 ### The walk-through
 
@@ -2309,9 +2310,9 @@ Two boundaries are new. **These rows are in [THREAT-MODEL.md](THREAT-MODEL.md) t
 
 | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|
-| You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26, with [the same risk for links](#threats-to-links) | Links are added, or people report it |
+| You say yes to text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26, with [the same risk for links](#threats-to-links) | Proposed now that links are here: people report it |
 | A change to both the project's text and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Maintainer, 2026-12-27 | `check` can compare with a commit |
-| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Links are added |
+| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Proposed now that links are here: people report it |
 | An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Maintainer, 2026-12-27 | A tool offers a way to tell them apart |
 
 **What the lock proves:** the text in the project is what `add` or `update` wrote, so a slip, a bad merge or a stray edit is found.
@@ -2381,7 +2382,7 @@ Recommended as the step after this one (PK10). `init` would print a note that na
 
 ### Step 2: links
 
-**Approved by the owner on 2026-12-26, and not built.** It's for 1.2.0, right after folders in 1.1.0: macOS and Linux first, and Windows once its [six tests](#links-on-windows) pass on a real machine. The choices are [LK1 to LK7](#decisions-lk1-to-lk7), and the order of work is in [Building step 2](#building-step-2). The `security-engineer` reviewed the first version the same day and asked for changes. They're in this text, and it approved them before the owner decided.
+**Approved by the owner on 2026-12-26, and built for 1.2.0,** for macOS and Linux. Windows comes once its [six tests](#links-on-windows) pass on a real machine. Where the code differs from the first design, this text says what the code does, and [why it changed](#what-the-tests-changed-for-links). The choices are [LK1 to LK7](#decisions-lk1-to-lk7), and the order of work is in [Building step 2](#building-step-2). The `security-engineer` reviewed the first version the same day and asked for changes. They're in this text, and it approved them before the owner decided.
 
 A link is the address of a git repository that holds a package. **Any git repository works as it is:** no account with asink, no upload, no list of packages. Only where the package comes from is new. The agents' text is shown, asked about, copied and committed as in step 1, so clones, teammates and CI still need nothing.
 
@@ -2431,7 +2432,7 @@ CHANGED      reviewer  instructions
 ? Copy 1 changed agent into files you commit? (y/N) y
 ```
 
-If there's nothing new, it says `my-agents: nothing new.`
+If there's nothing new, it says `my-agents 1.1.0: nothing new.`
 
 **Stay on one version,** if you'd rather. Put it after an `@`:
 
@@ -2439,7 +2440,7 @@ If there's nothing new, it says `my-agents: nothing new.`
 ~/dev/shop $ asink add https://github.com/you/my-agents@v1.0.0
 ```
 
-`asink update` then says `my-agents: nothing new. It stays at v1.0.0. For another version, change its rev in .asink/agents.toml, then run asink update.`
+`asink update` then says `my-agents 1.0.0: nothing new. It stays at v1.0.0. For another version, change its rev in .asink/agents.toml, then run asink update.`
 
 **You had it from a folder?** Put `git` in place of `path` in its section, and run `asink update`. The name, `agents` and your changes stay.
 
@@ -2626,7 +2627,9 @@ The agents' text goes into files you commit, as the question says. So agents fro
 | It's too big or too slow | It stops at the limit, and says which |
 | It has something [a package can't bring](#what-a-package-looks-like), such as what may be a key | An error, as for a folder. If the repository isn't yours, ask its author to take it out, or clone it, take it out and add your copy as a folder. |
 | Your git settings could send your login to this address by mistake | It stops, and says [what to add](#how-asink-reads-a-repository). Only for an address that starts like another one. |
-| Outside a terminal, or run by an AI | It says to run it yourself, and **contacts nothing**. `update` still shows what changed in folders. Exit 1. |
+| Outside a terminal, or run by an AI | It says to run it yourself, and **contacts nothing**. `update` still shows what changed in folders, and says `my-agents: not read, since asink visits a repository only when you run it yourself, in a terminal.` Exit 1. |
+| You press Ctrl+C while it reads | `Cancelled. Nothing changed.` Exit 130. |
+| `update` can't read a package that can't stay as it is, since its source changed or its text here is gone | It stops there, and says to put that right first |
 
 One message covers the first three:
 
@@ -2663,6 +2666,8 @@ Then come the changes and the question, as always. If the agents' text is the sa
 asink: links don't work on Windows yet. Clone the repository with git, then add its folder: asink add ..\my-agents
 ```
 
+In the code, that's `LINKS_WORK` in `packages.py`.
+
 **A Windows teammate is hardly touched:** the agents are in the project, so `sync` and `check` work. `asink update` leaves a package from a link as it is, says `asink can't read links on Windows yet, so update it on a Mac or Linux`, goes on with the others, and exits with 1.
 
 **What Windows needs besides the above:**
@@ -2682,7 +2687,7 @@ asink: links don't work on Windows yet. Clone the repository with git, then add 
 
 #### Threats to links
 
-**For [THREAT-MODEL.md](THREAT-MODEL.md), in addition to [step 1's](#threats-to-packages).** They go in with the code. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
+**[THREAT-MODEL.md](THREAT-MODEL.md) has these rows as the code has them,** and that's the one that counts. It also has five risks that came up in the code's review, which the owner hasn't accepted yet. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2757,6 +2762,11 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | git's last line says what went wrong | Not after an `ssh` error: it's always `and the repository exists.` |
 | An `ssh` server it doesn't know is one case | One whose key has changed ends in the same words, and needs other advice |
 | `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
+| Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, on one thread, and a Mac needs one more setting: [Limits for links](#limits-for-links). |
+| Try `git ls-remote <address>` | In a project, that reads the project's own settings, which can name a program to run. So it has `-C /`. |
+| A moved tag with the same text needs no question | Then it says `MOVED` at every `update`, and nothing can settle it. So it asks, as for a new source. |
+| `MOVED` means that the tag moved | Or that someone changed the commit in the lock. asink can't tell, so it says both. |
+| asink picks its advice by git's words | A server can put the same words in its own. So only what comes before git's first error counts, without what a server said. |
 
 **Where a simpler rule than the review's does the same:**
 - **F6:** `update` asks for the lock's full name, so a tag that became a branch is just gone. There's no second kind of `MOVED`.
@@ -2797,21 +2807,21 @@ A later source, such as a website where people share agents, isn't designed here
 
 | Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
-| Links (`links.py`, new) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
+| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `paths.py`, what `hooks.py` knows of the project's folders, git, `ps` | git's settings, the limits | One message. Nothing changed, and nothing left running. |
 | Packages, more of it | Chooses between a folder and a link, and says `MOVED` and `NEW SOURCE`. | As in step 1 | Links | none | As in step 1 |
 | Source reader, more of it | Knows `git`, `rev` and `commit`, and refuses an address that isn't in the closed form. | As in step 1 | none | The address's form. It's here since `sync` and `check` need it, and they never load Links. | As in step 1 |
 
-- **About 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
+- **As built:** about 540 lines, without comments and empty ones: 340 in `links.py`, 110 in `packages.py` and 90 in `source.py`. The tests have 1,500, since each limit and each hostile answer needs a server or a program of its own.
+- **The estimate was about 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
 - **Windows adds about 100 lines and 150 of tests,** later: the Job Object, the folder's size, git's version and the settings for Credential Manager.
 - **No new Python dependency,** but links need git.
-- **What changes elsewhere:** "No network access except `asink upgrade`" in [Requirements](#requirements-and-assumptions) gets `add` and `update` too, and so does the docs' text. `THREAT-MODEL.md` gets B13 and B14. `02-components.puml` gets Links.
 - **Later, if people ask:** a folder inside a repository, packages in CI that open a pull request, a hint that a newer tag exists, a warning that a GitHub repository was renamed, and checking signatures.
 
 **First thing to break:** the server's limit on visits, if many people in one office run `asink update` at once. The copies in the project still work.
 
 #### Building step 2
 
-Step 1 is merged, so it can start. It's one pull request with a commit for each part, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
+**All six parts are built,** in one pull request, in this order. Parts 1 to 3 change nothing you can see until part 4 uses them, except that `agents.toml` can say `git`. So none of them is released alone.
 
 | # | Part | Needs from step 1 | Tests that come with it |
 |---|---|---|---|
@@ -2829,9 +2839,11 @@ Step 1 is merged, so it can start. It's one pull request with a commit for each 
 
 **The tests need no internet,** and none of asink's rules has to be off for them. A local `https` server with git's own `http-backend` is enough: git takes its certificate through `GIT_SSL_CAINFO`, which asink passes on. Tried on a Mac with git 2.50 and 2.56: both fetches worked, and without that variable git refused. For `ssh`, a local `sshd` with a test key, as [above](#threats-to-links).
 
-**Nothing here has run on Linux yet.** So run part 2's tests there first. If a limit doesn't hold there, that changes the design, not only the code.
+**No test can reach the internet by accident:** `tests/conftest.py` gives every test a proxy that isn't there, and an `ssh` that only says it was started.
 
-**Before 1.2.0 is released:** the `security-engineer` reviews the code, and someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
+**On Linux,** `tests/test_links.py` passes in Debian's containers for Python 3.12 and 3.14, with git 2.47, and every limit holds there.
+
+**Before 1.2.0 is released:** the `security-engineer` and the `tech-lead` have reviewed parts 1 to 5, and their points are in. Still to do: someone adds and updates a real package from GitHub, GitLab and Codeberg, on a Mac and on Linux. Windows comes after that, with its own part: the Job Object and the rest in [Links on Windows](#links-on-windows), then the six tests.
 
 #### Decisions LK1 to LK7
 

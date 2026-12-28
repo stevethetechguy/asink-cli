@@ -739,10 +739,18 @@ files = {{ "agents.toml" = "{source.text_sum((shop / TEXT).read_text())}" }}
     assert run("check")[0] == 0
 
 
+def as_folder(page):
+    """The page on packages, with a folder where it has a link."""
+    page = page.replace("$ asink add https://github.com/you/my-agents\nReading https://github.com/you/my-agents\n", "$ asink add ../my-agents\n")
+    page = page.replace("$ asink update\nReading https://github.com/you/my-agents\n", "$ asink update\n")
+    return re.sub(r"from https://github\.com/you/my-agents at [0-9a-f]{12}\n", "from ~/dev/my-agents/agents.toml\n", page)
+
+
 def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     # With all five tools, which is what someone new has: asink init starts with them.
     root = make(dev / "shop", *cli.TOOLS)
-    page = (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8")
+    # The page shows a link, and says that a folder looks the same but for its name. test_links.py checks what's left out here.
+    page = as_folder((REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8"))
     assert REVIEWER in page and TESTER in page and ABOUT.partition("\n\n")[2] in page
     added = run("add", "../my-agents")[1]
     swap(dev / "my-agents/agents.toml", "List the worst first.", "List the worst first, each with its file and line.")
@@ -755,6 +763,7 @@ def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     asks = "? Which agents do you want? (space to check, enter to confirm)\n » [x] {reviewer}\n   [x] {tester}".format(**asked["lines"])
     assert asked["checked"] == ["reviewer", "tester"]
     about, text = added[:-1].split("\n== reviewer\n")
+    assert f"it names the folder: `{about.splitlines()[0]}`" in page
     text, wrote = text.split("\nupdated ")
     assert screens == [
         f"$ asink add ../my-agents\n{about}\n{asks}", f"== reviewer\n{text}\n? {first} (y/N) y\nupdated {wrote}",

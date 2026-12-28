@@ -19,10 +19,13 @@ The code is in `src/asink/`. Each of these modules imports only from those above
 - `entries.py`: asink's entries in each tool's settings, for its sync hooks and for your hooks, the command the global ones run, and the note when a project switches your hooks off.
 - `mcp.py`: the MCP servers in `~/.asink/agents.toml`: reading and checking them, and adding them to each tool's settings. Its tests, in `tests/test_mcp.py`, use a fake `claude`. Never try it against your real home folder: set `HOME` to an empty one.
 - `permissions.py`: the permissions in `~/.asink/agents.toml`: reading and checking them, and putting them in each tool's own rules. Its tests are in `tests/test_permissions.py`. Never try it against your real home folder.
-- `packages.py`: for `asink add` and `asink update`, reading a package's folder, showing its text and what changed, and copying it once you agree. Its tests, and those of what `source.py` does with packages, are in `tests/test_packages.py`.
+- `links.py`: for a package from a link, running your git under limits, and reading the package's files without checking anything out. Only `asink add` and `asink update` load it. Its tests are in `tests/test_links.py`. They need git, `openssl` and `sshd`, use only servers on your computer, and never your real git settings or `~/.ssh`.
+- `packages.py`: for `asink add` and `asink update`, reading a package's folder or its repository, showing its text and what changed, and copying it once you agree. Its tests, and those of what `source.py` does with packages, are in `tests/test_packages.py`.
 - `cli.py`: the commands, and working out and checking each tool's copies.
 
-It uses only the Python standard library and questionary, for the questions in `asink init`, `asink import`, `asink add` and `asink update`. Please don't add other dependencies.
+It uses only the Python standard library and questionary, for the questions in `asink init`, `asink import`, `asink add` and `asink update`. Please don't add other dependencies. It also runs programs you may have: git and `ps` for a package from a link, uv or pipx for `asink upgrade`, and the tools themselves for MCP servers and hooks.
+
+No test may reach the internet: `tests/conftest.py` stops git and `ssh` from doing so, whatever address a test uses.
 
 How asink is put together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md), with diagrams in `diagrams/`. Update it when you change the structure.
 
