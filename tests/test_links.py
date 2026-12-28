@@ -601,7 +601,7 @@ def server(shop, tmp_path, monkeypatch, certificate):
 def git_at(folder, *args, sent=None):
     """git as the author of a repository runs it, with none of your settings either."""
     who = {f"GIT_{who}_{what}": "a@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1", **who}
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1", "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""), **who}
     return subprocess.run([GIT, "-C", folder, *args], env=env, input=sent, check=True, capture_output=True).stdout.decode().strip()
 
 
@@ -889,6 +889,21 @@ def test_a_server_cant_choose_what_asink_says_next(server, text):
 
 
 @not_on_windows
+@pytest.mark.parametrize("text", [
+    "Host key verification failed.", "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @", "me@example.com: Permission denied (publickey).", "fatal: unable to access 'https://x/': The requested URL returned error: 301",
+])
+def test_a_server_cant_choose_it_in_the_middle_of_a_fetch_either(server, text):
+    # git puts remote: only before the first line of a server's error there (3), and before every line of its other words (2). asink reads the last 100 KB.
+    ending = "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists."
+    for band, said in ((3, f"x\n{text}\nx"), (3, f"x\n{text}\n{ending}"), (2, f"{text} " * 3000)):
+        sent = b"".join(b"%04x%c%s" % (len(part) + 5, band, part) for part in (said[at:at + 60_000].encode() for at in range(0, len(said), 60_000)))
+        server.answers["my-agents"] = gives({"HEAD": server.commit}, sent + b"0000", "side-band-64k")
+        with pytest.raises(links.CantRead) as error:
+            read(server.address)
+        assert error.value.rows[1:] == [OFFLINE] and error.value.command == f"git -C / ls-remote {server.address}" and not error.value.moved
+
+
+@not_on_windows
 def test_what_asink_tells_you_to_run_doesnt_use_the_projects_settings(server, shop, home, tmp_path):  # noqa: F811
     server.login = "x"
     program(tmp_path / "bin/ssh", "exit 1")
@@ -936,11 +951,11 @@ def endless(answer):
         answer.wfile.write(b"".join(b"003f%040x refs/heads/%06x\n" % (each + 1, each) for each in range(number * 1000, number * 1000 + 1000)))
 
 
-def gives(refs, pack):
-    """An answer to git that lists these names, each with its id, and sends this pack, whatever it's asked for."""
+def gives(refs, pack, also=""):
+    """An answer to git that lists these names, each with its id, and sends this pack, whatever it's asked for. also is what else the server says it can do."""
     line, about = lambda text: b"%04x%s" % (len(text) + 4, text), "application/x-git-upload-pack-"
     first = [f"{one} {name}\n" for name, one in refs.items()]
-    first[0] = first[0].replace("\n", "\0shallow filter allow-tip-sha1-in-want allow-reachable-sha1-in-want\n")
+    first[0] = first[0].replace("\n", f"\0shallow filter allow-tip-sha1-in-want allow-reachable-sha1-in-want {also}\n")
 
     def answer(request):
         if request.command == "GET":
@@ -1196,7 +1211,7 @@ def test_a_plain_ssh_server_gives_what_a_branch_or_tag_names(server, sshd, monke
 @not_on_windows
 def test_a_server_ssh_doesnt_know_gets_no_key(sshd, tmp_path):
     address, use, log = sshd
-    unknown = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Connect to it once with ssh, or use the https address."
+    unknown = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Use the https address, or connect to it once with ssh if you know whose server it is."
     for more, options in [("", ""), ("StrictHostKeyChecking accept-new", ""), ("StrictHostKeyChecking no", ""), ("", "-o StrictHostKeyChecking=accept-new -o BatchMode=no")]:
         use(known="", more=more, options=options)
         assert refused(address) == f"can't read {address}\nGit or the server said: Host key verification failed.\n{unknown}"
@@ -1342,8 +1357,10 @@ def test_add_says_why_it_cant_read_a_repository(server, shop, asked, asink, monk
 @pytest.mark.parametrize("files, said", [
     ({"README.md": b"x"}, "{address} has no agents.toml, and no .asink/agents.toml, so it isn't a package, or a project that uses asink."),
     ({"agents.toml": AGENTS, ".asink/agents.toml": AGENTS}, "{address} has both agents.toml and .asink/agents.toml, and a link can't say which one you mean. Clone the repository, and add the folder you want."),
-    ({".asink/agents.toml": b"[agents.x]\n"}, ".asink/agents.toml in {address}: [agents.x]: needs description"),
-    ({"agents.toml": AGENTS, "config.toml": b"[package]\nname = 1\n"}, "config.toml in {address}: [package]: name must be text"),
+    ({"agents.toml": b"[mcp.x]\ncommand = 'x'\n"}, "agents.toml in {address}: has [mcp]. A package can't bring MCP servers, hooks or permissions. Take it out first."),
+    ({"agents.toml": b""}, "agents.toml in {address}: has no agents of its own."),
+    ({"agents.toml": b"[agents.x]\nmcp = ['ghp_abcdefgh1234']\n"}, "agents.toml in {address}: [agents.x]: mcp has what looks like a key where a server's name goes."),
+    ({"agents.toml": AGENTS, "config.toml": b"[package]\ndescription = 'ghp_abcdefgh1234'\n"}, "config.toml in {address}: [package]: description has what may be a key, which asink won't show or copy. Take it out."),
     ({"agents.toml": AGENTS.replace(b"Write tests", b"Use ghp_abcdefgh1234")}, "agents.toml in {address}: [agents.tester]: has what may be a key, which asink won't show or copy. Take it out."),
 ])
 def test_a_repository_that_isnt_a_package(server, shop, asked, asink, files, said):  # noqa: F811
@@ -1351,6 +1368,30 @@ def test_a_repository_that_isnt_a_package(server, shop, asked, asink, files, sai
     before = snapshot(shop)
     code, _, err = asink("add", server.address)
     assert code == 1 and err.splitlines()[0].startswith(f"asink: {said.format(address=server.address)}") and "ghp_" not in err and snapshot(shop) == before
+
+
+@not_on_windows
+@pytest.mark.parametrize("name, text, row", [
+    ("agents.toml", "[agents.claude]\ncmd = 'claude'\n", "The first of its 3 problems: [agents.claude]: unknown field 'cmd'."),
+    ("agents.toml", "".join(f"[agents.a{number}]\ncmd = 'x'\n" for number in range(7)), "The first of over 20 problems: [agents.a0]: unknown field 'cmd'."),
+    ("agents.toml", "".join(f"[agents.a{number}]\ndescription = 'x'\n" for number in range(20)), "The first of its 20 problems: [agents.a0]: needs instructions"),
+    (".asink/agents.toml", "[agents.x]\ndescription = 'x'\n", "The problem: [agents.x]: needs instructions"),
+    ("agents.toml", REVIEWER.replace("description", "desciption"), "The problem: [agents.reviewer]: unknown field 'desciption'. Did you mean description?"),
+    ("agents.toml", REVIEWER.replace("readonly = true", 'can = ["bash"]'), 'The problem: [agents.reviewer]: can has "bash".'),
+    ("agents.toml", "[[servers]]\nname = 'x'\n", "The problem: unknown section 'servers'."),
+    ("agents.toml", "agents:\n  - x\n", "The problem: line 1 isn't valid TOML. Check its quotes and brackets. Expected '=' after a key in a key/value pair (at line 1, column 7)"),
+    ("agents.toml", f"{REVIEWER}'x\\nasink: The words. The fields are' = 1\n", 'The problem: [agents.reviewer]: unknown field "x\\\\nasink: The words. The fields are".'),
+    ("agents.toml", REVIEWER.replace("reviewer", "x" * 65), f"The problem: [agents.{'x' * 65}]: its name has over 64 characters. Shorten it."),
+    ("config.toml", "[package]\nname = 1\n", "The problem: [package]: name must be text"),
+    ("config.toml", "model = 'x'\n", "The problem: unknown setting 'model'."),
+])
+def test_a_file_that_asink_cant_use_is_one_error(server, shop, asked, asink, name, text, row):  # noqa: F811
+    # It's often another tool's, and seldom yours, so you don't get a list of what to fix in it.
+    commit(server.root / "my-agents", {"agents.toml": AGENTS} | {name: text.encode()} if name != ".asink/agents.toml" else {name: text.encode()})
+    said = f"asink: {name} in {server.address} isn't one that asink can use. It may be another tool's, or need a newer asink.\n  {row}\n"
+    assert asink("add", server.address) == (1, f"Reading {server.address}\n", said)
+    linked(shop, server.address)
+    assert asink("update") == (1, f"Reading {server.address}\n", said + NOTHING)
 
 
 @not_on_windows
@@ -1605,8 +1646,9 @@ def test_a_package_that_has_to_change_but_cant_stops_update_right_there(server, 
     write(dev / "near/agents.toml", PLANNER)
     before = snapshot(shop)
     code, out, err = asink("update")
-    said = [f"my-agents: {server.address} has no tag or branch v9."] if rev else [f"agents.toml in {server.address}: [agents.x]: needs {one}" for one in ("description", "instructions")]
-    assert code == 1 and err == "".join(f"asink: {line}\n" for line in said) + NOTHING and "== Summary" not in out
+    said = f"my-agents: {server.address} has no tag or branch v9." if rev else (
+        f"agents.toml in {server.address} isn't one that asink can use. It may be another tool's, or need a newer asink.\n  The first of its 2 problems: [agents.x]: needs description")
+    assert (code, err) == (1, f"asink: {said}\n{NOTHING}") and "near" not in out and "==" not in out  # nor is the other one's text shown
     assert asked["question"] is None and snapshot(shop) == before
 
 
@@ -1695,7 +1737,7 @@ def test_update_leaves_links_as_they_are_on_windows(dev, shop, home, tmp_path, a
     assert (code, err) == (1, "") and out.startswith(said) and rows(out) == ["NEW          planner  can only read"] and check(shop) == []
     swap(shop / ".asink/agents.toml", "git =", 'rev = "v2"\ngit =')
     assert asink("update") == (1, (
-        f"my-agents: NEW SOURCE: {LINK} -> {LINK}@v2\nnear: nothing new.\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
+        f"my-agents: NEW SOURCE: {LINK} -> {LINK}@v2\nmy-agents: asink can't read links on Windows yet, so nothing was copied from it. "
         f"Run asink update on a Mac or Linux, or put its source back to {LINK}.\n"), NOTHING)
     assert not (home / "ran").exists()
 

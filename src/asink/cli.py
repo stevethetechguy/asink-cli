@@ -900,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
     add_command = commands.add_parser("add", parents=[home])
-    add_command.add_argument("folder", metavar="FOLDER", help="where the agents are: a git repository's address, such as https://github.com/you/my-agents, or a folder, such as ../my-agents")
+    add_command.add_argument("folder", metavar="LINK_OR_FOLDER", help="where the agents are: a git repository's address, such as https://github.com/you/my-agents, or a folder, such as ../my-agents")
     add_command.add_argument("--name", metavar="NAME", help="what to call the package here, if its own name is taken")
     update_command = commands.add_parser("update", parents=[home])
     update_command.add_argument("name", nargs="?", metavar="NAME", help="one package, instead of all of them")

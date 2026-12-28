@@ -890,6 +890,7 @@ def test_a_project_is_a_package_as_it_is_and_only_two_files_are_opened(dev, aske
     ({"agents.toml": "# none"}, "~/dev/theirs/agents.toml: has no agents of its own."),
     ({"agents.toml": "x = "}, "~/dev/theirs/agents.toml: this isn't valid TOML."),
     ({"agents.toml": "[agents.x]\nprompt = 'x'"}, "~/dev/theirs/agents.toml: [agents.x]: "),
+    ({"agents.toml": "[agents.x]"}, "asink: ~/dev/theirs/agents.toml: [agents.x]: needs description\nasink: ~/dev/theirs/agents.toml: [agents.x]: needs instructions\n"),
     ({"agents.toml": REVIEWER.replace("worst", "wor\u200bst")}, "~/dev/theirs/agents.toml: [agents.reviewer]: "),  # a character you can't see
     ({"agents.toml": "[agents.'../x']\ndescription = 'd'\ninstructions = 'i'"}, "a name is lowercase letters, digits and hyphens"),
     ({"agents.toml": agent_with("", "x" * 65)}, f"~/dev/theirs/agents.toml: [agents.{'x' * 65}]: its name has over 64 characters. Shorten it."),
@@ -1740,7 +1741,7 @@ def test_a_package_that_isnt_here_and_cant_stay_as_it_is_says_what_to_do(two, as
     shutil.rmtree(two / "my-agents")
     before = snapshot(two)
     code, out, err = run("update")
-    assert (code, err) == (1, NOTHING) and out.splitlines()[-1] == f"my-agents: {so}" and asked["question"] is None
+    assert (code, err) == (1, NOTHING) and out.splitlines()[-1] == f"my-agents: {so}" and "planner" not in out and asked["question"] is None
     code, out, err = run("update", "my-agents")
     assert (code, err) == (1, NOTHING) and out == f"{'my-agents: NEW SOURCE: ../my-agents -> ../gone' + chr(10) if 'gone' in so else ''}my-agents: {so}\n"
     assert snapshot(two) == before

@@ -99,6 +99,10 @@ class CantRead(ValueError):
         super().__init__(f"can't read {address}")
         self.command = f"git -C / ls-remote {address}"  # as asink does, without the settings of the project you're in, which can name a program
         own, fatal = _own_words(said)
+        if said.count("fatal: ") > 1:  # only a server's error in the middle of a fetch has lines without remote:, and git's own error comes after it
+            own = fatal = ""
+        elif fatal != "fatal: Could not read from remote repository.":  # which is what git says after an error of ssh's
+            own = ""
         self.moved = bool(re.fullmatch(r"fatal: unable to access '.*': The requested URL returned error: 30[12378]", fatal))
         why = "You may be offline, or the repository is gone, renamed or private. asink can read it once this works without asking you anything:"
         if self.moved:
@@ -107,7 +111,7 @@ class CantRead(ValueError):
         elif "HOST IDENTIFICATION HAS CHANGED" in own:
             why, self.command = "The server's key isn't the one that ssh has for it. Find out why before you connect to it.", ""
         elif "Host key verification failed." in own:
-            why, self.command = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Connect to it once with ssh, or use the https address.", ""
+            why, self.command = "ssh doesn't know this server yet, so it wasn't offered a key of yours. Use the https address, or connect to it once with ssh if you know whose server it is.", ""
         elif "Permission denied (" in own:
             why = f"If your ssh key has a passphrase, run ssh-add first. {why}"
         self.rows = [_last_words(said), why]

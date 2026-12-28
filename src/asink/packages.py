@@ -12,6 +12,7 @@ import shutil
 import sys
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 from operator import attrgetter
@@ -25,7 +26,7 @@ from .paths import (
 )
 from .skills import make_changes
 from .source import (
-    COMMIT, CONFIG, DOES, FILES, HAS_LOGIN, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_REV, MOST_SOURCE, OWN_AGENT, REV, SOURCE, Agent, Locked, Origin, Package, Problems, _and,
+    COMMIT, CONFIG, DOES, FILES, HAS_LOGIN, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_PROBLEMS, MOST_REV, MOST_SOURCE, NEWER, NOT_SHOWN, OWN_AGENT, REV, SOURCE, Agent, Locked, Origin, Package, Problems, _and,
     _count, _safe, _string, changed_agents, check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
     package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_address, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used,
@@ -105,8 +106,7 @@ class Update:
     rows: list[Row] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     said: set[str] = field(default_factory=set)  # each problem, since one in a file that they share comes up for every package
-    stuck: list[tuple[str, NotHere]] = field(default_factory=list)  # what to say of each package that isn't here, and that can't stay as it is
-    blocked: bool = False  # whether one has a problem, and can't stay as it is
+    blocked: bool = False  # whether the last one isn't here or has a problem, and can't stay as it is
     code: int = 0
 
 
@@ -169,6 +169,32 @@ def _same(one: Path, other: Path) -> bool:
     return one.exists() and other.exists() and one.samefile(other)
 
 
+class NotUsable(ValueError):
+    """What's wrong with a file in a repository, as one error: many have an agents.toml that's another tool's, and it's rarely yours to fix. rows has the
+    first of its problems."""
+
+    def __init__(self, where: str, problems: list[str]) -> None:
+        super().__init__(f"{where} isn't one that asink can use. It may be another tool's, or need a newer asink.")
+        first, count = problems[0].removeprefix(f"{where}: "), len(problems)
+        if first.endswith(NEWER):  # said already, and what's before it lists all that asink knows
+            first = re.sub(r"(.*)(?: The | With from, | Agents go in ).*", r"\1", first)
+        which = "The problem" if count == 1 else f"The first of {f'over {MOST_PROBLEMS}' if count > MOST_PROBLEMS else f'its {count}'} problems"
+        self.rows = [f"{which}: {first}"]
+
+
+@contextmanager
+def _as_one(link: bool, where: str) -> Iterator[None]:
+    """All that's wrong with a file as one error, if it's from a link. For a folder, each problem has its own, since the file is probably yours. So does what
+    may be a key, from either."""
+    try:
+        yield
+    except ValueError as error:
+        if not link:
+            raise
+        refuse(problem for problem in problems_in(error) if problem.endswith(NOT_SHOWN))
+        raise NotUsable(where, problems_in(error)) from None
+
+
 def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
     """What a package's files say, or an error. place is where they're from, as shown, and name is the package's if it gives none itself."""
     found, link = [above for above in ("", ".asink/") if f"{above}agents.toml" in files], is_address(place)
@@ -180,16 +206,19 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
         second = _named(f"{place}/.asink")
         raise ValueError(f"{_named(place)} has both agents.toml and .asink/agents.toml. Which one do you mean? For the second, name {second}. For the first, move the second away.")
     where, config = (f"{found[0]}{name} in {place}" if link else _named(f"{place}/{found[0]}{name}") for name in ("agents.toml", "config.toml"))
-    text = decoded(files[f"{found[0]}agents.toml"], where)
-    data = parse_sections(text, where, "Resolve the conflict there first.")
+    with _as_one(link, where):
+        text = decoded(files[f"{found[0]}agents.toml"], where)
+        data = parse_sections(text, where, "Resolve the conflict there first.")
     if refused := [f"[{kind}]" for kind in ("mcp", "hooks", "permissions") if kind in data]:
         raise ValueError(f"{where}: has {_and(refused)}. A package can't bring MCP servers, hooks or permissions. Take {'it' if len(refused) == 1 else 'them'} out first.")
-    agents = parse_agents(text, where)
+    with _as_one(link, where):
+        agents = parse_agents(text, where)
     if not agents:
         raise ValueError(f"{where}: has no agents of its own.")
-    refuse(f"{where}: [agents.{_short(agent.name)}]: its name has over {MOST_NAME} characters. Shorten it." for agent in agents if len(agent.name) > MOST_NAME)
-    long = [agent.name for agent in agents if any(len(server) > MOST_NAME for server in agent.mcp or ())]
-    refuse(f"{where}: [agents.{name}]: mcp has a name of over {MOST_NAME} characters. Shorten it." for name in long)
+    with _as_one(link, where):
+        refuse(f"{where}: [agents.{_short(agent.name)}]: its name has over {MOST_NAME} characters. Shorten it." for agent in agents if len(agent.name) > MOST_NAME)
+        long = [agent.name for agent in agents if any(len(server) > MOST_NAME for server in agent.mcp or ())]
+        refuse(f"{where}: [agents.{name}]: mcp has a name of over {MOST_NAME} characters. Shorten it." for name in long)
     refuse(f"{where}: [agents.{agent.name}]: {HAS_KEY}" for agent in agents if any(map(has_key, _lines(agent))))
     borrowed = [name for name, fields in data["agents"].items() if "from" in fields]
     left = []
@@ -197,9 +226,10 @@ def read_package(place: str, files: dict[str, bytes], name: str) -> Offer:
         left.append("[skills], since a package brings only agents")
     if "packages" in data:
         left.append(f"{_and(['[packages]', *borrowed])}, since a package's own packages aren't its to pass on")
-    settings = parse_config(decoded(files.get(f"{found[0]}config.toml", b""), config), config)
-    if "tools" in settings:  # asink uses only the project's, but a mistake here is still an error
-        check_tools(settings["tools"], config)
+    with _as_one(link, config):
+        settings = parse_config(decoded(files.get(f"{found[0]}config.toml", b""), config), config)
+        if "tools" in settings:  # asink uses only the project's, but a mistake here is still an error
+            check_tools(settings["tools"], config)
     about = settings.get("package", {})
     refuse(f"{config}: [package]: {key} {HAS_KEY}" for key, value in about.items() if has_key(value))
     return Offer(where, about.get("name", name), about.get("version", ""), about.get("description", ""), agents, left)
@@ -580,9 +610,9 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
     so_far = Update(before, lock, tools, waiting={package.name for package in packages}, visits=not mark and by_hand())
     for package in packages:
         _update_one(root, package, so_far, plan)
-    for line, error in so_far.stuck:
-        _say_not_here(root, line, error)
-    if so_far.stuck or so_far.blocked or so_far.said and not so_far.files:
+        if so_far.blocked:  # nothing will be copied, so you don't read the others' text for nothing
+            raise Unchanged([])
+    if so_far.said and not so_far.files:
         raise Unchanged([])
     if not so_far.files and not so_far.unread:
         return so_far.code
@@ -634,15 +664,17 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
         do = f"run {_command(root, 'update')} {'again once asink can read it' if LINKS_WORK else 'on a Mac or Linux'}" if link else "put the folder there"
         if moved:
             field = "its source" if link or entry.origin.git else "path"
-            so_far.stuck.append((f"{start} nothing was copied from it. {do[0].upper()}{do[1:]}, or put {field} back to {entry.origin}.", error))
+            line = f"{start} nothing was copied from it. {do[0].upper()}{do[1:]}, or put {field} back to {entry.origin}."
         elif not entry and text is None:
-            so_far.stuck.append((f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
-                                 f"If not, {do}, or delete [packages.{package.name}] and each section with from for it.", error))
+            line = (f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
+                    f"If not, {do}, or delete [packages.{package.name}] and each section with from for it.")
         elif old is None:
-            so_far.stuck.append((f"{start} asink can't copy it again. Put {gone} back with git, or {do}.", error))
+            line = f"{start} asink can't copy it again. Put {gone} back with git, or {do}."
         else:
             stays = "it stays as it is" if LINKS_WORK or not link else "update it on a Mac or Linux"
-            _say_not_here(root, f"{start} {stays}. The agents copied from it still work.", error)
+            line = f"{start} {stays}. The agents copied from it still work."
+        _say_not_here(root, line, error)
+        so_far.blocked = moved or old is None
         return
     except (OSError, ValueError) as error:
         problems = [problem for problem in problems_in(error) if problem not in so_far.said]
@@ -653,8 +685,8 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
                 f"{package.origin} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. {bring}"
                 "If you do want the older one, here's what to fix first:"
             ))
-        _say_problems(root, problems)
-        so_far.code, so_far.blocked = 1, so_far.blocked or moved or old is None
+        _say_problems(root, problems, getattr(error, "rows", ()))
+        so_far.code, so_far.blocked = 1, moved or old is None
         return
     so_far.waiting.discard(package.name)
     same_version = entry is not None and entry.version == offer.version
@@ -739,6 +771,6 @@ def _say_not_here(root: Path, line: str, error: NotHere) -> None:
         _say(shown(line, root))
 
 
-def _say_problems(root: Path, problems: list[str]) -> None:
+def _say_problems(root: Path, problems: list[str], rows: Iterable[str]) -> None:
     for problem in problems:
-        _say(f"asink: {shown(problem, root)}", sys.stderr)
+        _say(f"asink: {shown(problem, root)}", sys.stderr, rows=rows)
