@@ -116,4 +116,6 @@ An agent's limits stay the same, because the tool enforces them, not the model. 
 
 ---
 
-Connection settings checked on 2026-12-25 with Claude Code 2.1.358, Codex 0.180.0 and Grok 2.0.25, and on 2026-12-28 with OpenCode 1.19.6 and 2.6.7, against a stand-in for Ollama's API. No real model was run.
+Connection settings checked on 2026-12-25 with Claude Code 2.1.358, Codex 0.180.0 and Grok 2.0.25, and on 2026-12-28 with OpenCode 1.19.6 and 2.6.7, against a stand-in for Ollama's API. No model was run in Ollama itself.
+
+On 2026-12-28, agents that asink wrote also ran on two real open models that OpenCode hosts, and read a file there: DeepSeek V4.1 Flash in both versions, and NVIDIA's Nemotron 3.5 Lightning in 2.6.7, with DeepSeek as the main AI. As the main AI, Nemotron often did the work itself instead of asking the agent.

@@ -1,8 +1,8 @@
 # Open models
 
-A plan, not done. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs or the model's page.
+The two models that OpenCode hosts for free are [tested](#results), and the others aren't. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs or the model's page.
 
-A model runs inside a tool, so **asink needs no code for one.** `model = { opencode = "ollama/gpt-oss:20b" }` is enough, and OpenCode does the rest. What's missing is an example for people to copy, and one real run for each model that asink names in public. So far, no real model was run: every test used a stand-in.
+A model runs inside a tool, so **asink needs no code for one.** `model = { opencode = "ollama/gpt-oss:20b" }` is enough, and OpenCode does the rest. People need an example to copy, and each model that asink names in public needs a real run first.
 
 ## What to add to the user page
 
@@ -75,6 +75,23 @@ The same for each, in a new, empty folder. It proves that asink's own copy runs,
 For DeepSeek and Nemotron, use the same model for the session, so nothing else is needed. Repeat one of them in the other version of OpenCode. When Qwen Code's release comes, repeat it there with Qwen.
 
 **Order:** the two free ones first, then Qwen, then gpt-oss. GLM and Kimi only once there's an NVIDIA account.
+
+## Results
+
+On 2026-12-28, on macOS, with the copies that asink writes for 1.3.0. Each number is how many runs passed.
+
+| Main AI | The agent's model | OpenCode 1.19.6 | OpenCode 2.6.7 |
+|---|---|---|---|
+| DeepSeek V4.1 Flash | The same | 3 of 3 | 3 of 3 |
+| DeepSeek V4.1 Flash | Nemotron 3.5 Lightning | 2 of 3 | 3 of 3 |
+| Nemotron 3.5 Lightning | The same | 0 of 3 | 2 of 3 |
+| Nemotron 3.5 Lightning | The same, asked with `@finder` | 0 of 3 | 0 of 3 |
+
+- **Nemotron as the main AI** mostly read the file itself, or asked OpenCode's own `explore`. The answer was right, but asink's agent had no part in it.
+- **Two runs in OpenCode 1 never answered,** one in the second row and one in the third. The first start in a new home folder also got stuck more than once, on a very busy computer, so each run there was warmed up first.
+- **GLM 5.3 Flash** is in OpenCode 1's list of free models too, but gave a server error three times out of three.
+
+So DeepSeek can be named for both versions, and Nemotron only as an agent's model in OpenCode 2.
 
 ## What can be said, and when
 

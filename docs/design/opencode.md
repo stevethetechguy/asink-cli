@@ -106,7 +106,7 @@ A new `CONFIG_HEADER` changes `config.toml` at the next `asink init`. Point to t
 
 Many present tests loop over `TOOLS`, so they cover OpenCode too. Those that count five need a look.
 
-**Before the release,** in both versions: once with a real model. The tests marked (T) are done on asink's real output, with the stand-in. [Open models](open-models.md) has that plan.
+**Done before the release:** the tests marked (T), on asink's real output with the stand-in, and [runs with real models](open-models.md#results) in both versions.
 
 ## Docs to change
 
