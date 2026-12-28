@@ -23,4 +23,4 @@ Only the newest release gets security fixes. `asink upgrade` installs it. On Win
 
 ## What counts
 
-[THREAT-MODEL.md](THREAT-MODEL.md) says what asink protects against, and which risks are known and accepted. If you're not sure, report it privately.
+[THREAT-MODEL.md](docs/design/THREAT-MODEL.md) says what asink protects against, and which risks are known and accepted. If you're not sure, report it privately.

@@ -1,6 +1,6 @@
 # After the new tools
 
-Four features that are approved in outline, and one idea. For each: what's settled, what the owner still decides, and what to try first. The designs are in [ARCHITECTURE.md](../../ARCHITECTURE.md). This page only says what's left.
+Four features that are approved in outline, and one idea. For each: what's settled, what the owner still decides, and what to try first. The designs are in [ARCHITECTURE.md](ARCHITECTURE.md). This page only says what's left.
 
 **Suggested order:** starter agents, then hooks in projects, then permissions in projects, which needs them. Links on Windows whenever there's a Windows machine.
 
@@ -18,7 +18,7 @@ Four features that are approved in outline, and one idea. For each: what's settl
 
 **Settled:** `before-tool` hooks for shell commands work at home. The next steps are more actions (`edit`, `mcp`), more events (`after-tool`, `turn-end`, `session-start`), then projects. A project's hook runs only after you approve it on your machine with `asink approve`, and again whenever it changes (H1).
 
-**Three things to settle first,** all in [Approving hooks](../../ARCHITECTURE.md#approving-hooks-h1):
+**Three things to settle first,** all in [Approving hooks](ARCHITECTURE.md#approving-hooks-h1):
 - **A script could change between asink's check and its run.** Recommended: asink runs its own private copy of the script it checked.
 - **`CLAUDE_PROJECT_DIR` mustn't choose the project.** Recommended: use the hook's own folder, and block if that isn't in a project.
 - **A planted `asink` on Windows.** Recommended: not on Windows at first, as at home.
@@ -45,7 +45,7 @@ Four features that are approved in outline, and one idea. For each: what's settl
 
 **The owner decides:** who has a real Windows machine for the tests. Recommended: wait until someone on Windows asks for links, and ask them to run the six tests with us. The tests watch network sign-ins, so a hosted CI machine isn't enough for the first two.
 
-**Try first:** tests 1 and 2, in [Links on Windows](../../ARCHITECTURE.md#links-on-windows): no sign-in leaves the computer. If they fail, the rest doesn't matter.
+**Try first:** tests 1 and 2, in [Links on Windows](ARCHITECTURE.md#links-on-windows): no sign-in leaves the computer. If they fail, the rest doesn't matter.
 
 ## An idea: `asink run`
 

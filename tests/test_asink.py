@@ -4912,7 +4912,7 @@ def test_the_examples_for_open_models_can_be_read():
 
 
 def test_every_accepted_risk_says_who_accepted_it_or_that_nobody_has():
-    table = (REPO_ROOT / "THREAT-MODEL.md").read_text(encoding="utf-8").split("\n| Risk | Why | Accepted | Revisit when |\n")[1].split("\n\n")[0].splitlines()[1:]
+    table = (REPO_ROOT / "docs/design/THREAT-MODEL.md").read_text(encoding="utf-8").split("\n| Risk | Why | Accepted | Revisit when |\n")[1].split("\n\n")[0].splitlines()[1:]
     accepted = [row.strip("|").split(" | ")[2] for row in table]
     assert accepted and all(re.fullmatch(r"Maintainer, \d{4}-\d\d-\d\d|Not yet\..+", cell) for cell in accepted), accepted
 
@@ -4954,8 +4954,8 @@ def test_the_readmes_row_of_limits_is_what_each_tool_takes(tmp_path):
 # Links between the documents.
 
 GITHUB = "https://github.com/stevethetechguy/asink-cli"
-DOCUMENTS = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "THREAT-MODEL.md", "ARCHITECTURE.md", "assets/README.md", "plugin/README.md", "plugin/skills/asink/SKILL.md",
-             *sorted(f"docs/{path.name}" for path in (REPO_ROOT / "docs").glob("*.md"))]
+DOCUMENTS = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "assets/README.md", "plugin/README.md", "plugin/skills/asink/SKILL.md",
+             *sorted(path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / "docs").rglob("*.md"))]
 
 
 def prose(name):
@@ -5021,7 +5021,7 @@ def test_the_readmes_links_work_on_pypi():
 
 
 def test_the_readme_links_to_every_page_and_keeps_the_anchors_the_releases_link_to():
-    pages = [name for name in DOCUMENTS if name.startswith("docs/")]
+    pages = [name for name in DOCUMENTS if re.fullmatch(r"docs/[^/]+", name)]
     assert pages and all(f"]({GITHUB}/blob/main/{page})" in prose("README.md") for page in pages)
     assert {"skills", "mcp-servers", "hooks", "permissions"} <= {*re.findall(r'<a id="([^"]+)">', prose("README.md"))}  # the notes of 0.17.0 and 0.18.0
 

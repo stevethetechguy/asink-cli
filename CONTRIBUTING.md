@@ -27,7 +27,7 @@ It uses only the Python standard library and questionary, for the questions in `
 
 No test may reach the internet: `tests/conftest.py` stops git and `ssh` from doing so, whatever address a test uses.
 
-How asink is put together, and why, is in [ARCHITECTURE.md](ARCHITECTURE.md), with diagrams in `diagrams/`. Update it when you change the structure.
+How asink is put together, and why, is in [docs/design/ARCHITECTURE.md](docs/design/ARCHITECTURE.md), with diagrams and the plans for what's next in the same folder. Update it when you change the structure.
 
 `plugin/` is a Claude Code plugin that holds only a skill, `plugin/skills/asink/SKILL.md`. It tells an AI tool when to use asink, and how. `npx skills add stevethetechguy/asink-cli` installs the same file from `main`, so a change to it reaches people as soon as it's merged. Make one only in a release pull request, and read the whole file before you merge. In Anthropic's plugin directory, keep automatic publishing off, and publish each version by hand. Keep it the only `SKILL.md` in the repository, since `npx skills add` offers every one it finds. The package on PyPI doesn't include `plugin/`. Its tests are in `tests/test_plugin.py`, and `claude plugin validate plugin --strict` checks the plugin itself.
 

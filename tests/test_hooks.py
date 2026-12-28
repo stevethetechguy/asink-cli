@@ -913,7 +913,7 @@ def test_you_are_told_what_a_hook_cant_do(home, capsys, terminal):
     assert hooks.LIMITS in out and out.endswith(f"Approved. {hooks.APPROVED}\n")
     assert f"note   {hooks.LIMITS}" in run(capsys, "check")[1]
     root = Path(__file__).parent.parent
-    for name in ("docs/hooks.md", "ARCHITECTURE.md"):
+    for name in ("docs/hooks.md", "docs/design/ARCHITECTURE.md"):
         assert hooks.LIMITS in (root / name).read_text(encoding="utf-8").replace("`", "")
 
 
