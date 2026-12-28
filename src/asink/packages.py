@@ -11,7 +11,7 @@ import shutil
 import sys
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 from operator import attrgetter
 from pathlib import Path
@@ -81,6 +81,21 @@ class Row:
     says: str = ""
     free: bool = False  # whether the agent has no limits now
     loose: bool = False  # whether it may have none in Grok Build
+
+
+@dataclass
+class Update:
+    """What asink update has so far, from the packages it has read."""
+    before: dict[str, bytes | None]  # each file it may change, as it was
+    lock: dict[str, Locked]
+    tools: list[str]
+    waiting: set[str]  # not read yet, or with a problem
+    files: dict[str, str | None] = field(default_factory=dict)  # to write, once you say yes
+    rows: list[Row] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    said: set[str] = field(default_factory=set)  # each problem, since one in a file that they share comes up for every package
+    stuck: list[str] = field(default_factory=list)  # what to say of each package whose folder isn't here, and that can't stay as it is
+    code: int = 0
 
 
 # Reading a package.
@@ -483,97 +498,99 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         print(shown(f"There are no packages in {SOURCE}, so there's nothing to update. To upgrade asink itself, run asink upgrade.", root))
         return 0
     packages = [package for package in packages if name in (None, package.name)]
-    waiting = {package.name for package in packages}  # not read yet, or with a problem
-    files, rows, notes, code = {}, [], [], 0
-    said: set[str] = set()  # each problem, since one in a file that they share comes up for every package
-    stuck = []  # what to say of each package whose folder isn't here, and that can't stay as it is
+    so_far = Update(before, lock, tools, waiting={package.name for package in packages})
     for package in packages:
-        rel, entry = package_rel(package.name), lock.get(package.name)
-        moved, offer = entry is not None and entry.path != package.path, None
-        try:
-            before[rel] = _whole(root, rel)
-            text = package_text(root, package.name)
-            old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
-            if moved:  # said before anything there is opened
-                _say(shown(f"{package.name}: NEW SOURCE: {_named(entry.path)} -> {_named(package.path)}", root))
-            offer = read_package(*read_files(root, package.path))
-            here = changed_agents(package, offer.agents, "isn't in the package now, so")
-            new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
-            entries = lock | {package.name: Locked(package.path, offer.version, text_sum(_text(new)))}
-            planned = files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
-            grok, then = read_by_grok(here, tools), _by_name(old or [])
-            changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
-            if changes:
-                planned[SOURCE] = _with_changes(files.get(SOURCE) or before[SOURCE].decode("utf-8", "surrogateescape"), changes)
-                here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")
-            plan(root, files=planned, skip=waiting - {package.name})
-        except NotHere as error:
-            code, start = 1, f"{package.name}: {error}, so"
-            gone = LOCK if not entry else rel  # with only one of the two, it was copied before
-            if moved:
-                stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}.")
-            elif not entry and text is None:
-                stuck.append(f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
-                             f"If not, put the folder there, or delete [packages.{package.name}] and each section with from for it.")
-            elif old is None:
-                stuck.append(f"{start} asink can't copy it again. Put {gone} back with git, or put the folder there.")
-            else:
-                _say(shown(f"{start} it stays as it is. The agents copied from it still work.", root))
-            continue
-        except (OSError, ValueError) as error:
-            problems = [problem for problem in problems_in(error) if problem not in said]
-            said.update(problems)
-            if problems and offer and entry and _older(offer.version, entry.version):  # the usual cause is a folder nobody brought up to date
-                problems.insert(0, (
-                    f"{_named(package.path)} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. Bring that folder up to date, "
-                    "such as with git pull. If you do want the older one, here's what to fix first:"
-                ))
-            _say_problems(root, problems)
-            code = 1
-            continue
-        waiting.discard(package.name)
-        same_version = entry is not None and entry.version == offer.version
-        others = sorted({agent.name for agent in offer.agents} - {agent.name for agent in new})
-        others = f"Not chosen here: {', '.join(others[:10])}{f' and {len(others) - 10} more' if len(others) > 10 else ''}" if others else ""
-        if old is not None and _by_name(old) == _by_name(new) and same_version and not moved:
-            _say(f"{_titled(package.name, offer.version)}: nothing new.{f' {others}' if others else ''}")
-            continue
-        lock, files = entries, planned
-        title = _titled(package.name, offer.version)
-        if entry and not same_version:
-            title = f"{package.name} {entry.version or 'without a version'} -> {offer.version or 'without a version'}"
-        _say(shown(f"{title}, from {offer.where}", root))
-        if old is None:
-            lost = f"{LOCK} {'is missing' if before[LOCK] is None else f'has no {package.name}'}" if not entry else f"{rel} isn't as asink copied it"
-            print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{lost}, so all of it is shown as new.", root))
-        changed = _show_changes(package, old or [], new, here, tools)
-        fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
-        rows += changed
-        if offer.version and same_version and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
-            rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
-        if entry and _older(offer.version, entry.version):
-            rows.append(Row("OLDER", package.name, f"{entry.version} -> {offer.version}"))
-        notes += [*([others] if others else []), *(f"{line}." for line in [*left_out(fresh, tools), *_will_say(changes)])]
-    for line in stuck:
+        _update_one(root, package, so_far, plan)
+    for line in so_far.stuck:
         _say(shown(line, root))
-    if stuck or said and not files:
+    if so_far.stuck or so_far.said and not so_far.files:
         raise Unchanged([])
-    if not files:
-        return code
+    if not so_far.files:
+        return so_far.code
     try:
-        plan(root, files=files)  # with every package, so a problem in one that was left as it is counts too
+        plan(root, files=so_far.files)  # with every package, so a problem in one that was left as it is counts too
     except (OSError, ValueError) as error:
-        raise Unchanged([problem for problem in problems_in(error) if problem not in said]) from None
-    if any(row.loose for row in rows):
-        notes.insert(0, f"Grok Build may ignore some agents' limits. {unless_used(root)}")  # short, since there's more on the screen than in add
-    if rows or notes:
-        _summary(rows, [shown(note, root) for note in notes])
+        raise Unchanged([problem for problem in problems_in(error) if problem not in so_far.said]) from None
+    if any(row.loose for row in so_far.rows):
+        so_far.notes.insert(0, f"Grok Build may ignore some agents' limits. {unless_used(root)}")  # short, since there's more on the screen than in add
+    if so_far.rows or so_far.notes:
+        _summary(so_far.rows, [shown(note, root) for note in so_far.notes])
     mark = ai_mark()
     if mark or not by_hand():
         raise InTerminal("update", mark, f"{_command(root, 'update')}{f' {name}' if name else ''}")
-    if _agreed(shown(_question(root, rows), root)):
-        _write_all(root, before, files, plan)
-    return code
+    if _agreed(shown(_question(root, so_far.rows), root)):
+        _write_all(root, so_far.before, so_far.files, plan)
+    return so_far.code
+
+
+def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) -> None:
+    """Read one package, and show what changed in it. One with a problem is left as it is."""
+    rel, entry = package_rel(package.name), so_far.lock.get(package.name)
+    moved, offer = entry is not None and entry.path != package.path, None
+    try:
+        so_far.before[rel] = _whole(root, rel)
+        text = package_text(root, package.name)
+        old = parse_agents(text, rel) if entry and text is not None and text_sum(text) == entry.sum else None
+        if moved:  # said before anything there is opened
+            _say(shown(f"{package.name}: NEW SOURCE: {_named(entry.path)} -> {_named(package.path)}", root))
+        offer = read_package(*read_files(root, package.path))
+        here = changed_agents(package, offer.agents, "isn't in the package now, so")
+        new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
+        entries = so_far.lock | {package.name: Locked(package.path, offer.version, text_sum(_text(new)))}
+        planned = so_far.files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
+        grok, then = read_by_grok(here, so_far.tools), _by_name(old or [])
+        changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
+        if changes:
+            planned[SOURCE] = _with_changes(so_far.files.get(SOURCE) or so_far.before[SOURCE].decode("utf-8", "surrogateescape"), changes)
+            here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")
+        plan(root, files=planned, skip=so_far.waiting - {package.name})
+    except NotHere as error:
+        so_far.code, start = 1, f"{package.name}: {error}, so"
+        gone = LOCK if not entry else rel  # with only one of the two, it was copied before
+        if moved:
+            so_far.stuck.append(f"{start} nothing was copied from it. Put the folder there, or put path back to {_named(entry.path)}.")
+        elif not entry and text is None:
+            so_far.stuck.append(f"{start} nothing was copied from it. If it was copied before, put {PACKAGES}/ back with git. "
+                                f"If not, put the folder there, or delete [packages.{package.name}] and each section with from for it.")
+        elif old is None:
+            so_far.stuck.append(f"{start} asink can't copy it again. Put {gone} back with git, or put the folder there.")
+        else:
+            _say(shown(f"{start} it stays as it is. The agents copied from it still work.", root))
+        return
+    except (OSError, ValueError) as error:
+        problems = [problem for problem in problems_in(error) if problem not in so_far.said]
+        so_far.said.update(problems)
+        if problems and offer and entry and _older(offer.version, entry.version):  # the usual cause is a folder nobody brought up to date
+            problems.insert(0, (
+                f"{_named(package.path)} has {_titled(package.name, offer.version)}, which is older than the {entry.version} here. Bring that folder up to date, "
+                "such as with git pull. If you do want the older one, here's what to fix first:"
+            ))
+        _say_problems(root, problems)
+        so_far.code = 1
+        return
+    so_far.waiting.discard(package.name)
+    same_version = entry is not None and entry.version == offer.version
+    others = sorted({agent.name for agent in offer.agents} - {agent.name for agent in new})
+    others = f"Not chosen here: {', '.join(others[:10])}{f' and {len(others) - 10} more' if len(others) > 10 else ''}" if others else ""
+    if old is not None and _by_name(old) == _by_name(new) and same_version and not moved:
+        _say(f"{_titled(package.name, offer.version)}: nothing new.{f' {others}' if others else ''}")
+        return
+    so_far.lock, so_far.files = entries, planned
+    title = _titled(package.name, offer.version)
+    if entry and not same_version:
+        title = f"{package.name} {entry.version or 'without a version'} -> {offer.version or 'without a version'}"
+    _say(shown(f"{title}, from {offer.where}", root))
+    if old is None:
+        lost = f"{LOCK} {'is missing' if so_far.before[LOCK] is None else f'has no {package.name}'}" if not entry else f"{rel} isn't as asink copied it"
+        print(shown(f"{rel} isn't there yet, so all of it is new." if text is None else f"{lost}, so all of it is shown as new.", root))
+    changed = _show_changes(package, old or [], new, here, so_far.tools)
+    fresh = [now for agent, now in zip(new, here) if agent.name not in then or LIMITS(then[agent.name]) != LIMITS(agent)]  # or you've seen the notes before
+    so_far.rows += changed
+    if offer.version and same_version and any(row.kind in ("CHANGED", "CAN DO MORE") for row in changed):  # not if you only chose others
+        so_far.rows.append(Row("SAME VERSION", package.name, f"{offer.version}, though the text changed"))
+    if entry and _older(offer.version, entry.version):
+        so_far.rows.append(Row("OLDER", package.name, f"{entry.version} -> {offer.version}"))
+    so_far.notes += [*([others] if others else []), *(f"{line}." for line in [*left_out(fresh, so_far.tools), *_will_say(changes)])]
 
 
 def _older(version: str, other: str) -> bool:
