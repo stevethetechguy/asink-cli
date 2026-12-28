@@ -103,7 +103,7 @@ From 1.0.0, some commands say more, or stop sooner. If a script reads what asink
 
 Everyone who works in a project needs 1.0.0 before an agent there has `"agents"` in its `can`: an older asink stops with an error, and updates no copies. [Stability](stability.md) says what stays the same in every 1.x.
 
-Everyone who works in a project needs 1.1.0 before it has a [package](packages.md) from a folder, and 1.2.0 before it has one from a link: an older asink stops with an error, and updates no copies.
+Everyone who works in a project needs 1.1.0 before it has a [package](packages.md) from a folder, 1.2.0 before it has one from a link, and 1.3.0 before its tools include OpenCode: an older asink stops with an error, and updates no copies.
 
 If you ran `asink init --global` before 0.15.1, run `asink sync --global` or `asink init --global` in a terminal, outside any project, after upgrading, so your global hooks name asink's Python by its full path. Until they do, Claude Code, Codex, Gemini CLI and Grok Build's Terminal UI show you a line as a session starts, if they run your global hooks there. It says to update the hooks, or, if asink can't, how to see why. Antigravity and Grok Build's Agents Window show nothing, so if you use only those, run `asink check --global` to find out. [Agents for every project](global.md) has the details.
 

@@ -1,6 +1,6 @@
 # asink architecture
 
-How asink 1.2.0 is put together, and why, for someone about to change its code. How to use asink is in [docs/](../agents.md), what can go wrong is in the [threat model](THREAT-MODEL.md), and the plans are in [Next](#next). When the structure changes, change this page.
+How asink 1.3.0 is put together, and why, for someone about to change its code. How to use asink is in [docs/](../agents.md), what can go wrong is in the [threat model](THREAT-MODEL.md), and the plans are in [Next](#next). When the structure changes, change this page.
 
 This is the short version. The long one, with how each decision was reached, the options that lost and the tests in the real tools, is [ARCHITECTURE.md at v1.2.0](https://github.com/stevethetechguy/asink-cli/blob/v1.2.0/ARCHITECTURE.md).
 
@@ -167,7 +167,7 @@ It follows every link in the tools' folders of agents, up to 10,000 files and fo
 
 ### Hooks
 
-What a script gets, and what it can answer, is in [docs/hooks.md](../hooks.md). 1.2.0 has one kind: at home, before a shell command, block or say nothing. It works in Claude Code, Codex, Grok Build's Terminal UI and Antigravity, on macOS and Linux. Gemini CLI is an error until a real run there (H4), and so is OpenCode, which runs only plugins in JavaScript. The rest is designed in [more-hooks.md](more-hooks.md).
+What a script gets, and what it can answer, is in [docs/hooks.md](../hooks.md). There's one kind: at home, before a shell command, block or say nothing. It works in Claude Code, Codex, Grok Build's Terminal UI and Antigravity, on macOS and Linux. Gemini CLI is an error until a real run there (H4), and so is OpenCode, which runs only plugins in JavaScript. The rest is designed in [more-hooks.md](more-hooks.md).
 
 A hook catches mistakes, such as an AI running `git push --force`. It isn't a security boundary. A project's own settings can switch your hooks off in Claude Code, Codex and Antigravity, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the tool's own permissions and sandbox.
 

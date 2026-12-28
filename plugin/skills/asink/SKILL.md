@@ -1,14 +1,14 @@
 ---
 name: asink
-description: "Use the same subagents in Claude Code, Codex, Gemini CLI, Grok Build and Antigravity, with asink: one file in the project, and a copy for each tool. Use when the user wants to share or sync agents, skills, MCP servers, hooks or command permissions between AI coding tools, convert a .claude/agents file for Codex or another tool, use the same agents in several projects, or keep copies of an agent from drifting apart, or before you change an agent in a project that has a .asink folder. Don't use it for a project with only one of these tools, or to share only project instructions, which AGENTS.md covers."
+description: "Use the same subagents in Claude Code, Codex, Gemini CLI, Grok Build, Antigravity and OpenCode, with asink: one file in the project, and a copy for each tool. Use when the user wants to share or sync agents, skills, MCP servers, hooks or command permissions between AI coding tools, convert a .claude/agents file for Codex or another tool, use the same agents in several projects, or keep copies of an agent from drifting apart, or before you change an agent in a project that has a .asink folder. Don't use it for a project with only one of these tools, or to share only project instructions, which AGENTS.md covers."
 license: MIT
 ---
 
 # Share agents between AI coding tools with asink
 
-asink keeps a project's agents in `.asink/agents.toml` and writes each tool's copy, in that tool's folder and format. A hook in each tool keeps the copies up to date.
+asink keeps a project's agents in `.asink/agents.toml` and writes each tool's copy, in that tool's folder and format. A hook in each tool but OpenCode keeps the copies up to date.
 
-**Leave it out** if the user has only one of Claude Code, Codex, Gemini CLI, Grok Build and Antigravity, the tools it knows. To share only project instructions, one `AGENTS.md` is enough, though Gemini CLI reads it only if its settings say so.
+**Leave it out** if the user has only one of Claude Code, Codex, Gemini CLI, Grok Build, Antigravity and OpenCode, the tools it knows. To share only project instructions, one `AGENTS.md` is enough, though Gemini CLI reads it only if its settings say so.
 
 ## Rules
 
@@ -52,13 +52,13 @@ Keep `--python 3.14`: without it, you can get an old asink and no warning. If th
 
 ## 3. Set up the project, once the user says yes
 
-Ask which tools they use. This is what will change: asink adds `.asink/`, some lines in `.gitignore`, and a hook that runs `asink sync` in each tool's settings in the project, such as `.claude/settings.json`. Everyone who works in the project should then install asink, or their tools report a failed hook.
+Ask which tools they use. This is what will change: asink adds `.asink/`, some lines in `.gitignore`, and a hook that runs `asink sync` in each tool's settings in the project, such as `.claude/settings.json`. OpenCode can't have that hook, so its copies update when another tool's hook runs, or after `asink sync`. Everyone who works in the project should then install asink, or their tools report a failed hook.
 
 ```sh
 asink init --tools claude-code,codex
 ```
 
-The names are `claude-code`, `codex`, `gemini-cli`, `grok-build` and `antigravity`. Always give `--tools`: without a terminal, plain `asink init` takes all five the first time. To change the tools later, run it again with the whole list: a tool you leave out loses its copies and its hook.
+The names are `claude-code`, `codex`, `gemini-cli`, `grok-build`, `antigravity` and `opencode`, which needs asink 1.3.0 or later. Always give `--tools`: without a terminal, plain `asink init` takes all but `opencode` the first time. To change the tools later, run it again with the whole list: a tool you leave out loses its copies and its hook.
 
 If the tools already have agents, [import them](#agents-that-already-exist) before you add more.
 
@@ -100,7 +100,7 @@ When you run it, it changes nothing, and exits with 1 if it finds any. Show the 
 
 ## A tool that can't enforce a limit
 
-asink stops, names the tool, and changes no copies. Claude Code can enforce every limit and Gemini CLI most. Grok Build can enforce only `can = ["read", "web"]`, and Codex and Antigravity none. Even in Grok Build, the limit does nothing if a whole session runs as that agent. Give the user the choices:
+asink stops, names the tool, and changes no copies. Claude Code can enforce every limit and Gemini CLI most. Grok Build can enforce only `can = ["read", "web"]`, and Codex, Antigravity and OpenCode none. Even in Grok Build, the limit does nothing if a whole session runs as that agent. Give the user the choices:
 
 - **Keep the limit, and leave that tool out,** with the `tools` line in the error, if it has one. Suggest this one. If that tool is Grok Build, tell the user that it still reads Claude Code's copy, without all its limits.
 - **Allow more, in every tool,** if the error offers a `can` that works there.

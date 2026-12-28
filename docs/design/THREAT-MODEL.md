@@ -143,7 +143,7 @@ Only `asink add` and `asink update` use the network for this, when you run them 
 
 ### Releases (B9)
 
-GitHub Actions is off here since 2026-12-28. Its workflows published the releases up to 1.1.0. 1.2.0 isn't on PyPI yet, and how releases get there now isn't decided.
+GitHub Actions is off here since 2026-12-28. Its workflows published the releases up to 1.1.0. Later ones are published by hand, from the maintainer's own computer.
 
 | Threat | What stops it | Status |
 |---|---|---|
