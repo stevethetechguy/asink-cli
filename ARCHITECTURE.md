@@ -2603,7 +2603,7 @@ For each package (F9):
 
 With 50 MB for a piece, the second one came to 404 MB: git's own lists of names, in three processes, beside its pieces for the objects. At 20 MB, git refuses such a list.
 
-git and all it starts run apart from your terminal, as one group, so asink can stop all of it. What git prints goes to files, so a process that's left can't keep asink waiting.
+git and all it starts run apart from your terminal, as one group, so asink can stop all of it. A small `sh` in that group starts git, and waits on a pipe that only asink holds open. When asink ends, however that is, also by `kill -9`, the pipe closes, and that `sh` stops its own group. It names no process or group by its number, so it can't stop a stranger's. After `kill -9`, only the temporary folder is left. What git prints goes to files, so a process that's left can't keep asink waiting.
 
 **While git runs, two keys need care:**
 - **Ctrl+C stops all packages,** not only the current one.
@@ -2777,6 +2777,7 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
 | Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, asink looks every 0.05 seconds, and the files go to a repository of their own: [Limits for links](#limits-for-links). |
 | `ps` says how much memory git uses | On a Mac, it leaves out what the system compressed, and a small container has none. asink asks the system itself. |
+| Nothing can act after `kill -9` | A pipe closes then. So a small `sh` that waits on one can stop git. |
 | Try `git ls-remote <address>` | In a project, that reads the project's own settings, which can name a program to run. So it has `-C /`. |
 | A moved tag with the same text needs no question | Then it says `MOVED` at every `update`, and nothing can settle it. So it asks, as for a new source. |
 | `MOVED` means that the tag moved | Or that someone changed the commit in the lock. asink can't tell, so it says both. |

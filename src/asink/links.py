@@ -62,6 +62,18 @@ SETTINGS = {
     "pack.threads": "1",  # or each thread has pieces of memory of its own
     "core.deltaBaseCacheLimit": "1m",  # nor are big pieces kept for later
 }
+# What starts git, so that git and all it started stop when asink ends, however that is, also by kill -9. Its stdin is a pipe that only asink holds open, so
+# that closes then. kill -9 0 is its own group, which git is in too, so it can't be a stranger's.
+GUARD = """exec 3<&0 </dev/null
+"$@" 3<&- &
+git=$!
+exec 2>/dev/null
+(read -r _ <&3; kill -9 0) &
+wait $git
+code=$?
+kill -9 $!
+wait
+exit $code"""
 # No question from ssh, and no key of yours for a server it doesn't know. ssh takes the first value it's given, so these win over your settings.
 SSH_OPTIONS = "-o BatchMode=yes -o StrictHostKeyChecking=yes -o VerifyHostKeyDNS=no -o ForwardAgent=no"
 _WORD = r"""(?:\\.|"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'\\;&|<>()`])+"""  # in a shell's command
@@ -180,6 +192,17 @@ def _held() -> Iterator[list[int]]:
 
 
 @contextmanager
+def _pipe() -> Iterator[int]:
+    """The reading end of a pipe, for GUARD. Its other end is open for as long as this runs, and no program that asink starts gets it."""
+    ours, its = os.pipe()
+    try:
+        yield ours
+    finally:
+        os.close(ours)
+        os.close(its)
+
+
+@contextmanager
 def _git(address: str) -> Iterator[Git]:
     """git for one package, in a temporary folder that's gone afterwards, however this ends."""
     with _held() as came, tempfile.TemporaryDirectory(prefix="asink-") as folder:
@@ -216,9 +239,9 @@ class Git:
         files, not pipes, so a process that did leave can't keep asink waiting."""
         settings = [part for name, value in SETTINGS.items() for part in ("-c", f"{name}={value}")]
         command = [self.git, f"--git-dir={os.path.join(self.folder, self.name)}", *settings, *args]
-        with tempfile.TemporaryFile(dir=self.folder) as out, tempfile.TemporaryFile(dir=self.folder) as err:
+        with tempfile.TemporaryFile(dir=self.folder) as out, tempfile.TemporaryFile(dir=self.folder) as err, _pipe() as stdin:
             process = subprocess.Popen(  # in a session of its own, which has no terminal
-                command, cwd=self.folder, env=self.env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
+                ["/bin/sh", "-c", GUARD, "sh", *command], cwd=self.folder, env=self.env, stdin=stdin, stdout=out, stderr=err, start_new_session=True,
                 preexec_fn=partial(_limit_files, MOST_FILE))
             try:
                 self._watch(process)

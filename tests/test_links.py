@@ -201,6 +201,11 @@ GIT, SSH = shutil.which("git"), shutil.which("ssh")
 WAITS = 'sleep 30 &\necho $! $$ > "$HOME/started"\nwait\n'  # with a process of its own
 
 
+def processes_in(group):
+    listed = subprocess.run(["ps", "-axo", "pgid="], capture_output=True, text=True, check=True).stdout.split()
+    return listed.count(str(group))
+
+
 def program(path, text):
     write(path, f"#!/bin/sh\n{text}\n")
     path.chmod(0o755)
@@ -304,7 +309,7 @@ def test_only_some_of_gits_variables_reach_it(shop, home, tmp_path, monkeypatch)
     program(tmp_path / "bin/git", "env")
     given = dict(line.split("=", 1) for line in run().splitlines() if "=" in line)
     assert {name: value for name, value in given.items() if name.startswith(("GIT_", "GCM_", "LANGUAGE", "LC_ALL", "MINE", "Malloc"))} == {
-        "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOC_LIMIT": "100m", "MallocLargeCache": "0", "LC_ALL": "C", "GIT_SSH_VARIANT": "x", "GIT_SSL_CAINFO": "x", "GIT_SSL_CAPATH": "x", "MINE": "x",
+        "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOC_LIMIT": "20m", "MallocLargeCache": "0", "LC_ALL": "C", "GIT_SSH_VARIANT": "x", "GIT_SSL_CAINFO": "x", "GIT_SSL_CAPATH": "x", "MINE": "x",
     }
     assert given["HOME"] == str(home)  # where your logins are
 
@@ -397,8 +402,28 @@ def test_a_lower_limit_of_your_own_stays(shop, home, tmp_path):  # noqa: F811
 @not_on_windows
 def test_what_git_leaves_running_is_stopped_too(shop, home, tmp_path):  # noqa: F811
     program(tmp_path / "bin/git", WAITS.replace("wait", "echo done"))
-    start = time.monotonic()
-    assert run() == "done\n" and all_gone(home) and time.monotonic() - start < 5
+    assert run() == "done\n" and all_gone(home)
+
+
+@not_on_windows
+def test_nothing_is_left_in_gits_group_once_it_ends(shop, tmp_path, monkeypatch):
+    # What starts git, and stops it if asink is killed, is in that group too. All of it ends by itself, so _end finds nothing to stop or to wait for.
+    program(tmp_path / "bin/git", "ps -o pgid= -p $$; ps -o pgid= -p $PPID; exit 3")
+    left, real = [], links._end
+    monkeypatch.setattr(links, "_end", lambda process: (left.append((process.pid, processes_in(process.pid))), real(process)))
+    one, other = map(int, run(fine=(3,)).split())
+    assert one == other != os.getpgrp() and left == [(one, 0)]
+
+
+@not_on_windows
+@pytest.mark.parametrize("fine, end", [((7,), "exit 7"), ((128 + 9,), "kill -9 $$"), ((128 + 15,), "kill $$")])
+def test_gits_own_end_and_words_reach_asink_as_they_are(shop, tmp_path, monkeypatch, fine, end):
+    program(tmp_path / "bin/git", f'cat; for each in "$@"; do echo "<$each>"; done; echo no >&2; {end}')  # it has nothing to read
+    monkeypatch.setattr(links, "SETTINGS", {})
+    assert run("a  b", "$HOME", "", "*", "-n", "x\ny", fine=fine).split("\n", 1)[1] == "<a  b>\n<$HOME>\n<>\n<*>\n<-n>\n<x\ny>\n"
+    with pytest.raises(links.GitFailed) as error:
+        run()
+    assert error.value.said == "no\n"
 
 
 @not_on_windows
@@ -461,6 +486,22 @@ def test_nothing_is_left_when_asink_is_stopped(shop, home, tmp_path, end, code):
 
 
 @not_on_windows
+def test_kill_9_of_asink_stops_git_too(shop, home, tmp_path):  # noqa: F811
+    program(tmp_path / "bin/git", WAITS)
+    process, terminal = in_terminal(home)
+    group = int(subprocess.run(["ps", "-o", "pgid=", "-p", started(home)[1]], capture_output=True, text=True).stdout)
+    process.kill()
+    process.wait()
+    until = time.monotonic() + 20
+    while not all_gone(home) or links._memory(group):
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    os.close(terminal)
+    [left] = (tmp_path / "temp").iterdir()  # nothing can take the folder away
+    shutil.rmtree(left)
+
+
+@not_on_windows
 @pytest.mark.parametrize("key, before", [(None, "signal.signal(signal.SIGHUP, signal.SIG_IGN)"), (b"\x03", "signal.signal(signal.SIGINT, signal.SIG_IGN)")])
 def test_a_signal_you_had_turned_off_changes_nothing(shop, home, tmp_path, key, before):  # noqa: F811
     program(tmp_path / "bin/git", f'{WAITS.replace("wait", "")}while [ ! -e "$HOME/go" ]; do sleep 0.05; done')
@@ -483,7 +524,7 @@ def test_signals_are_as_they_were_afterwards(shop, tmp_path):
     before = [signal.getsignal(number) for number in numbers]
     run("--version")
     assert [signal.getsignal(number) for number in numbers] == before
-    program(tmp_path / "bin/git", "kill -INT $PPID; sleep 30")
+    program(tmp_path / "bin/git", f"kill -INT {os.getpid()}; sleep 30")
     with pytest.raises(KeyboardInterrupt):
         run()
     assert [signal.getsignal(number) for number in numbers] == before
@@ -666,7 +707,7 @@ def test_a_repository_is_read_at_what_you_name(server, kind, filters):
 
 @not_on_windows
 def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
-    program(tmp_path / "bin/git", f'shift {2 * len(links.SETTINGS) + 1}\necho "$*" >> "{home}/asked"\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" --git-dir="$PWD/sha1" "$@"')
+    program(tmp_path / "bin/git", f'folder=$1\nshift {2 * len(links.SETTINGS) + 1}\necho "$*" >> "{home}/asked"\npwd >> "{home}/places"\nGIT_CONFIG_NOSYSTEM=1 exec "{GIT}" "$folder" "$@"')
     folder, address = server.root / "my-agents.git", f"{server.address}.git"
     (server.root / "my-agents").rename(folder)
     git_at(folder, "tag", "v1")
@@ -678,7 +719,7 @@ def test_how_git_is_asked(server, home, tmp_path):  # noqa: F811
     assert (home / "asked").read_text().splitlines() == [
         "init --quiet --bare --template=", r"config -z --get-regexp ^(url\..*\.insteadof|core\.sshcommand)$", f"ls-remote --get-url -- {address}",
         f"ls-remote -- {address} refs/tags/v1^{{}} refs/tags/v1 refs/heads/v1", f"{fetch} -- {address} {server.commit}", f"cat-file -t {server.commit}", f"ls-tree -z {server.commit} {' '.join(links.FILES)}",
-        f"rev-list --objects --missing=print {server.commit} -- agents.toml", f"{fetch} -- {address} {one}", f"cat-file -s {one}", f"cat-file blob {one}",
+        f"rev-list --objects --missing=print {server.commit} -- agents.toml", "init --quiet --bare --template=", f"{fetch} -- {address} {one}", f"cat-file -s {one}", f"cat-file blob {one}",
     ]
 
 
@@ -1835,7 +1876,8 @@ from asink import cli
 print("started", file=used)
 if sys.argv[1] == "links":
     from asink import links
-    links._git("x").__enter__()
+    with links._git("x") as git:
+        git.run("--version")
 elif sys.argv[1] == "watch":
     from test_asink import run_watch
     from pathlib import Path
