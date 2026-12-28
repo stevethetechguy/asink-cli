@@ -1,5 +1,5 @@
 @startuml
-title asink: system context
+title asink: what's around it
 left to right direction
 skinparam rectangleBorderColor #444444
 
@@ -9,32 +9,28 @@ actor "A hostile cloned repository" as hostile
 rectangle "asink\none command-line program\n(src/asink/)" as asink
 rectangle "Coding tools\nClaude Code, Codex, Gemini CLI,\nGrok Build (Terminal UI, Agents Window),\nAntigravity" as tools
 actor "The AI in a tool" as ai
-database "Project (a git repository)\n.asink/agents.toml, agents.local.toml, config.toml,\nthe copies in each tool's agents folder,\nthe tools' hook settings, .gitignore" as project
+database "Project (a git repository)\n.asink/, the copies in each tool's folder,\nthe tools' settings, .gitignore" as project
 database "Home folder (~-~-global)\n<U+007E>/.asink/, and each tool's folders there" as home
+database "Another folder\nwith a package" as folder
+cloud "A git server\nwith a package" as gitserver
 cloud "PyPI" as pypi
-cloud "A git server" as gitserver
 rectangle "uv or pipx" as installer
-rectangle "Your hook scripts\n.asink/hooks/ (Hooks)" as scripts #DDEEFF
+rectangle "Your hook scripts\n<U+007E>/.asink/hooks/" as scripts
 
-you --> asink : init, sync, check, watch,\nadd, update, upgrade
+you --> asink : init, import, sync, check, watch,\nadd, update, approve, upgrade
 ci --> asink : asink check\n(exit 1 if anything is wrong)
-tools --> asink : hook: asink sync ~-~-hook <event>\nat session start, after an AI edit
-asink --> tools : hook reply: nothing,\nor the problem as JSON
-tools --> asink : Hooks: asink hook <tool> <event>,\nwith the tool's own JSON on stdin
-asink --> scripts : Hooks: runs the hooks that match,\nwith one JSON shape for every tool
-asink --> tools : Hooks: the scripts' answer in the tool's format:\nnothing, block, context, or keep working
+tools --> asink : asink sync ~-~-hook <event>,\nat a session's start and after an AI's edit
+asink --> tools : nothing, or the problem as JSON
 tools --> ai : shows the problem,\nwhich the AI can fix
-tools --> project : read the copies,\nand run the entries in their settings\nonce you trust the folder
-asink --> project : reads asink's files;\nwrites copies, hooks, .gitignore lines
-asink --> home : the same, with ~-~-global
+tools --> asink : asink hook, before a shell command\n(macOS and Linux)
+asink --> scripts : the command, as the same JSON\nin every tool
+asink --> tools : nothing, or a block with its reason
+tools --> project : read the copies, and run the entries\nin their settings once you trust the folder
+asink --> project : reads .asink/, writes copies,\nsync hooks and .gitignore lines
+asink --> home : the same, and servers, permissions\nand your hooks' entries
+asink --> folder : add and update only
+asink --> gitserver : add and update only, through your git\n(HTTPS or ssh; macOS and Linux)
 asink --> pypi : upgrade only: versions (HTTPS)
-asink --> gitserver : add and update, for a link:\nthrough your git (HTTPS or ssh)
-asink --> installer : upgrade only: reinstall asink
-hostile ..> project : supplies every file in it,\nsymlinks and hook scripts included
-
-note bottom of scripts
-  Blue: hooks, approved 2026-12-21. Step 1 is built.
-  asink never runs a hook itself:
-  only a tool's entry, through asink hook, does.
-end note
+asink --> installer : upgrade only
+hostile ..> project : supplies every file in it,\nsymlinks included
 @enduml

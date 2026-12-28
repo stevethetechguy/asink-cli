@@ -1,10 +1,10 @@
 @startuml
-title MCP servers (approved 2026-12-23, built): asink sync --global, with its error branches
+title MCP servers: asink sync ~-~-global, with its errors
 
 actor "You" as you
 participant "asink sync --global" as asink
-database "~/.asink/agents.toml" as source
-database "~/.asink/mcp.json\n(record)" as record
+database "<U+007E>/.asink/agents.toml" as source
+database "<U+007E>/.asink/mcp.json\n(record)" as record
 participant "claude mcp" as claude
 database "The other tools'\nhome settings" as files
 
