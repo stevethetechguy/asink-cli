@@ -1022,7 +1022,8 @@ def test_an_error_about_antigravitys_file_doesnt_print_the_groups_name(approved,
 
 @not_on_windows
 def test_input_thats_too_long_is_read_to_its_end_and_refused(approved):
-    assert "the tool's input is over 16 MiB" in blocked(approved, b" " * (40 * 1024 * 1024))
+    # With a minute for it, since a busy computer can take longer than asink's own 3 seconds.
+    assert "the tool's input is over 16 MiB" in blocked(approved, b" " * (40 * 1024 * 1024), patch="hooks.OWN_TIME = 60")
 
 
 @not_on_windows

@@ -16,7 +16,7 @@ from asink.source import NEWER, Locked, Origin, parse_agents
 
 LOCK = ".asink/agent-packages/lock.toml"
 TEXT = ".asink/agent-packages/my-agents/agents.toml"
-# The package in ARCHITECTURE.md and docs/packages.md.
+# The package in docs/packages.md.
 REVIEWER = """[agents.reviewer]
 description = "Reviews code for bugs. Use after making changes."
 readonly = true

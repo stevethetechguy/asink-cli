@@ -111,4 +111,4 @@ Many present tests loop over `TOOLS`, so they cover OpenCode too. Those that cou
 - [Agents](../agents.md): the tools, the table of limits and the names. [Files](../files.md): the folder. [Commands](../commands.md): no hook.
 - [Import](../import.md), [Skills](../skills.md), [Every project](../global.md), [Hooks](../hooks.md), [MCP servers](../mcp-servers.md) and [Permissions](../permissions.md): a line each.
 - [Open models](../open-models.md): the example.
-- ARCHITECTURE.md: OS1's order, OS3, OS4 and OT4. THREAT-MODEL.md: a line on why limits are refused.
+- [ARCHITECTURE.md](ARCHITECTURE.md#how-the-tools-differ): a column for OpenCode, and OS1, OS3 and OS4 among the decisions. THREAT-MODEL.md: a line on why limits are refused.

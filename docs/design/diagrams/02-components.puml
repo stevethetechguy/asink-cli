@@ -1,119 +1,53 @@
 @startuml
-title asink: components in src/asink/, by module
+title asink: the modules in src/asink/, and what each imports
 skinparam componentStyle rectangle
 
-package "paths.py" {
-  [Root finder\nfind_root, is_home, _at] as root
-  [Path guard\n_inside, _real] as guard
-  [Writer\n_apply, _write, _remove] as writer
-  [Message guards\n_named, shown] as msg
-}
-package "source.py" {
-  [Source reader\nread_agents, load_agents,\nload_config, parse_agents] as reader
-  [Grant and limits tables\nGRANTS, LIMITS, ASKS (0.16.0)] as grants #EEEEEE
-}
-package "importer.py" {
-  [Importer\nfind_agents, added_text,\nsave_place] as importer
-}
-package "packages.py" {
-  [Packages\nadd_package, update_packages\n(1.1.0)] as packages #FFF2CC
-}
-package "links.py" {
-  [Links\nread: git, under limits\n(1.2.0)] as gitlinks #FFF2CC
-}
-package "entries.py" {
-  [Settings code\n_hook_files, _without_asink,\n_hook_rewrites, _sync_hooks] as settings
-  [Global entry command\n_hook_command, _shell_word,\n_check_python (0.15.1)] as command #DDF3DD
-  [Hook entries\nsync_gates, report_gates\n(Hooks)] as entries #DDEEFF
-}
-package "hooks.py" {
-  [Hook fingerprint\nhook_fingerprint\n(Hooks)] as fingerprint #DDEEFF
-  [Hook table\nevents, matchers, input keys,\nanswers per tool (Hooks)] as table #DDEEFF
-  [Approval\nasink approve, and its record\n(Hooks)] as approval #DDEEFF
-  [Hook runner\nrun_hooks: asink hook,\nto a deadline, one writer\n(Hooks)] as runner #DDEEFF
-  [Hook reply\nhook_reply] as reply
-  [Program resolver\nfind_program: absolute\nPATH entries only (Hooks)] as resolver #DDEEFF
-}
-package "cli.py" {
-  [Command line\nmain] as main
-  [Planner\nplan] as plan
-  [Renderers\nrender_markdown, render_codex] as render
-  [Ownership check\ngenerated, edited_by_hand] as owner
-  [Hook installer\ninit, ask_tools] as init
-  [Reporter\nreport, check] as report
-  [Watcher\nwatch] as watch
-  [Upgrader\nupgrade, _release] as upgrade
-  [Stand-in check\n_no_stand_ins (0.15.1)] as standins #DDF3DD
-  [Limits check\n_check_limits (0.16.0)] as limits #EEEEEE
-  [Link check\n_check_links, _check_reach\n(0.16.0)] as links #EEEEEE
-}
+component "cli.py\nthe commands, plan(), the copies' text,\nthe checks of limits and links" as cli
+component "packages.py\nadd_package, update_packages" as packages
+component "links.py\nread(): git, under limits" as links
+component "permissions.py\nsync_permissions" as permissions
+component "mcp.py\nsync_servers" as mcp
+component "importer.py\nfind_agents, added_text" as importer
+component "entries.py\nasink's entries in the tools' settings:\nsync hooks and your hooks" as entries
+component "skills.py\nread_skills, plan_skills, make_changes" as skills
+component "hooks.py\napprove(), run_hooks(), hook_reply()" as hooks
+component "source.py\nload_agents, load_config, read_lock,\nGRANTS, LIMITS" as source
+component "paths.py\nfind_root, _inside, _apply, _named, shown,\nTOOLS, HOOK_FILES" as paths
+component "~__main~__.py" as main
 
-main --> root
-main --> plan : sync
-main --> writer : sync
-main --> report : check
-main --> watch : watch
-main --> init : init
-main --> upgrade : upgrade
-main --> reply : any error, in hook mode
-main --> msg : every line printed
-main ..> runner : asink hook
-init --> plan : with init's own files
-init --> writer
-init --> settings
-settings --> command : global sync entries
-settings --> reader : load_config
-settings --> guard
-main --> settings : sync ~-~-global, by hand:\nrewrite outdated entries
-watch --> plan
-watch --> writer
-report --> reader
-report --> plan
-report --> standins
-report --> settings : check ~-~-global: entries\ninit would change
-report ..> approval : approved or not
-plan --> reader
-plan --> render
-plan --> owner
-plan --> guard : every change,\nbefore any is made
-plan --> standins : first
-plan --> limits : before rendering
-plan --> links : before any write
-links --> guard
-main ..> entries : sync ~-~-global, by hand
-render --> grants
-limits --> grants
-main --> importer : import
-importer --> reader
-importer --> grants
-importer --> guard
-main --> packages : add, update
-packages --> reader : the packages' text, and the lock
-packages --> importer : an agent as TOML
-packages --> plan : passed in by main
-packages --> writer
-packages --> guard : no network path
-packages --> gitlinks : a git address,\nonly in your terminal
-gitlinks --> reader : the address's form
-gitlinks ..> resolver : the project's folders
-entries ..> table
-entries ..> command : global hook entries
-reader --> guard : never through a symlink\nout of the project
-writer --> guard
-runner ..> reader : the [hooks] sections only
-runner ..> fingerprint : checked before\nany script runs
-runner ..> table : read the tool's input,\nwrite its answer
-runner ..> reply : report a failure where\nnothing can be blocked
-main ..> approval : asink approve
-approval ..> fingerprint
-approval ..> resolver : run[0]
-runner ..> approval : is this set approved?
-fingerprint ..> guard : .asink/hooks/
+main --> hooks : asink hook, and nothing else
+main --> cli : every other command
 
-note bottom of limits
-  Green: added in 0.15.1, tagged at cf87f89.
-  Grey: added in 0.16.0, released on 2026-12-22.
-  Blue, dotted arrows: hooks, approved 2026-12-21. Step 1 is built.
-  Yellow: packages from a folder, added in 1.1.0, and from a link, for 1.2.0.
+cli --> packages
+cli --> permissions
+cli --> mcp
+cli --> importer
+cli --> entries
+cli --> skills
+cli --> hooks
+packages ..> links : only once there's\na link to read
+packages --> importer
+packages --> skills
+packages --> hooks
+links --> hooks
+permissions --> mcp
+permissions --> entries
+permissions --> hooks
+mcp --> entries
+importer --> skills
+entries --> hooks
+hooks --> source
+skills --> source
+source --> paths
+
+note right of source
+  Every module above imports
+  source.py and paths.py too.
+  Those arrows are left out.
+end note
+note left of packages
+  cli.py passes plan() and the
+  checkboxes to packages.py,
+  which can't import cli.py.
 end note
 @enduml
