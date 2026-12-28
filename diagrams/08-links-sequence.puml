@@ -19,10 +19,11 @@ else it is
   alt no terminal, or an AI tool's variable is set
     pk --> you : run it yourself, in a terminal.\nNothing was contacted. Exit 1.
   else in your terminal
+    pk -> you : update only: may it visit these hosts?\nOnce, about all that are new on this computer.\nA no leaves those packages as they are.
     pk -> you : NEW SOURCE, if git or rev isn't the lock's
     pk -> links : address, rev, the lock's entry
     links -> you : Reading https://github.com/you/my-agents
-    links -> links : find git, with the project's folders off the PATH
+    links -> links : find git, with every clone's folders off the PATH
     links -> temp : make it, outside the project
     links -> git : your settings: could one send a login\nto this address by mistake?
 

@@ -645,10 +645,10 @@ def test_other_agents_beside_grok_build_need_nothing(dev, tools, fields):
 @pytest.fixture
 def asked(dev, monkeypatch):
     """Someone at a terminal, who presses enter at the checkboxes, so what starts checked is taken, and then says yes. They can choose other
-    names, say no, or do something before they answer."""
+    names, say no, or do something before they answer. visit is their answer about new hosts, or what gives it, and hosts has those questions."""
     import questionary
 
-    asked = {"lines": {}, "checked": [], "choose": None, "answer": True, "question": None, "meanwhile": lambda: None}
+    asked = {"lines": {}, "checked": [], "choose": None, "answer": True, "question": None, "meanwhile": lambda: None, "visit": True, "hosts": []}
 
     def answer(value):
         def ask(**options):
@@ -669,6 +669,9 @@ def asked(dev, monkeypatch):
 
     def confirm(message, default):
         assert default is False  # so only a y copies anything
+        if message.endswith(("Visit it?", "Visit them?")):
+            asked["hosts"].append(message)
+            return answer(asked["visit"]() if callable(asked["visit"]) and asked["visit"] is not EOFError else asked["visit"])
         asked["question"] = message
         asked["meanwhile"]()
         return answer(asked["answer"])

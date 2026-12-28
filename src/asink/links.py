@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .hooks import _project_code, accounts_folder
+from .hooks import _own_record, _project_code, _record_place, _write_record, account_home, accounts_folder
 from .paths import _contents, _from_home, _named, _same, _short, escaped
 from .source import ADDRESS, COMMIT, FILES, MOST_SOURCE, has_key
 
@@ -69,6 +69,10 @@ SETTINGS = {
     "pack.threads": "1",  # or each thread has pieces of memory of its own
     "core.deltaBaseCacheLimit": "1m",  # nor are big pieces kept for later
 }
+# The servers you said yes to, on this computer only, as RECORD in hooks.py is. asink never asks about the four that many packages are on.
+HOSTS = ".local/state/asink/hosts.json"
+KNOWN = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org")
+USUAL_PORTS = {"https": "443", "ssh": "22"}
 # What starts git, so that git and all it started stop when asink ends, however that is, also by kill -9. Its stdin is a pipe that only asink holds open, so
 # that closes then. kill -9 0 is its own group, which git is in too, so it can't be a stranger's.
 GUARD = """exec 3<&0 </dev/null
@@ -164,6 +168,39 @@ def _last_words(said: str) -> str:
     if has_key(words):
         return "What git or the server said isn't shown, in case it has a key."
     return f"Git or the server said: {escaped(words)[:MOST_WORDS]}"
+
+
+# Which servers asink may visit. A project you cloned can name any, also one on your own network.
+
+
+def host_of(address: str) -> str:
+    """The server that an address names, as asink keeps your yes to it: its kind, host and port, such as https://git.example.com:8443. Not what the name leads
+    to, which changes with your network, and which git looks up itself. A port of its own counts, since something else on that computer can be behind it."""
+    whole, kind = ADDRESS.fullmatch(address), "https" if address.startswith("https://") else "ssh"
+    port = re.match(":([0-9]+)/", whole["after"] or "")  # what's after the : in git@github.com:you/my-agents is a path
+    return f"{kind}://{whole['host'] or whole['name']}{f':{port[1]}' if port and port[1] != USUAL_PORTS[kind] else ''}"
+
+
+def new_hosts(addresses: Iterable[str]) -> list[str]:
+    """The servers of these addresses that asink asks about first, since you haven't said yes to them on this computer."""
+    hosts = [host for host in dict.fromkeys(map(host_of, addresses)) if host.partition("://")[2] not in KNOWN]
+    yes = _said_yes() if hosts else []
+    return [host for host in hosts if host not in yes]
+
+
+def _said_yes() -> list[str]:
+    """The servers in the record, or none if asink can't be sure that only you wrote it. Then it asks again."""
+    try:
+        record = _own_record(_record_place(account_home(), HOSTS), HOSTS)
+    except (OSError, ValueError):
+        return []
+    hosts = record.get("hosts") if isinstance(record, dict) and record.get("version") == 1 else None
+    return hosts if isinstance(hosts, list) and all(isinstance(host, str) for host in hosts) else []
+
+
+def keep(hosts: Iterable[str]) -> None:
+    """Keep your yes to these servers."""
+    _write_record(account_home(), HOSTS, {"version": 1, "hosts": sorted({*_said_yes(), *hosts})})
 
 
 # Finding git.

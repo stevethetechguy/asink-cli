@@ -55,7 +55,7 @@ For whoever picks this up next. As of 2026-12-26, in build order:
 | | What 1.0.0 promises | Approved by the owner on 2026-12-26, and published in [docs/stability.md](docs/stability.md) | [What 1.0.0 promises](#what-100-promises) | Nothing more |
 | | Open-source tools, after 1.0.0 | The docs page on open models and the Goose line are released in 1.0.0. The tools aren't built: OS1, OS2 and OS5 are decided, and OS3, OS4 and OS6 proposed, except the Goose line. | [Open-source tools](#open-source-tools) | OT1 to OT4 for the tools |
 | | Packages, step 1: from a folder | Approved by the owner on 2026-12-26 (PK1 to PK12), for 1.1.0. Built. | [Agent packages](#agent-packages) | Nothing more. The owner accepted its [four risks](#threats-to-packages). |
-| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Built, for macOS and Linux. | [Step 2: links](#step-2-links) | The owner accepted its [seven risks](#threats-to-links), and has [five new ones](THREAT-MODEL.md#accepted-risks) to look at. A try with [real servers](#building-step-2) comes before the release. Windows: [six tests](#links-on-windows). |
+| | Packages, step 2: from a link | Approved by the owner on 2026-12-26 (LK1 to LK7), for 1.2.0. Built, for macOS and Linux. | [Step 2: links](#step-2-links) | The owner accepted its [seven risks](#threats-to-links), and has [what's left of five more](THREAT-MODEL.md#accepted-risks) to look at. A try with [real servers](#building-step-2) comes before the release. Windows: [six tests](#links-on-windows). |
 
 - **The designs:** MCP servers (#43) are merged. #45 holds the rest: skills (#44) and hooks.
 - **Before adding anything new,** read [What every synced thing must keep](#what-every-synced-thing-must-keep).
@@ -719,7 +719,7 @@ Decided by the owner on 2026-12-23, each as recommended. H1 was approved subject
 **Settled while building step 1:**
 - **`hooks.py` reads the `[hooks.<name>]` sections,** as `mcp.py` does its own.
 - **A problem with a hook stops the entries but not the agents' copies,** as for MCP servers. `sync --global` exits 1 for as long as the hooks aren't approved.
-- **The record** is `~/.local/state/asink/home-hooks.json`. asink refuses it if any folder on the way there is a link, since a dotfiles tool can link a whole folder. A file beside it, `codex-place.json`, has the entry you said you reviewed in Codex, as a hash, and its place. Only `approve` writes either one. `approve` asks, once the entry is there and isn't the one in that file, and `sync` and `check` print a `note` until you say yes. Nothing else ends it, since only Codex knows what you reviewed.
+- **The record** is `~/.local/state/asink/home-hooks.json`. asink refuses it if any folder on the way there is a link, since a dotfiles tool can link a whole folder. A file beside it, `codex-place.json`, has the entry you said you reviewed in Codex, as a hash, and its place. Only `approve` writes either one. A third, `hosts.json`, is for [links](#new-hosts). `approve` asks, once the entry is there and isn't the one in that file, and `sync` and `check` print a `note` until you say yes. Nothing else ends it, since only Codex knows what you reviewed.
 - **An entry is all asink's.** `sync` takes out a field you added, since one such as `async` would open the gate.
 - **`run`'s files.** An argument that names a file in your home folder outside `.asink/hooks/` is refused, whether or not it's a script. So is a first item that's a script given by its path. One found by name on PATH gets a `note`.
 - **Grok Build's `toolInputTruncated`** blocks when it's true, since a script would see only part of the command. So do its two forms of input when they disagree.
@@ -2582,6 +2582,20 @@ A server of your own, with `sshd` as it comes, doesn't pass on git's newer proto
 - **`GIT_SSH_COMMAND` and `GIT_SSH` aren't used.** For an `ssh` address, asink says so once: `asink doesn't use GIT_SSH_COMMAND. Put it in core.sshCommand in your git settings.`
 - **If your settings send the address elsewhere,** such as from `https` to `ssh` or to a company's copy, the first line says so: `Reading https://github.com/you/my-agents (your git settings: git@github.com:you/my-agents)`. `git ls-remote --get-url` tells asink, and contacts nobody. A login in it isn't shown.
 
+##### New hosts
+
+A project you cloned can name any server, also one on your own network. So before `asink update` visits any, it asks once about all those that are new on this computer:
+
+```text
+.asink/agents.toml names hosts that asink hasn't visited on this computer: git.example.com, 192.168.1.20:8443. Visit them? [y/N]
+```
+
+- **Four never need a yes,** on their usual ports: `github.com`, `gitlab.com`, `codeberg.org` and `bitbucket.org`.
+- **A no visits none of the new ones.** Those packages stay as they are, asink says so, and the rest goes on: folders, and hosts with a yes. It ends with exit code 1, as when it can't read a repository. A package that has to change, such as one with a new `git` line, stops `update` there, as for any other error.
+- **A yes counts for the kind of address, the host and the port,** such as `https://git.example.com:8443`, whatever the name leads to. If your git settings send an address elsewhere, asink asks about the one in the project.
+- **`asink add` doesn't ask,** since you typed the address. Your yes to its agents counts for that host too.
+- **asink keeps it in `~/.local/state/asink/hosts.json`,** beside the record of `asink approve` and under the same rules. If asink can't trust that file, it asks again. If it can't write it, it says so, and your yes is for this time.
+
 ##### Limits for links
 
 For each package (F9):
@@ -2703,7 +2717,7 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 
 #### Threats to links
 
-**[THREAT-MODEL.md](THREAT-MODEL.md) has these rows as the code has them,** and that's the one that counts. It also has five risks that came up in the code's review, which the owner hasn't accepted yet. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
+**[THREAT-MODEL.md](THREAT-MODEL.md) has these rows as the code has them,** and that's the one that counts. It also has what's left of five risks that came up in the code's review, which were fixed on 2026-12-28. The owner hasn't accepted these yet. "Tested" means in throwaway folders on a Mac, with git 2.50 or 2.56.
 
 | Boundary | What crosses it |
 |---|---|
@@ -2744,7 +2758,7 @@ In the code, that's `LINKS_WORK` in `packages.py`.
 | # | Risk | Why | Accepted | Revisit when |
 |---|---|---|---|---|
 | 1 | You say yes to a stranger's text without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
-| 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
+| 2 | `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. Since 2026-12-28, there's one for a new host. | Maintainer, 2026-12-26 | A visit is found to give more |
 | 3 | A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
 | 4 | A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Maintainer, 2026-12-27 | People report it |
 | 5 | Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | As for 1 |
@@ -2761,7 +2775,7 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 
 | An earlier version said | What's true |
 |---|---|
-| Ask before a new address, since `ssh` offers it your keys | Not with the `ssh` options asink sets. So `update` needs no extra question (LK3). |
+| Ask before a new address, since `ssh` offers it your keys | Not with the `ssh` options asink sets. So `update` needs no extra question for that (LK3). |
 | Read with `git cat-file`, since `git show` applies filters | `git show` did so only with `--textconv`. `cat-file` is still right: it never does. |
 | Check the size first | Only once the file is there. If contents are left out, asking for the size downloads the file. |
 | One fetch, tested at 760 KB | Without contents it's 28 KB for asink's repository, and 2.3 MB for Rust's, in under a second. GitHub, GitLab, Codeberg and Bitbucket all allow both fetches. A server that can't leave contents out sends them all. |
@@ -2779,6 +2793,7 @@ The first outline was tested on 2026-12-26 with public repositories and local se
 | An `ssh` server it doesn't know is one case | One whose key has changed ends in the same words, and needs other advice |
 | `fetch.unpackLimit=1` keeps each fetch in one file | True, but leaving contents out does so too, so no fetch shows the difference |
 | Looking at the memory every 0.2 seconds is enough | Not for a few KB that git unpacks into much more. git now refuses a big piece itself, asink looks every 0.05 seconds, and the files go to a repository of their own: [Limits for links](#limits-for-links). |
+| A cloned project's addresses can do no harm | They can be on your own network. So asink asks about a new host. It doesn't look up where the name leads, since git does that again itself, and can get another answer. |
 | It's enough to leave out the variables that name a program | Too many do, in `ssh`, `sh`, Apple's git and login helpers. So only a short list reaches git. |
 | Only the project you're in can bring a `git` | A clone around it can too, or one you were in before, if its folder is on your PATH. So no clone in your home folder counts. |
 | `ps` says how much memory git uses | On a Mac, it leaves out what the system compressed, and a small container has none. asink asks the system itself. |
@@ -2827,11 +2842,11 @@ A later source, such as a website where people share agents, isn't designed here
 
 | Component | Responsibility | Interface | Depends on | Data it owns | Failure mode |
 |---|---|---|---|---|---|
-| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit | `source.py`, `paths.py`, what `hooks.py` knows of the project's folders, git | git's settings, the limits | One message. Nothing changed, and nothing left running. |
+| Links (`links.py`) | Reads a package's files from a git address, without writing anything outside a temporary folder. Keeps which hosts you said yes to. | `read(address, rev, locked, say)` gives the commit, `rev`'s full name and the files' bytes, and says a line before the visit. `new_hosts(addresses)` and `keep(hosts)` are for the question before it, and `unused(addresses)` says which of your variables don't count. | `source.py`, `paths.py`, what `hooks.py` knows of the project's folders, your account and its own records, git | git's settings, the limits | One message. Nothing changed, and nothing left running. |
 | Packages, more of it | Chooses between a folder and a link, and says `MOVED` and `NEW SOURCE`. | As in step 1 | Links | none | As in step 1 |
 | Source reader, more of it | Knows `git`, `rev` and `commit`, and refuses an address that isn't in the closed form. | As in step 1 | none | The address's form. It's here since `sync` and `check` need it, and they never load Links. | As in step 1 |
 
-- **As built:** about 575 lines, without comments and empty ones: 345 in `links.py`, 140 in `packages.py` and 90 in `source.py`. The tests have 1,500, since each limit and each hostile answer needs a server or a program of its own.
+- **As built:** about 720 lines, without comments and empty ones: 455 in `links.py`, 175 in `packages.py` and 90 in `source.py`. The tests have 1,800, since each limit and each hostile answer needs a server or a program of its own.
 - **The estimate was about 450 lines and 800 of tests for macOS and Linux.** Looked at again once step 1 was built, and it stands. Counted part by part, it's 340: 120 to run git with its settings and limits, 60 for the address, 80 for the commit and files, 50 for messages, and 30 for the keys. Step 1 took 31% more code than planned, which makes 450. Import took 73% more, which would make 590. For tests, step 1 has 1.3 lines for each line of code, and import 1.6. That gives 600 to 700, and the local servers and stand-in programs come on top.
 - **Windows adds about 100 lines and 150 of tests,** later: the Job Object, the folder's size, git's version and the settings for Credential Manager.
 - **No new Python dependency,** but links need git.
@@ -2873,7 +2888,7 @@ A later source, such as a website where people share agents, isn't designed here
 |---|---|---|---|
 | LK1 | What do you get from an address with no version? | (a) The newest from its default branch, at each `asink update`. (b) The newest version tag, which stays until you change it. (c) An error: name a version. | **(a).** You paste an address, and `update` brings what's new. It's safe, since nothing changes without your yes. Cost: you may be offered work its author hasn't released. |
 | LK2 | Can git ask for your login? | (a) No: asink uses only a login git already has. (b) Yes, as in `git clone`. | **(a).** A cloned project could otherwise bring up a login question for its own server. Cost: without a saved login, you sign in with git first. |
-| LK3 | Does `update` ask before it visits an address? | (a) No, it shows the address and goes. (b) Yes, each time. (c) Once for each address on each computer. | **(a).** One question, about the text. With the settings above, a new server gets no key, and no login you keep for another host. It learns [a few things](#threats-to-links) about you. A second question would help little: a look-alike address would often get a yes. Cost: a cloned project can choose up to 20 addresses that your computer visits. |
+| LK3 | Does `update` ask before it visits an address? | (a) No, it shows the address and goes. (b) Yes, each time. (c) Once for each address on each computer. | **(a).** One question, about the text. With the settings above, a new server gets no key, and no login you keep for another host. It learns [a few things](#threats-to-links) about you. A second question would help little: a look-alike address would often get a yes. Cost: a cloned project can choose up to 20 addresses that your computer visits. **One exception since 2026-12-28,** as the owner wanted the risk to your own network fixed: `update` asks once before it visits [a new host](#new-hosts). |
 | LK4 | Which addresses can you give? | (a) Whole ones, `https` or `ssh`. (b) Also `you/my-agents`, meaning GitHub. | **(a).** It's what the browser and GitHub's own button give you, and it keeps the short form free for later. Cost: more to type by hand. |
 | LK5 | How many packages can a repository hold? | (a) One, and you choose agents from it. (b) Several, each in its own folder. | **(a)** first. Nothing to explain. Cost: a team that wants separate packages needs a repository for each. |
 | LK6 | A version tag was moved to other text. Then what? | (a) Say `MOVED` with both commits, show the change, and ask. (b) Refuse until you change `rev`. | **(a).** You see all of it, and authors do fix tags. Cost: someone can say yes to a change that should worry them. |
@@ -3295,7 +3310,7 @@ The rows marked hooks D1 to D7 were decided by the owner on 2026-12-21, one by o
 | Where a package's text and lock are (decided 2026-12-26) | `.asink/agent-packages/`, with `lock.toml` in it | `.asink/packages/` and `packages.lock`, with lines in `.gitignore`; a warning | Common `.gitignore` files leave out the old names | A longer path |
 | What a link with no version brings (LK1, decided 2026-12-26) | The newest from the repository's default branch, at each `asink update` | The newest version tag; an error that asks for a version | You paste an address, and nothing changes without your yes | You may be offered work its author hasn't released |
 | Logins for links (LK2, decided 2026-12-26) | Only one git already has. git never asks. | Let git ask, as in `git clone` | A cloned project can't bring up a login question for its own server | Without a saved login, you sign in with git first |
-| A question before `update` visits an address (LK3, decided 2026-12-26) | None. It shows the address and goes. | Each time; once for each address on each computer | One question, about the text. A look-alike address would often get a yes. | A cloned project can choose up to 20 addresses that your computer visits |
+| A question before `update` visits an address (LK3, decided 2026-12-26) | None for GitHub, GitLab, Codeberg and Bitbucket. Since 2026-12-28, one for all other hosts that are new on this computer. | Each time; once for each address on each computer | One question, about the text. A look-alike address would often get a yes. | A cloned project can choose up to 20 addresses that your computer visits |
 | What a link looks like (LK4, decided 2026-12-26) | A whole `https` or `ssh` address | Also `you/my-agents`, meaning GitHub | It's what the browser gives you, and the short form stays free | More to type by hand |
 | Packages in one repository (LK5, decided 2026-12-26) | One | Several, each in its own folder | Nothing to explain | Separate packages need separate repositories |
 | A version tag that moved (LK6, decided 2026-12-26) | `MOVED`, with both commits, then the change and the question | Refuse until `rev` changes | You see all of it, and authors do fix tags | Someone can say yes to a change that should worry them |

@@ -20,13 +20,14 @@ import time
 import zlib
 from hashlib import sha1
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_asink import QA, REPO_ROOT, home, snapshot, write  # noqa: F401, home is a fixture
 from test_packages import ABOUT, LOCK, PLANNER, REVIEWER, SECTION, TESTER, TEXT, add_to, asked, copied, dev, error_of, make, rows, swap  # noqa: F401, asked and dev are fixtures
 from test_packages import run as asink  # noqa: F401, a fixture too: git has the name run here
 
-from asink import cli, links, packages, source
+from asink import cli, hooks, links, packages, source
 from asink.cli import check, sync
 from asink.source import NEWER, Locked, Origin
 
@@ -754,6 +755,7 @@ def server(shop, tmp_path, monkeypatch, certificate):
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     monkeypatch.setenv("GIT_SSL_CAINFO", str(certificate))
     server.commit = commit(server.root / "my-agents", {"agents.toml": AGENTS})
+    links.keep([links.host_of(server.address)])  # so asink update asks nothing about it
     yield server
     server.shutdown()
     server.server_close()
@@ -1907,7 +1909,7 @@ def test_update_contacts_nothing_unless_a_person_runs_it(dev, shop, home, tmp_pa
     unread = "my-agents: not read, since asink visits a repository only when you run it yourself, in a terminal.\n"
     before = snapshot(shop)
     code, out, err = asink("update")
-    assert (code, out) == (1, unread) and err.startswith("asink: nothing changed, since asink update asks you first, in a terminal.") and err.endswith(":\n asink update\n")
+    assert (code, out) == (1, unread) and err.startswith("asink: nothing changed, since asink update asks you first, in a terminal.") and err.endswith(":\n asink update\n") and asked["hosts"] == []
     # It still shows what changed in folders.
     write(dev / "near/agents.toml", PLANNER)
     add_to(shop / ".asink/agents.toml", '\n[packages.near]\npath = "../near"\n')
@@ -2013,6 +2015,154 @@ def test_ctrl_c_during_a_visit_stops_the_whole_command(server, shop, home, words
         over.set()
     assert code == 130 and (first + said).replace(b"\r", b"").decode().replace("^C", "") == f"Reading {server.address}\n\nCancelled. Nothing changed.\n"  # after what the terminal shows for the key
     assert len(server.seen) == 1 and left_running(server) == [] and snapshot(shop) == before
+
+
+# Which servers asink visits.
+
+
+@pytest.mark.parametrize("address, host", [
+    (LINK, "https://github.com"), ("https://github.com:443/a/b", "https://github.com"), ("https://github.com:8443/a/b", "https://github.com:8443"), ("https://github.com:22/a/b", "https://github.com:22"),
+    ("git@github.com:you/x", "ssh://github.com"), ("git@github.com:2222/x", "ssh://github.com"), ("ssh://git@github.com:22/a/b", "ssh://github.com"), ("ssh://github.com:2222/a/b", "ssh://github.com:2222"),
+    ("ssh://me@192.168.1.20/80/b", "ssh://192.168.1.20"), ("https://GIT.Example.com/a", "https://git.example.com"),
+])
+def test_the_host_of_an_address(address, host):
+    assert links.host_of(source.read_address(address)) == host
+
+
+@not_on_windows
+def test_asink_asks_about_each_new_host_once(shop, home):  # noqa: F811
+    ours = [f"{start}{name}{end}" for name in ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org") for start, end in (("https://", "/a/b"), ("https://", ":443/a/b"), ("git@", ":a/b"), ("ssh://git@", ":22/a/b"))]
+    assert links.new_hosts(ours) == [] and not (home / ".local").exists()
+    others = ["https://github.com:8443/a", "https://git.example.com/a", "https://git.example.com/b", "git@git.example.com:a", "https://git.example.com:8443/a", "https://github.com.example.com/a"]
+    new = ["https://github.com:8443", "https://git.example.com", "ssh://git.example.com", "https://git.example.com:8443", "https://github.com.example.com"]
+    assert links.new_hosts(ours + others) == new
+    for number, host in enumerate(new):  # a yes is for one kind and one port
+        links.keep([host])
+        assert links.new_hosts(others) == new[number + 1:]
+    record = home / ".local/state/asink/hosts.json"
+    assert json.loads(record.read_text()) == {"version": 1, "hosts": sorted(new)} and record.stat().st_mode & 0o777 == 0o600 and record.parent.stat().st_mode & 0o777 == 0o700
+
+
+@not_on_windows
+def test_a_record_of_hosts_that_isnt_only_yours_counts_for_nothing(shop, home, tmp_path, monkeypatch):  # noqa: F811
+    record, address, host = home / ".local/state/asink/hosts.json", "https://git.example.com/a", "https://git.example.com"
+    links.keep([host])
+    text = record.read_text()
+    assert links.new_hosts([address]) == []
+    for wrong in ("", "{", "[]", text.replace("1", "2"), text.replace('"hosts"', '"host"'), '{"version": 1, "hosts": "https://git.example.com"}', '{"version": 1, "hosts": ["https://git.example.com", 1]}', "[" * 100_000):
+        record.write_text(wrong)
+        assert links.new_hosts([address]) == [host], wrong[:80]
+    record.write_text(text)
+    for place in (record, record.parent):
+        mode = place.stat().st_mode
+        place.chmod(mode | 0o020)
+        assert links.new_hosts([address]) == [host]
+        place.chmod(mode)
+    assert links.new_hosts([address]) == []
+    # A link could lead to your dotfiles, which other people and other computers have.
+    record.rename(tmp_path / "hosts.json")
+    record.symlink_to(tmp_path / "hosts.json")
+    assert links.new_hosts([address]) == [host]
+    links.keep([host])
+    assert links.new_hosts([address]) == [] and not record.is_symlink() and (tmp_path / "hosts.json").read_text() == text
+    for folder in (record.parent, record.parent.parent):
+        folder.rename(tmp_path / "elsewhere")
+        folder.symlink_to(tmp_path / "elsewhere")
+        assert links.new_hosts([address]) == [host]
+        with pytest.raises(ValueError, match="is a link, or is in one"):
+            links.keep([host])
+        folder.unlink()
+        (tmp_path / "elsewhere").rename(folder)
+    assert links.new_hosts([address]) == []
+    # Nor does one where HOME says your home folder is, if it isn't your account's.
+    import pwd
+    monkeypatch.setattr(links, "account_home", hooks.account_home)
+    monkeypatch.setattr(pwd, "getpwuid", lambda user: SimpleNamespace(pw_dir=str(tmp_path)))
+    assert links.new_hosts([address]) == [host]
+
+
+def with_more(server, shop, kind="https", name="more"):
+    """Another package in the project, on a host that's new on this computer."""
+    text = PLANNER.replace("[agents.planner]", f"[agents.{name}]")
+    shared(server, text, about="", name=name)
+    address = f"https://127.0.0.1:{server.server_port}/{name}" if kind == "https" else f"git@git.example.com:{name}"
+    section = f'\n[packages.{name}]\ngit = "{address}"\n'
+    add_to(shop / ".asink/agents.toml", section)
+    write(shop / f".asink/agent-packages/{name}/agents.toml", text)
+    lock = source.read_lock(shop) | {name: Locked(Origin("", address), "", source.text_sum(text), COMMIT)}
+    write(shop / LOCK, source.lock_text(lock))
+    sync(shop)
+
+
+@not_on_windows
+def test_update_asks_before_it_visits_a_new_host(server, shop, home, asked, asink):  # noqa: F811
+    record = home / ".local/state/asink/hosts.json"
+    from_link(server, shop)
+    with_more(server, shop)
+    with_more(server, shop, "ssh", "third")
+    known, port = record.read_text(), server.server_port
+    shared(server, BETTER, TESTER)
+    # A no visits none of the new ones. The rest goes on: here a host with a yes.
+    asked["visit"] = lambda: bool(server.seen)
+    code, out, err = asink("update")
+    assert asked["hosts"] == [f".asink/agents.toml names hosts that asink hasn't visited on this computer: 127.0.0.1:{port}, git.example.com. Visit them?"]
+    assert (code, err) == (1, "") and out.startswith(f"Reading {server.address}\nmy-agents 1.0.0, from") and "copied " in out and "Nothing changed" not in out
+    for name in ("more", "third"):
+        assert f"{name}: you said no to its host, so it stays as it is. The agents copied from it still work.\n" in out
+    assert {path.split("/")[1] for path, _ in server.seen} == {"my-agents"} and record.read_text() == known and check(shop) == []
+    # Ctrl+D is a no too, and Ctrl+C stops before any visit.
+    seen, asked["visit"] = len(server.seen), EOFError
+    assert asink("update", "more") == (1, "more: you said no to its host, so it stays as it is. The agents copied from it still work.\n", "") and len(asked["hosts"]) == 2
+    asked["visit"] = None
+    assert asink("update")[:2] == (130, "")
+    assert len(server.seen) == seen and record.read_text() == known
+    # A yes is kept, for this package's host only.
+    asked["visit"] = True
+    code, out, err = asink("update", "more")
+    assert (code, err) == (0, "") and out.startswith(f"Reading https://127.0.0.1:{port}/more\n")
+    assert asked["hosts"][-1] == f".asink/agents.toml names a host that asink hasn't visited on this computer: 127.0.0.1:{port}. Visit it?"
+    assert json.loads(record.read_text())["hosts"] == sorted([links.host_of(server.address), f"https://127.0.0.1:{port}"])
+    count = len(asked["hosts"])
+    asink("update", "more")
+    asink("update", "my-agents")
+    assert len(asked["hosts"]) == count
+
+
+@not_on_windows
+def test_a_no_to_the_host_of_a_package_that_has_to_change_stops_update(server, shop, asked, asink):  # noqa: F811
+    from_link(server, shop)
+    new = f"https://127.0.0.1:{server.server_port}/my-agents"
+    swap(shop / ".asink/agents.toml", server.address, new)
+    asked["visit"], before = False, snapshot(shop)
+    assert asink("update") == (1, (
+        f"my-agents: NEW SOURCE: {server.address} -> {new}\nmy-agents: you said no to its host, so nothing was copied from it. "
+        f"Run asink update again, and say yes, or put its source back to {server.address}.\n"), NOTHING)
+    assert server.seen == [] and snapshot(shop) == before
+
+
+@not_on_windows
+def test_a_yes_that_cant_be_kept_is_for_this_time(server, shop, home, asked, asink):  # noqa: F811
+    from_link(server, shop)
+    with_more(server, shop)
+    folder = home / ".local/state/asink"
+    shutil.rmtree(folder)
+    folder.symlink_to(home)
+    out = asink("update", "my-agents")[1]
+    assert out == "asink can't keep your yes, so it will ask again: ~/.local/state/asink is a link, or is in one, so asink won't keep your approval there. Make it a folder of its own.\n" \
+                  f"Reading {server.address}\nmy-agents 1.0.0: nothing new.\n"
+    assert not (home / "hosts.json").exists()
+
+
+@not_on_windows
+def test_add_asks_nothing_about_a_host_and_keeps_your_yes(server, shop, home, asked, asink):  # noqa: F811
+    shared(server)
+    record = home / ".local/state/asink/hosts.json"
+    record.unlink()
+    asked["answer"] = False
+    assert asink("add", server.address)[1].endswith("Nothing changed.\n") and server.seen != [] and not record.exists()
+    asked["answer"] = True
+    assert asink("add", server.address)[0] == 0 and asink("update")[0] == 0 and asked["hosts"] == []
+    assert json.loads(record.read_text()) == {"version": 1, "hosts": [links.host_of(server.address)]}
 
 
 # Everything else in asink.

@@ -286,6 +286,7 @@ The agents you copied before still work, whatever happens to the repository. `as
 |---|---|
 | `can't read https://...` | Open the address in your browser. If it's there, run the command asink gives you, and see [Private repositories](#private-repositories). |
 | `has no tag or branch v1.0.0`, or `isn't a tag there any more` | Look up the versions on the repository's page. Put one of them after the `@`, or in `rev`. |
+| `that asink hasn't visited on this computer` | Say yes if you know whose servers they are. If not, say no, and ask whoever added the package. asink then leaves its agents as they are. |
 | `It leads to another address` | The repository was renamed or moved. If your browser ends up at one that still belongs to the same owner, use that address. |
 | `ssh doesn't know this server yet` | Use the `https` address. Or, if you know whose server it is, connect to it once with `ssh`, and say yes only if the key it shows is the one its owner gives. |
 | `The server's key isn't the one that ssh has for it` | Don't connect. Ask whoever runs the server if its key changed. |
@@ -301,6 +302,6 @@ The agents you copied before still work, whatever happens to the repository. `as
 - **A package can't have what looks like a key,** in an agent or in what it says of itself. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
 - **Your home folder, `~/.asink/` and the project itself** can't be packages. Nor can a network folder, unless on Windows it has a drive letter.
 - **A project can have 100 packages,** 20 of them from links. In a package, an agent's name and an MCP server's have at most 64 characters.
-- **asink visits only the address you see,** and only for `asink add` and `asink update`. The server learns what it does from any git command: your internet address, and which git and system you use. In a project you cloned, `asink update` visits the addresses that its `agents.toml` names.
+- **asink visits only the address you see,** and only for `asink add` and `asink update`. The server learns what it does from any git command: your internet address, and which git and system you use. In a project you cloned, `asink update` visits the addresses that its `agents.toml` names. It asks you once before it visits a host that's new on this computer, unless it's GitHub, GitLab, Codeberg or Bitbucket.
 - **Nothing in a package runs.** asink reads only its `agents.toml` and `config.toml`.
 - **asink doesn't judge the text.** Add only packages from people you trust, and read what `asink add` and `asink update` show.

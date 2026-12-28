@@ -23,4 +23,5 @@ def no_real_host(monkeypatch, tmp_path, no_ssh):
     for name in ("no_proxy", "NO_PROXY"):
         monkeypatch.setenv(name, "localhost,127.0.0.1")
     monkeypatch.setenv("PATH", f"{no_ssh}{os.pathsep}{os.environ.get('PATH', '')}")
-    monkeypatch.setattr("asink.links.accounts_folder", lambda: tmp_path / "home")  # where the home fixtures have it, whether or not a test has one
+    for name in ("account_home", "accounts_folder"):  # where the home fixtures have it, whether or not a test has one
+        monkeypatch.setattr(f"asink.links.{name}", lambda: tmp_path / "home")
