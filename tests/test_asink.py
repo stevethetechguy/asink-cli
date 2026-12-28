@@ -57,7 +57,7 @@ def write(path, text):
 
 
 def copies(name):
-    return [f"{folder}/{name}.md" for folder in cli.MARKDOWN_FOLDERS.values()] + [f".codex/agents/{name}.toml"]
+    return [f"{form.folder}/{name}{form.suffix}" for form in cli.FORMATS.values()]
 
 
 def frontmatter_value(text, key):
@@ -543,8 +543,8 @@ def test_a_name_yaml_reads_as_another_type_is_quoted(tmp_path, name):
     # Unquoted, YAML reads these as true, false, null, a number or a date, not the agent's name.
     root = make_project(tmp_path, f"[agents.{json.dumps(name)}]\ndescription = 'd'\ninstructions = 'i'\n")
     sync(root)
-    for folder in cli.MARKDOWN_FOLDERS.values():
-        assert frontmatter_value((root / f"{folder}/{name}.md").read_text(), "name") == json.dumps(name)
+    for rel in copies(name):
+        assert rel.endswith(".toml") or frontmatter_value((root / rel).read_text(), "name") == json.dumps(name)
     assert sync(root) == []
 
 

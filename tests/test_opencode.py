@@ -84,6 +84,32 @@ def test_an_agent_of_yours_in_opencodes_older_folder_with_a_copys_name_is_an_err
     assert cli.sync(root) and (mine / "other.md").exists()
 
 
+@pytest.mark.parametrize("link, to", [(".opencode/agent", "agents"), (FOLDER, "agent"), (".opencode/agent/demo-qa.md", "agents/demo-qa.md")])
+def test_a_link_that_makes_opencodes_two_folders_one_is_fine(tmp_path, link, to):
+    root = make_project(tmp_path, QA)
+    cli.init(root, ["codex"])
+    symlink(root / link, root / ".opencode" / to)  # which isn't there yet
+    set_tools(root, "opencode")
+    assert f"wrote {FOLDER}/demo-qa.md" in cli.sync(root) and cli.sync(root) == cli.check(root) == []
+    set_tools(root, "codex")
+    assert f"removed {FOLDER}/demo-qa.md" in cli.sync(root) and not any(path.is_file() for path in (root / ".opencode").rglob("*"))
+
+
+@pytest.mark.parametrize("link, to", [(".opencode/agent", ".claude/agents"), (".opencode/agent/demo-qa.md", ".claude/agents/demo-qa.md")])
+def test_a_link_from_opencodes_older_folder_to_another_copy_is_an_error_at_once(tmp_path, link, to):
+    root = make_project(tmp_path, QA)
+    set_tools(root, "claude-code")
+    symlink(root / link, root / to)
+    before = snapshot(root)
+    fix = f"instead of asink's copy of that agent. Remove the link {link}, then run asink sync."
+    for command in (lambda root: cli.init(root, ["claude-code", "opencode"]), cli.sync):
+        assert error_of(command, root) == f"OpenCode may read .opencode/agent/demo-qa.md, in its older folder, {fix}" and snapshot(root) == before
+        set_tools(root, "claude-code", "opencode")
+        before = snapshot(root)
+    (root / link).unlink()
+    assert len(cli.sync(root)) == 2 and cli.sync(root) == []
+
+
 def test_a_local_agent_with_a_name_in_opencodes_older_folder(tmp_path):
     root = make_project(tmp_path)
     write(root / ".asink/agents.local.toml", QA)
@@ -344,7 +370,7 @@ def test_opencode_gets_its_gitignore_line_only_once_you_choose_it(tmp_path):
     assert (root / ".gitignore").read_text().splitlines()[-1] == IGNORED
     other = tmp_path / "other"
     cli.init(other, ["opencode"])
-    assert {f"/{folder}/*.local.md" for folder in paths.MARKDOWN_FOLDERS.values()} <= {*(other / ".gitignore").read_text().splitlines()}
+    assert {f"/{form.folder}/*.local{form.suffix}" for form in paths.FORMATS.values()} <= {*(other / ".gitignore").read_text().splitlines()}
 
 
 @pytest.mark.parametrize("place", [".opencode", FOLDER, f"{FOLDER}/mine.md", f"{FOLDER}/demo-qa.md", ".opencode/agent"])
@@ -387,6 +413,27 @@ def test_a_limited_agent_of_claude_codes_that_opencode_would_find_through_a_link
         cli.sync(root)
     set_tools(root, "claude-code")
     assert cli.check(root) == []
+
+
+@pytest.mark.parametrize("deep", [False, True])
+def test_a_limited_agent_that_opencode_would_find_through_its_older_folder(tmp_path, deep):
+    root = make_project(tmp_path / "project", agent_with("can = ['read']\ntools = ['claude-code']"))
+    set_tools(root, "claude-code", "opencode")
+    link = ".opencode/agent/more" if deep else ".opencode/agent"
+    symlink(root / link, root / ".claude/agents")
+    assert error_of(cli.sync, root) == (
+        f"OpenCode would read Claude Code's copy of x, .claude/agents/x.md, as {link}/x.md, through the link {link}, and may ignore its limits. Remove the link, then run asink sync."
+    )
+    (root / link).unlink()
+    cli.sync(root)
+    copy = (root / ".claude/agents/x.md").read_text(encoding="utf-8")
+    write(root / link / "x.md", copy)
+    assert error_of(cli.sync, root).startswith(f"OpenCode would read {link}/x.md, a copy of x that asink wrote but no longer updates, which may not have its limits. Delete it,")
+    (root / link / "x.md").unlink()
+    (root / link).rmdir()
+    write(tmp_path / "other/x.md", copy)  # another project's, so it's not for you to delete
+    symlink(root / link, tmp_path / "other")
+    assert f"a copy of x that asink wrote elsewhere, through the link {link}, which may not have its limits. Remove the link," in error_of(cli.sync, root)
 
 
 # What people had in OpenCode's folder before asink knew it.

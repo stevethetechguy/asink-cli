@@ -24,9 +24,9 @@ from .importer import IMPORTED, Found, Original, added_text, check_same, find_ag
 from .mcp import report_servers, server_notice, sync_servers
 from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
-    FORMATS, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
-    _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
-    find_root, formats_for, in_another_project, is_home, shown,
+    FORMATS, HOOK_FILES, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
+    _from_home, _inside, _is_link, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
+    find_root, formats_for, in_another_project, is_home, read_folders, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
@@ -177,7 +177,7 @@ def plan(
     agents = load_agents(root, files, skip) if agents is None else agents
     chosen, tools = tools is not None, load_config(root) if tools is None else tools
     refuse(_check_limits(root, agents, tools, chosen), Unenforced)
-    wanted, limited, older = {}, {}, []  # the copies' text, the tool and agent of each one with limits, and where a tool may read another agent instead
+    wanted, limited, older = {}, {}, []  # the copies' text, the tool and agent of each one with limits, and where a tool may read another agent instead of which
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
             rel = _copy_path(root, fmt, agent.stem)
@@ -186,8 +186,7 @@ def plan(
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
-                if FORMATS[fmt].older:
-                    older.append((tool, f"{_at(root, FORMATS[fmt].folder).removesuffix('s')}/{agent.name}.md"))
+                older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:]]
     current, used = {}, _copy_folders(root, tools)
 
     def leads_away(folder: str, rel: str) -> bool:
@@ -240,12 +239,7 @@ def plan(
                f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
-    for _, rel in older:
-        _check_way(root, rel)
-    refuse(
-        f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. Move the file out, then run {_command(root, 'sync')}."
-        for tool, rel in older if os.path.lexists(root / rel)
-    )
+    refuse(_check_older(root, older, needed, f"{_command(root, 'import')} again" if originals else _command(root, "sync")))
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
         raise Problems([*_say_edited(root, edited, agents, files)])
@@ -261,6 +255,19 @@ def _old_copy(root: Path, folder: str, path: Path) -> bool:
         return False
     [fields] = [form.fields for form in FORMATS.values() if _at(root, form.folder) == folder]
     return generated(text) and not edited_by_hand(text) and {*fields} <= {*text.partition("\n---\n")[0].split("\n")}
+
+
+def _check_older(root: Path, older: list[tuple[str, str, str]], needed: set[tuple[int, int, str]], again: str) -> Iterator[str]:
+    """What to do about each file that a tool may read in its older folder instead of asink's copy: one that's there, or that will be once
+    asink has written the copy a link there leads to. Not if it's the same file as asink's copy, since a link makes the two folders one."""
+    for tool, rel, copy in older:
+        _check_way(root, rel)
+        hops = _hops(root / rel)
+        if hops[-1:] == _hops(root / copy)[-1:] or not os.path.lexists(root / rel) and needed.isdisjoint(hops):
+            continue
+        link = next((step for step in (rel.rpartition("/")[0], rel) if _is_link(root / step)), None)
+        fix = f"Remove the link {_named(link)}" if link else "Move the file out"
+        yield f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. {fix}, then run {again}."
 
 
 def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
@@ -392,8 +399,9 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
             holds.setdefault(place_of(above), []).append((rel, copy, above))
     names = {f"{agent}{suffix}.md": agent for agent in agents for suffix in ("", LOCAL)}
     known = {*holds, *(_folded(hops[0]) for rel in stale if (hops := _hops(root / rel)))}
-    for tool, fmt in [(tool, fmt) for tool in dict.fromkeys(tools) for fmt in TOOLS[tool][1] if agents and fmt != "codex"]:  # Codex reads only TOML
-        folder, deep = Path(_at(root, MARKDOWN_FOLDERS[fmt])), FORMATS[fmt].subfolders
+    formats = [(tool, fmt) for tool in dict.fromkeys(tools) for fmt in TOOLS[tool][1] if agents and fmt != "codex"]  # which reads only TOML
+    for tool, fmt, folder in [(tool, fmt, Path(folder)) for tool, fmt in formats for folder in read_folders(root, fmt)]:
+        written, deep = Path(_at(root, FORMATS[fmt].folder)), FORMATS[fmt].subfolders  # where asink's own copies are, which it keeps up to date
         seen, entries, todo = set(), 0, [folder]
         while todo:
             path = todo.pop()  # as the tool reaches it, from root
@@ -411,9 +419,9 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                             f"and may ignore its limits. Remove the link, then run {_command(root, 'sync')}."
                         )
                 agent = names.get(real.name.casefold())
-                if agent and deep and path.parent != folder and place not in known and generated(_read(real)):
+                if agent and deep and path.parent != written and place not in known and generated(_read(real)):
                     # The first link below the tool's folder. Never one above it, such as ~/.claude to your dotfiles, which holds far more.
-                    below = [step for step in (*reversed(path.parents), path) if step != folder and step.is_relative_to(folder)]
+                    below = [step for step in (*reversed(path.parents), path) if step != written and step.is_relative_to(folder)]
                     link = next((step for step in below if (root / step).is_symlink() or (root / step).is_junction()), None)
                     # Through a link, it may be another project's, which still updates it, so it's not for you to delete.
                     origin = f"elsewhere, through the link {_named(link.as_posix())}" if link else "but no longer updates"
@@ -485,7 +493,7 @@ def _joined(root: Path, one: str, other: str) -> str:
 def _links_on(root: Path, rel: str) -> dict[str, bool]:
     """Each symlink, or on Windows, junction, followed on the way to rel, in order, as a path from root, and whether
     it's at or below the folder of agents rel is in, rather than on the way there."""
-    above = next(len(Path(folder).parts) for folder in _copy_folders(root) if Path(rel).is_relative_to(folder)) - 1
+    above = next(len(Path(folder).parts) for fmt in FORMATS for folder in read_folders(root, fmt) if Path(rel).is_relative_to(folder)) - 1
     root, home = _real(root), is_home(root)
     place, links = root, {}
     parts = [*reversed([(part, index >= above) for index, part in enumerate(Path(rel).parts)])]

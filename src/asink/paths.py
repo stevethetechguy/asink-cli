@@ -44,7 +44,6 @@ FORMATS = {
         own_names=("build", "plan", "general", "explore", "compaction", "title", "summary"), older=True,
     ),
 }
-MARKDOWN_FOLDERS = {fmt: form.folder for fmt, form in FORMATS.items() if form.suffix == ".md"}
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
 # The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
 # files leave out, so that git takes all of it.
@@ -182,6 +181,12 @@ def formats_for(tools: Collection[str]) -> list[str]:
 def _copy_folders(root: Path, tools: Collection[str] | None = None) -> tuple[str, ...]:
     """Where each tool reads its agents. Given the tools in config.toml, only the folders of formats_for."""
     return tuple(_at(root, FORMATS[fmt].folder) for fmt in formats_for(TOOLS if tools is None else tools))
+
+
+def read_folders(root: Path, fmt: str) -> list[str]:
+    """Where a tool reads its agents in a format: the folder of its copies, then its older name, if the tool still reads that."""
+    folder = _at(root, FORMATS[fmt].folder)
+    return [folder, folder.removesuffix("s")] if FORMATS[fmt].older else [folder]
 
 
 def _copy_path(root: Path, fmt: str, stem: str) -> str:
