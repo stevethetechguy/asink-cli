@@ -276,7 +276,7 @@ def plan_skills(root: Path, tools: list[str]) -> dict[str, str | None]:
     copies go. A skill of yours there, or a copy edited by hand, is an error if it's in the way, and never changed."""
     on = copies_skills(root) and "claude-code" in tools
     try:
-        folder = _own_folder(root)
+        folder = _own_folder(root, tools)
         there = {path.name.casefold(): path for path in sorted(folder.iterdir())} if folder.is_dir() else {}
     except (OSError, ValueError):
         if on:
@@ -330,14 +330,14 @@ def plan_skills(root: Path, tools: list[str]) -> dict[str, str | None]:
     return changes
 
 
-def _own_folder(root: Path) -> Path:
+def _own_folder(root: Path, tools: list[str]) -> Path:
     """Where .claude/skills really is, or an error if a link leads it to anything but a folder of its own: to the skills themselves, a
     folder that holds the project or asink's or a tool's agents, or one that holds more than skills."""
     folder = _inside(root, SKILL_COPIES)
     fix = f"Remove the link, or take [skills] out of {SOURCE}, then run {_command(root, 'sync')}."
     if _overlap(folder, _inside(root, SKILLS)):
         raise ValueError(f"{SKILL_COPIES} and {SKILLS} lead to the same place through a link, so a copy would overwrite your skills. {fix}")
-    others = [_real(root / rel) for rel in (*_copy_folders(root), ".asink")]
+    others = [_real(root / rel) for rel in (*_copy_folders(root, tools), ".asink")]  # plan() has checked where they lead
     if any(_overlap(folder, other) for other in others) or folder != _real(root) / SKILL_COPIES and not _only_skills(folder):
         raise ValueError(f"{SKILL_COPIES} leads to {_named(_from_home(folder))}, which isn't a folder only for skills, through a link, so asink won't touch it. {fix}")
     return folder

@@ -3,22 +3,23 @@ do there that it can't now, or would lose. cli.py asks you which to take, and ma
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .paths import CODEX_FOLDER, MARKDOWN_FOLDERS, TOOLS, _at, _command, _contents, _inside, _is_link, _message, _named, _read, _short, is_home
+from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home, read_folders
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
+    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, name_taken, package_rel, parse_agents,
     problems_in,
 )
 
 IMPORTED = ".asink/imported"  # where the originals are saved, each at its own path
 
-# What follows was tested in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25. For Gemini CLI and Antigravity, it's from their docs and source.
+# What follows was tested in Claude Code 2.1.358, Codex 0.180.0 and Grok Build 2.0.25. For the others, it's from their docs and source.
 # Read it again on each release: a tool that gives one of these another meaning could make asink lose a limit without a word.
 
 # The fields that an agent can do no more without. Any other, one that asink doesn't know included, may be a limit, so an agent with it isn't checked.
@@ -29,6 +30,7 @@ HARMLESS = {
     "cursor": {"is_background"},
     "grok": {"color", "effort", "background"},
     "antigravity": set(),
+    "opencode": {"color", "temperature"},
 }
 LOOSE_SANDBOXES = ("workspace-write", "danger-full-access")  # the sandbox_mode of an agent that nobody meant to limit. Codex ignores the field anyway.
 # Fields that look like limits, but that the tool ignores.
@@ -54,6 +56,7 @@ MCP_TOOL = {"claude": re.compile(r"mcp__(.+?)(?:__(.+))?"), "gemini": re.compile
 # A tool's name in a list. Claude Code splits text at commas and spaces too, but not in brackets.
 TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.compile(r"[\w*.-]+")}
 TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"]}
+OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2
 NAME_LINE = re.compile(rb"""^[ \t]*["']?name["']?[ \t]*[:=][ \t]*["']?([\w-]+)""", re.MULTILINE)
 
 
@@ -87,7 +90,7 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
     shared: dict[tuple[int, int], list[str]] = {}  # the tools' folders by where they are, since a link can make two of them one
     claimed = set()  # the tool of each file left out, and the name it seems to have
     for tool, fmt in [(tool, fmt) for tool in TOOLS if tool in tools for fmt in TOOLS[tool][1]]:  # in this order, wherever config.toml has them
-        folder, below = _folder(root, fmt), 0
+        folder, below = _at(root, FORMATS[fmt].folder), 0
         place = _inside(root, folder)
         names = sorted(os.listdir(place)) if place.is_dir() else []
         if names:
@@ -101,9 +104,9 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
             if room < 0:
                 raise ValueError(f"the agents in the tools' folders are over {MOST_BYTES // 1024 ** 2} MiB, too much to import from. Move some of them out.")
             linked = _is_link(path)
-            if not linked and path.is_dir() or path.suffix != _suffix(fmt):
+            if not linked and path.is_dir() or path.suffix != FORMATS[fmt].suffix:
                 taken.setdefault(rel.casefold(), []).append(rel)
-                below += not linked and path.is_dir() and fmt not in ("codex", "gemini")  # those two read no folder in it
+                below += not linked and path.is_dir() and FORMATS[fmt].subfolders
                 continue
             try:
                 data, mode = ((_read(_inside(root, rel)) or "").encode(), 0) if linked else _contents(path, MOST_SOURCE)
@@ -122,6 +125,11 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
             taken.setdefault(rel.casefold(), []).append(rel)
         if below:
             left.append(f"{folder}: asink doesn't read the {below} folder{'' if below == 1 else 's'} in it. Move an agent there up to {folder} itself.")
+    for tool, fmt, older in [(tool, fmt, older) for tool in TOOLS if tool in tools for fmt in TOOLS[tool][1] for older in read_folders(root, fmt)[1:]]:
+        with contextlib.suppress(OSError, ValueError):  # it isn't there, or a link takes it out of the project
+            place = _inside(root, older)
+            if (place.stat().st_dev, place.stat().st_ino) not in shared and any(place.glob("**/*.md")):  # not a folder read above, through a link
+                left.append(f"{older}/: {TOOLS[tool][0]}'s older folder. Move its agents to {_at(root, FORMATS[fmt].folder)}/, then run {_command(root, 'import')}.")
     for folders in shared.values():
         if len(folders) > 1 and any(original.rel.rpartition("/")[0] in folders for original in originals):  # replacing one would replace the other
             raise ValueError(f"{' and '.join(folders)} are one folder, through a link, so asink can't import from them. Remove the link, then run {_command(root, 'import')}.")
@@ -130,14 +138,6 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
         by_name.setdefault(original.agent.name, []).append(original)
     offers = [_offer(root, tools, existing.get(name), files, taken, claimed, left) for name, files in by_name.items()]
     return [offer for offer in offers if offer], left
-
-
-def _folder(root: Path, fmt: str) -> str:
-    return CODEX_FOLDER if fmt == "codex" else _at(root, MARKDOWN_FOLDERS[fmt])
-
-
-def _suffix(fmt: str) -> str:
-    return ".toml" if fmt == "codex" else ".md"
 
 
 def _offer(
@@ -152,7 +152,7 @@ def _offer(
     def in_the_way(tool: str) -> bool:
         """Whether a file that would stay is where this agent's copy goes, or has its name."""
         mine = {file.rel for file in files if file.tool == tool}
-        places = [f"{_folder(root, fmt)}/{name}{_suffix(fmt)}".casefold() for fmt in TOOLS[tool][1]]
+        places = [_copy_path(root, fmt, name).casefold() for fmt in TOOLS[tool][1]]
         return (tool, name) in claimed or any(rel not in mine for place in places for rel in taken.get(place, ()))
 
     for tool in dict.fromkeys(file.tool for file in files):
@@ -184,7 +184,7 @@ def _offer(
         agent, limits = own, [f"already in {source}"]
     else:
         # A tool that has another file in the way keeps it, and one that can't enforce the agent's limits doesn't get it.
-        apart += [tool for tool in tools if tool not in apart and in_the_way(tool)]
+        apart += [tool for tool in tools if tool not in apart and (in_the_way(tool) or name_taken(tool, base))]
         weak = [tool for tool in tools if tool not in apart and _unmet(tool, base)]
         goes = tuple(tool for tool in tools if tool not in (*apart, *weak))
         agent = replace(base, model={file.tool: file.agent.model[file.tool] for file in kept if file.agent.model}, tools=() if len(goes) == len(tools) else goes)
@@ -234,9 +234,11 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         body = fields.pop("developer_instructions", None)
     else:
         _check_text(where, data)  # the whole file, so the line it gives is the file's own
+        if fmt == "opencode" and (limit := OPENCODE_LIMIT.search(text.partition("\n---\n")[0])):  # first, since most take several lines
+            raise ValueError(f"sets {limit[1]}, a limit that asink can't keep in OpenCode, so asink leaves it there.")
         fields, body = _frontmatter(text)
     said = {"name": fields.pop("name", None), "description": fields.pop("description", None), "instructions": body}
-    if fmt == "cursor" and not said["name"]:
+    if fmt in ("cursor", "opencode") and not said["name"]:
         said["name"] = stem
     for key, value in said.items():
         if not isinstance(value, str) or not value.strip():
@@ -247,8 +249,13 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         raise ValueError(f"a name is lowercase letters, digits and hyphens. Change its name{f' to {_safe(better)}' if better else ''} there, then run asink import.")
     if len(name) > MOST_NAME:
         raise ValueError(f"its name has more than {MOST_NAME} characters. Give it a shorter one there, then run asink import.")
+    if name in FORMATS[fmt].own_names:
+        raise ValueError(f"changes {TOOLS[tool][0]}'s own agent {name}, so asink leaves it there.")
     if fmt == "gemini" and fields.pop("kind", "local") != "local":
         raise ValueError("is a remote agent, which asink can't copy.")
+    mode = fields.pop("mode", None) if fmt == "opencode" else "subagent"
+    if mode not in ("subagent", "all"):
+        raise ValueError("doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.")
     changes, without, model, readonly, can, mcp = [], [], fields.pop("model", None), False, None, None
     if model is not None and not isinstance(model, str):
         raise ValueError("model isn't text on one line.")
@@ -261,6 +268,8 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
             raise ValueError("tools is empty, which means no tools in one tool and every tool in another. List its tools, or take the field out.")
         if fmt in GRANTS:
             can, mcp, changes, without = _limits(fmt, fields.pop("tools"), tools)
+    if mode == "all":
+        changes.append("would be a subagent only, not a main agent too")
     lost = []
     for key in fields:
         shown = _safe(_short(key))

@@ -17,7 +17,7 @@ from asink.source import parse_agents
 
 ALL = tuple(cli.TOOLS)
 SAVED = ".asink/imported"
-CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY = (f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents"))
+CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE = (f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode"))
 
 
 def md(name="reviewer", fields="", text="Review it.\n", description="Reviews."):
@@ -482,6 +482,7 @@ def test_what_an_agent_may_do_is_said_in_words(tmp_path, fields, says):
     (CURSOR, "is_background: true", "is_background"),
     (GROK, "color: red\neffort: low\nbackground: true", "color, effort, background"),
     (ANTIGRAVITY, "model: gemini-9", "its model"),
+    (OPENCODE, "mode: subagent\ncolor: accent\ntemperature: 0.2", "color, temperature"),
 ])
 def test_what_an_agent_can_do_no_more_without_is_said_and_stays_checked(tmp_path, rel, fields, without):
     agent, checked, line = one(tmp_path, rel, md(fields=fields))
@@ -506,7 +507,7 @@ def test_every_tool_has_its_own_list_of_fields():
 def test_readonly_in_grok_build(tmp_path, rel):
     agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"))
     assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build")
-    assert "read-only, so not in Codex, Antigravity" in line
+    assert "read-only, so not in Codex, Antigravity, OpenCode" in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
         assert one(tmp_path, rel, md(fields=f"readonly: {unclear}"))[0] is None
@@ -517,10 +518,11 @@ def test_a_list_gemini_cli_would_read_otherwise_is_left_out(tmp_path, tools):
     assert "tools isn't a list asink can read" in one(tmp_path, GEMINI, md(fields=f"tools: {tools}"))[2]
 
 
-def test_a_name_can_come_from_the_file_in_the_agents_window_only(tmp_path):
-    text = md().replace("name: reviewer\n", "")
-    assert one(tmp_path / "1", CURSOR, text)[0].name == "reviewer"
-    assert "needs name" in one(tmp_path / "2", CLAUDE, text)[2]
+def test_a_name_can_come_from_the_file_in_the_agents_window_and_opencode_only(tmp_path):
+    text = md(fields="mode: subagent").replace("name: reviewer\n", "")
+    assert one(tmp_path / "1", CURSOR, text.replace("mode: subagent\n", ""))[0].name == "reviewer"
+    assert one(tmp_path / "2", OPENCODE, text)[0].name == "reviewer"
+    assert "needs name" in one(tmp_path / "3", CLAUDE, text)[2]
 
 
 @pytest.mark.parametrize("model, becomes", [("model: opus", {"claude-code": "opus"}), ("model: inherit", {}), ("model:", {})])
@@ -580,11 +582,97 @@ def test_a_remote_gemini_agent_is_left_out(tmp_path):
     assert "is a remote agent" in one(tmp_path, GEMINI, md(fields="kind: remote"))[2]
 
 
+# OpenCode's.
+
+
+def test_an_opencode_agent_is_imported_with_its_model(tmp_path, monkeypatch, asked):
+    original = md(fields="mode: subagent\nmodel: ollama/gpt-oss:20b")
+    root = project(tmp_path, {OPENCODE: original}, ("claude-code", "opencode"))
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  from {OPENCODE}"}
+    [agent] = parse_agents((root / ".asink/agents.toml").read_text())
+    assert (agent.model, agent.tools, agent.instructions) == ({"opencode": "ollama/gpt-oss:20b"}, (), "Review it.\n")
+    assert (root / SAVED / OPENCODE).read_text() == original and "\nmode: subagent\nmodel: \"ollama/gpt-oss:20b\"\n---\n" in (root / OPENCODE).read_text()
+    assert "\nmodel: inherit\n" in (root / CLAUDE).read_text() and check(root) == []
+
+
+@pytest.mark.parametrize("fields", ["", "mode: primary", "mode:", "mode: Subagent"])
+def test_a_main_agent_of_opencodes_is_left_out(tmp_path, fields):
+    assert one(tmp_path, OPENCODE, md(fields=fields)) == (
+        None, False,
+        f"{OPENCODE}: doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.",
+    )
+
+
+def test_an_opencode_agent_that_can_be_a_main_one_too_isnt_checked(tmp_path):
+    agent, checked, line = one(tmp_path, OPENCODE, md(fields="mode: all"))
+    assert agent.name == "reviewer" and not checked and line == f"would be a subagent only, not a main agent too; from {OPENCODE}"
+
+
+@pytest.mark.parametrize("field", ["permission", "permissions", "tools"])
+@pytest.mark.parametrize("limit", [": deny", ": {edit: deny}", ":\n  edit: deny", ":\n  - action: edit\n    effect: deny"])
+def test_an_opencode_agent_with_limits_is_left_out(tmp_path, field, limit):
+    assert one(tmp_path, OPENCODE, md(fields=f"mode: subagent\n{field}{limit}")) == (
+        None, False, f"{OPENCODE}: sets {field}, a limit that asink can't keep in OpenCode, so asink leaves it there.",
+    )
+
+
+def test_an_opencode_agent_whose_text_is_about_permissions_is_no_limit(tmp_path):
+    agent, checked, _ = one(tmp_path, OPENCODE, md(fields="mode: subagent", text="Write this:\npermission:\n  edit: deny\n"))
+    assert agent and checked
+
+
+def test_agents_in_opencodes_older_folder_get_a_line(home, tmp_path, monkeypatch, capsys, asked):  # noqa: F811
+    root = project(tmp_path / "project", {".opencode/agent/reviewer.md": md(fields="mode: subagent"), ".opencode/agent/more/tester.md": md("tester")}, ["claude-code", "opencode"])
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert capsys.readouterr().out == (
+        "left out  .opencode/agent/: OpenCode's older folder. Move its agents to .opencode/agents/, then run asink import.\nasink found no agents to import.\n"
+    )
+    project(home, {".config/opencode/agent/reviewer.md": md(fields="mode: subagent")}, ["opencode"])
+    assert cli.main(["import", "--global"]) == 0
+    assert capsys.readouterr().out.startswith("left out  ~/.config/opencode/agent/: OpenCode's older folder. Move its agents to ~/.config/opencode/agents/, then run asink import --global.\n")
+    (root / ".opencode/agent/reviewer.md").unlink()
+    assert len(find_agents(root, ["opencode"])[1]) == 1  # OpenCode reads the folders in it too
+    assert find_agents(root, ["claude-code"]) == ([], [])
+    (root / ".opencode/agent/more/tester.md").unlink()
+    assert find_agents(root, ["opencode"]) == ([], [])
+
+
+@pytest.mark.parametrize("to", [".opencode/agents", ".claude/agents"])
+def test_an_older_folder_that_links_to_one_asink_reads_gets_no_line(tmp_path, to):
+    root = project(tmp_path, {f"{to}/reviewer.md": md(fields="mode: subagent" if "opencode" in to else "")}, ["claude-code", "opencode"])
+    symlink(root / ".opencode/agent", root / to)
+    [found], left = find_agents(root, ["claude-code", "opencode"])
+    assert [file.rel for file in found.files] == [f"{to}/reviewer.md"] and left == []
+
+
+def test_an_import_that_an_agent_in_opencodes_older_folder_stops_says_to_import_again(tmp_path, monkeypatch, capsys, asked):
+    root = project(tmp_path, {CLAUDE: md(), ".opencode/agent/reviewer.md": md(fields="mode: subagent")}, ["claude-code", "opencode"])
+    before = everything(root)
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 1 and everything(root) == before
+    assert capsys.readouterr().err == (
+        "asink: OpenCode may read .opencode/agent/reviewer.md, in its older folder, instead of asink's copy of that agent. Move the file out, then run asink import again.\n"
+    )
+
+
+def test_agents_with_the_names_of_opencodes_own(tmp_path):
+    root = project(tmp_path, {".opencode/agents/plan.md": md("plan", "mode: subagent"), ".claude/agents/plan.md": md("plan"), ".claude/agents/build.md": md("build")}, ("claude-code", "opencode"))
+    found, left = find_agents(root, ["claude-code", "opencode"])
+    assert left == [".opencode/agents/plan.md: changes OpenCode's own agent plan, so asink leaves it there."]
+    assert {one.agent.name: (one.agent.tools, one.checked, one.line.partition("; from")[0]) for one in found} == {
+        name: (("claude-code",), True, "not in OpenCode, which keeps its own") for name in ("plan", "build")
+    }
+
+
 def test_folders_and_other_files(tmp_path):
     root = project(tmp_path, {
         ".claude/agents/team/a.md": md("a"), ".claude/agents/notes.txt": "", ".gemini/agents/_draft.md": md("b"), ".gemini/agents/sub/c.md": md("c"), ".claude/agents/.d.md": md("d"),
     })
-    assert find_agents(root, ["claude-code", "gemini-cli"]) == ([], [".claude/agents: asink doesn't read the 1 folder in it. Move an agent there up to .claude/agents itself."])
+    write(root / ".codex/agents/sub/e.toml", codex("e"))  # which Codex doesn't read, and nor does Gemini CLI its own
+    assert find_agents(root, ["claude-code", "codex", "gemini-cli"]) == ([], [".claude/agents: asink doesn't read the 1 folder in it. Move an agent there up to .claude/agents itself."])
 
 
 # The same name more than once.

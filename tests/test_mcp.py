@@ -79,7 +79,7 @@ def home(tmp_path, monkeypatch):
     return home
 
 
-def define(home, *servers, tools=tuple(cli.TOOLS)):
+def define(home, *servers, tools=tuple(mcp.SERVER_FILES)):
     write(home / ".asink/agents.toml", "".join(servers))
     write(home / ".asink/config.toml", f"tools = {json.dumps(list(tools))}\n")
 
@@ -131,7 +131,7 @@ def claude_ran(home):
         ".gemini/settings.json": {"type": "http", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
         ".cursor/mcp.json": {"url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${env:SEARCH_KEY}"}},
     }),
-    (FILES, tuple(cli.TOOLS), {
+    (FILES, tuple(mcp.SERVER_FILES), {
         ".claude.json": {"type": "stdio", "command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
         ".codex/config.toml": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env_vars": ["FILES_TOKEN"]},
         ".gemini/settings.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
@@ -139,7 +139,7 @@ def claude_ran(home):
         # No env: the text would replace the value the server inherits.
         ".gemini/config/mcp_config.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"]},
     }),
-    (OPEN, tuple(cli.TOOLS), {
+    (OPEN, tuple(mcp.SERVER_FILES), {
         ".claude.json": {"type": "http", "url": "https://open.example.com/mcp"},
         ".codex/config.toml": {"url": "https://open.example.com/mcp"},
         ".gemini/settings.json": {"type": "http", "url": "https://open.example.com/mcp"},

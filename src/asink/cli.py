@@ -24,14 +24,15 @@ from .importer import IMPORTED, Found, Original, added_text, check_same, find_ag
 from .mcp import report_servers, server_notice, sync_servers
 from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
-    CODEX_FOLDER, HOOK_FILES, MARKDOWN_FOLDERS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _find_program,
-    _from_home, _inside, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped, find_root, is_home, shown,
+    FORMATS, HOOK_FILES, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
+    _from_home, _inside, _is_link, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
+    find_root, formats_for, in_another_project, is_home, read_folders, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
     ASKS, CONFIG, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, SOURCE, Agent, Problems, Unenforced,
-    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
+    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents, name_taken,
     load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
     refuse, text_sum, unless_used, watched_packages,
 )
@@ -39,12 +40,12 @@ from .source import (
 GITIGNORE_HEADER = "# asink: local agents and their copies"
 CONFIG_HEADER = """\
 # asink settings. Run {init} to change them with checkboxes, or edit this file.
-# tools: the tools that get a copy of each agent. They are claude-code, codex,
-# gemini-cli, grok-build and antigravity.
+# tools: the tools that get a copy of each agent. Their names are in
+# https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md
 """
 STARTER = """\
-# Your AI coding agents. asink copies each one into the format of Claude Code, Codex,
-# Gemini CLI, Grok Build and Antigravity. Add one like this, then run {sync}:
+# Your AI coding agents. asink copies each one into the format of each tool you
+# chose. Add one like this, then run {sync}:
 #
 # [agents.reviewer]
 # description = "Reviews code changes for bugs. Use after making edits."
@@ -69,8 +70,11 @@ MOST_TOLD = 3  # problems that a sync hook tells the AI about
 # asink says what. 2, asink doesn't know the command or option, or you gave none. 130, Ctrl+C. No tool gets this one: asink sync --hook <event>
 # exits with 0 whatever is wrong in your files, and asink hook with 0 or 2, in the form its tool reads.
 BUG = 70
-# Every file and folder asink may open in a project, but for the files in the copies' folders. _check_ways looks where each leads first.
-PROJECT_PATHS = (SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitignore", ".agents", *MARKDOWN_FOLDERS.values(), CODEX_FOLDER, SKILLS, SKILL_COPIES, *HOOK_FILES)
+# Every file and folder asink may open in any project, but for the files in the copies' folders. _check_ways looks where each leads first. The
+# folder of a tool that's not among FIRST_TOOLS isn't here, since it's opened only if you chose the tool, and is checked just before.
+PROJECT_PATHS = (
+    SOURCE, LOCAL_SOURCE, CONFIG, IMPORTED, PACKAGES, LOCK, ".gitignore", ".agents", *(FORMATS[fmt].folder for fmt in formats_for(())), SKILLS, SKILL_COPIES, *HOOK_FILES,
+)
 
 
 # Writing each tool's format.
@@ -98,28 +102,27 @@ def edited_by_hand(text: str) -> bool:
     return not conflict and _fingerprint(unsigned) != fingerprint
 
 
-def render_markdown(tool: str, agent: Agent) -> str:
+def render_markdown(fmt: str, agent: Agent) -> str:
     # A JSON string is also a valid YAML string, so quotes and colons are safe.
     name = agent.name if PLAIN_NAME.fullmatch(agent.name) else _string(agent.name)
-    lines = ["---", _header(agent), f"name: {name}", f"description: {_string(agent.description)}"]
-    if tool == "gemini":
-        lines.append("kind: local")
+    lines = ["---", _header(agent), f"name: {name}", f"description: {_string(agent.description)}", *FORMATS[fmt].fields]
     if agent.limited:
-        lines += _limits(tool, agent)
-    # Antigravity's models are plain words it reads as they are.
-    model = agent.model.get(next(name for name, (_, formats, _) in TOOLS.items() if tool in formats))
-    lines += [f"model: {'inherit' if model is None else model if tool == 'antigravity' else _string(model)}", "---"]
-    return "\n".join(lines) + "\n\n" + agent.instructions
+        lines += _limits(fmt, agent)
+    given, model = agent.model.get(next(tool for tool, (_, formats, _) in TOOLS.items() if fmt in formats)), FORMATS[fmt].model
+    if given is not None:
+        model = given if fmt == "antigravity" else _string(given)  # Antigravity's models are plain words it reads as they are
+    lines += [f"model: {model}"] if model is not None else []
+    return "\n".join([*lines, "---"]) + "\n\n" + agent.instructions
 
 
-def _limits(tool: str, agent: Agent) -> list[str]:
+def _limits(fmt: str, agent: Agent) -> list[str]:
     """The lines that hold an agent to its limits. plan() has checked the tool can enforce them."""
-    if tool in ("cursor", "grok"):
+    if fmt in ("cursor", "grok"):
         return ["readonly: true"]
-    grants = GRANTS[tool]
+    grants = GRANTS[fmt]
     names = [name for word in ("read", *(agent.can or ())) for name in grants[word]]
     names += [grants["mcp"].format(server) for server in agent.mcp or ()]
-    return [f"tools: {', '.join(names)}"] if tool == "claude" else ["tools:", *(f"  - {name}" for name in names)]
+    return [f"tools: {', '.join(names)}"] if fmt == "claude" else ["tools:", *(f"  - {name}" for name in names)]
 
 
 def render_codex(agent: Agent) -> str:
@@ -174,20 +177,35 @@ def plan(
     agents = load_agents(root, files, skip) if agents is None else agents
     chosen, tools = tools is not None, load_config(root) if tools is None else tools
     refuse(_check_limits(root, agents, tools, chosen), Unenforced)
-    wanted, limited = {}, {}  # the copies' text, and the tool and agent of each one with limits
+    wanted, limited, older = {}, {}, []  # the copies' text, the tool and agent of each one with limits, and where a tool may read another agent instead of which
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
-            rel = f"{CODEX_FOLDER}/{agent.stem}.toml" if fmt == "codex" else f"{_at(root, MARKDOWN_FOLDERS[fmt])}/{agent.stem}.md"
+            rel = _copy_path(root, fmt, agent.stem)
             # An agent's tools that aren't in config.toml are skipped, so dropping a tool removes all its copies.
             if goes_to(agent, tool):
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
-    current = {}
+                older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:]]
+    current, used = {}, _copy_folders(root, tools)
+
+    def leads_away(folder: str, rel: str) -> bool:
+        """Whether to skip rel, since a link takes it out of the project, or into another one, in the folder of a tool you don't use. asink takes its
+        old copies out of there, but such a link is none of its business. In the folder of a tool you do use, it's an error, here or below."""
+        if folder in used:
+            _check_way(root, rel)
+            return False
+        try:
+            return in_another_project(root, _inside(root, rel))
+        except ValueError:
+            return True
+
     for folder in _copy_folders(root):
+        if leads_away(folder, folder):
+            continue
         for path in sorted((root / folder).glob("[!.]*")):  # not names that start with a dot: no copy's does, and _write writes those first
-            _check_way(root, rel := f"{folder}/{path.name}")
-            current[rel] = _read(path)
+            if not leads_away(folder, rel := f"{folder}/{path.name}") and (folder in used or _old_copy(root, folder, path)):
+                current[rel] = _read(path)
     writes = {rel: text for rel, text in wanted.items() if current.get(rel) != text}
     needed, folded = _check_links(root, wanted), {rel.casefold(): rel for rel in wanted}
 
@@ -202,7 +220,7 @@ def plan(
     stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) and _header_in(text)[0]["package"] not in skip or rel in originals) and can_go(rel)]
     changes = dict(files)
     # The .gitignore lines go before the copies, so git never sees a local agent's. init adds them before there is one.
-    if not is_home(root) and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root)):
+    if not is_home(root) and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root, tools)):
         changes[".gitignore"] = ignored
     changes |= _old_packages(root, files) | writes | dict.fromkeys(stale) | plan_skills(root, tools)
     for rel in changes:
@@ -221,10 +239,35 @@ def plan(
                f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
                f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
         )
+    refuse(_check_older(root, older, needed, f"{_command(root, 'import')} again" if originals else _command(root, "sync")))
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
         raise Problems([*_say_edited(root, edited, agents, files)])
     return changes
+
+
+def _old_copy(root: Path, folder: str, path: Path) -> bool:
+    """Whether a file in the folder of a tool you don't use is a copy that asink wrote for that tool, and nobody changed. You may have put another
+    tool's copy there yourself, before asink knew this one, and that's yours."""
+    try:
+        text = _read(path)
+    except OSError:  # one you can't read stops nothing
+        return False
+    [fields] = [form.fields for form in FORMATS.values() if _at(root, form.folder) == folder]
+    return generated(text) and not edited_by_hand(text) and {*fields} <= {*text.partition("\n---\n")[0].split("\n")}
+
+
+def _check_older(root: Path, older: list[tuple[str, str, str]], needed: set[tuple[int, int, str]], again: str) -> Iterator[str]:
+    """What to do about each file that a tool may read in its older folder instead of asink's copy: one that's there, or that will be once
+    asink has written the copy a link there leads to. Not if it's the same file as asink's copy, since a link makes the two folders one."""
+    for tool, rel, copy in older:
+        _check_way(root, rel)
+        hops = _hops(root / rel)
+        if hops[-1:] == _hops(root / copy)[-1:] or not os.path.lexists(root / rel) and needed.isdisjoint(hops):
+            continue
+        link = next((step for step in (rel.rpartition("/")[0], rel) if _is_link(root / step)), None)
+        fix = f"Remove the link {_named(link)}" if link else "Move the file out"
+        yield f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. {fix}, then run {again}."
 
 
 def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
@@ -272,7 +315,8 @@ def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | Non
 
 def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: bool) -> Iterator[str]:
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
-    limited but not be. It names every such tool, and how to fix it. chosen is whether asink init gave the tools."""
+    limited but not be, or that has its name for an agent of its own. It names every such tool, and how to fix it. chosen is
+    whether asink init gave the tools."""
     unsettled = read_by_grok(agents, tools)
     for agent in agents:
         if agent.name in unsettled:
@@ -281,6 +325,8 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
         unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
         if not unmet:
+            if taken := [tool for tool in dict.fromkeys(tools) if goes_to(agent, tool) and name_taken(tool, agent)]:
+                yield _name_problem(agent, taken, [tool for tool in dict.fromkeys(agent.tools or tools) if tool not in taken])
             continue
         reasons = [f"{TOOLS[tool][0]} can't {ASKS[asks[0]][1].format(one='one' if i else 'an agent')}" for i, (tool, asks) in enumerate(unmet.items())]
         reason = ", and ".join(filter(None, [", ".join(reasons[:-1]), reasons[-1]]))
@@ -308,6 +354,15 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
         if "grok-build" in unmet and "claude-code" in rest and "claude-code" in tools:  # it reads .claude/agents/ too
             fix += f". Without its own copy, Grok Build can still load {agent.name}'s Claude Code copy, without all its limits"
         yield f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {reason}, so {agent.name} can't {limit} there. {fix[0].upper()}{fix[1:]}."
+
+
+def _name_problem(agent: Agent, taken: list[str], rest: list[str]) -> str:
+    """What's wrong with an agent that has the name of one of these tools' own, and how to fix it. rest is the other tools it goes to."""
+    names = _and([TOOLS[tool][0] for tool in taken])
+    fixes = [] if agent.package else ["rename it"]  # you can't rename a package's, only choose where it goes
+    fixes += [f"leave {names} out with tools = {json.dumps(rest)}"] if rest else []
+    fix = ", or ".join(fixes) or f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
+    return f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {agent.name} is the name of an agent of {names}'s own. {fix[0].upper()}{fix[1:]}."
 
 
 def _check_links(root: Path, wanted: dict[str, str]) -> set[tuple[int, int, str]]:
@@ -344,8 +399,9 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
             holds.setdefault(place_of(above), []).append((rel, copy, above))
     names = {f"{agent}{suffix}.md": agent for agent in agents for suffix in ("", LOCAL)}
     known = {*holds, *(_folded(hops[0]) for rel in stale if (hops := _hops(root / rel)))}
-    for tool, fmt in [(tool, fmt) for tool in dict.fromkeys(tools) for fmt in TOOLS[tool][1] if agents and fmt != "codex"]:  # Codex reads only TOML
-        folder = Path(_at(root, MARKDOWN_FOLDERS[fmt]))
+    formats = [(tool, fmt) for tool in dict.fromkeys(tools) for fmt in TOOLS[tool][1] if agents and fmt != "codex"]  # which reads only TOML
+    for tool, fmt, folder in [(tool, fmt, Path(folder)) for tool, fmt in formats for folder in read_folders(root, fmt)]:
+        written, deep = Path(_at(root, FORMATS[fmt].folder)), FORMATS[fmt].subfolders  # where asink's own copies are, which it keeps up to date
         seen, entries, todo = set(), 0, [folder]
         while todo:
             path = todo.pop()  # as the tool reaches it, from root
@@ -356,16 +412,16 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                 for rel, copy, above in holds.get(place, ()):
                     owner, agent = limited[rel]
                     found = path / copy.relative_to(above)
-                    if owner != tool and (fmt != "gemini" or found.parent == folder):  # Gemini CLI reads no subfolder
+                    if owner != tool and (deep or found.parent == folder):
                         found = found.as_posix()
                         raise ValueError(
                             f"{TOOLS[tool][0]} would read {TOOLS[owner][0]}'s copy of {agent}, {_named(rel)}, as {_named(found)}{_joined(root, found, rel)}, "
                             f"and may ignore its limits. Remove the link, then run {_command(root, 'sync')}."
                         )
                 agent = names.get(real.name.casefold())
-                if agent and fmt != "gemini" and path.parent != folder and place not in known and generated(_read(real)):
+                if agent and deep and path.parent != written and place not in known and generated(_read(real)):
                     # The first link below the tool's folder. Never one above it, such as ~/.claude to your dotfiles, which holds far more.
-                    below = [step for step in (*reversed(path.parents), path) if step != folder and step.is_relative_to(folder)]
+                    below = [step for step in (*reversed(path.parents), path) if step != written and step.is_relative_to(folder)]
                     link = next((step for step in below if (root / step).is_symlink() or (root / step).is_junction()), None)
                     # Through a link, it may be another project's, which still updates it, so it's not for you to delete.
                     origin = f"elsewhere, through the link {_named(link.as_posix())}" if link else "but no longer updates"
@@ -373,7 +429,7 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                         f"{TOOLS[tool][0]} would read {_named(path.as_posix())}, a copy of {agent} that asink wrote {origin}, "
                         f"which may not have its limits. {'Remove the link' if link else 'Delete it'}, then run {_command(root, 'sync')}."
                     )
-                if place in seen or not real.is_dir() or fmt == "gemini" and path != folder:
+                if place in seen or not real.is_dir() or not deep and path != folder:
                     continue
                 seen.add(place)
                 with os.scandir(real) as inside:
@@ -437,7 +493,7 @@ def _joined(root: Path, one: str, other: str) -> str:
 def _links_on(root: Path, rel: str) -> dict[str, bool]:
     """Each symlink, or on Windows, junction, followed on the way to rel, in order, as a path from root, and whether
     it's at or below the folder of agents rel is in, rather than on the way there."""
-    above = next(len(Path(folder).parts) for folder in _copy_folders(root) if Path(rel).is_relative_to(folder)) - 1
+    above = next(len(Path(folder).parts) for fmt in FORMATS for folder in read_folders(root, fmt) if Path(rel).is_relative_to(folder)) - 1
     root, home = _real(root), is_home(root)
     place, links = root, {}
     parts = [*reversed([(part, index >= above) for index, part in enumerate(Path(rel).parts)])]
@@ -585,7 +641,7 @@ def watch(root: Path, interval: float = 0.5, should_stop: Callable[[], bool] = l
         time.sleep(interval)
 
 
-def ignore_local(root: Path) -> str | None:
+def ignore_local(root: Path, tools: Collection[str]) -> str | None:
     """.gitignore with the lines that keep .asink/agents.local.toml and its copies out of git
     added, or None if none are missing. Everything else in it is kept as it is, byte for byte,
     and the lines end as yours do."""
@@ -593,7 +649,7 @@ def ignore_local(root: Path) -> str | None:
     # surrogateescape: bytes that aren't UTF-8 are written back as they were.
     text = path.read_bytes().decode("utf-8", "surrogateescape") if path.is_file() else ""
     newline = "\r\n" if "\r\n" in text else "\n"
-    lines = [f"/{LOCAL_SOURCE}", *(f"/{folder}/*{LOCAL}.md" for folder in MARKDOWN_FOLDERS.values()), f"/{CODEX_FOLDER}/*{LOCAL}.toml"]
+    lines = [f"/{LOCAL_SOURCE}", *(f"/{FORMATS[fmt].folder}/*{LOCAL}{FORMATS[fmt].suffix}" for fmt in formats_for(tools))]
     missing = [line for line in lines if line not in text.splitlines()]
     if not missing:
         return None
@@ -656,10 +712,20 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
     files |= {rel: text for rel, (text, _) in _hook_files(root, tools).items()}
     if not (root / SOURCE).exists():
         files[SOURCE] = STARTER.format(sync=_command(root, "sync"))  # which has no agents
-    if not is_home(root) and (ignored := ignore_local(root)):
+    if not is_home(root) and (ignored := ignore_local(root, tools)):
         files[".gitignore"] = ignored
     # With the .gitignore lines and the copies, all checked, so a problem stops init before it changes any file.
     return make_changes(root, plan(root, tools, files))
+
+
+def no_hook_notes(root: Path, before: list[str]) -> list[str]:
+    """For each tool you've just chosen that can't run asink in a hook, when its copies update. before is the tools you had."""
+    tools = load_config(root)
+    others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
+    return [
+        f"note: {TOOLS[tool][0]} can't run asink by itself. Its copies update {others}when you run {_command(root, 'sync')}. {_command(root, 'watch')} does it as you edit."
+        for tool in tools if tool not in before and not TOOLS[tool][2]
+    ]
 
 
 # Importing the agents you already have.
@@ -945,7 +1011,7 @@ def main(argv: list[str] | None = None) -> int:
                 say(shown(line, root))
         for problem in wrong:
             failed(ValueError(shown(problem, root)))
-        changes, problems = sync_servers(root)
+        changes, problems = sync_servers(root, True) if args.command == "init" else sync_servers(root)
         for change in changes:
             say(escaped(change))  # not shown(), which would write ~/ before an argument such as .config
         for problem in problems:
@@ -987,8 +1053,12 @@ def main(argv: list[str] | None = None) -> int:
                 tools = ask_tools(load_config(root, missing_ok=True))
             else:
                 tools = None  # not in a terminal, as in CI: keep config.toml as it is
+            try:
+                before = load_config(root)
+            except (OSError, ValueError):  # there's none yet, or it's broken, and --tools replaces it
+                before = []
             changes = init(root, tools)
-            for change in changes:
+            for change in [*changes, *no_hook_notes(root, before)]:
                 print(shown(change, root))
             code = add_rest(changes)
             if not code:  # or what's wrong is what to do next

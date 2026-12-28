@@ -15,7 +15,7 @@ from .entries import _read_settings, _settings, _settings_text
 from .hooks import ai_mark, by_hand, own_terminal
 from .mcp import _has_secret, _secret_name
 from .paths import TOOLS, _apply, _check_way, _command, _inside, _message, _named, _read, _short, escaped, shown, tighten
-from .source import NAME, NEWER, NOT_SHOWN, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, has_key, load_config, load_toml, parse_sections, random_looking
+from .source import NAME, NEWER, NOT_SHOWN, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 STRICTNESS = {"allow": 0, None: 1, "ask": 2, "deny": 3}  # None: no rule, so the tool decides
 KINDS = ("deny", "ask", "allow")  # the strictest first, which wins in every tool when rules overlap
@@ -28,6 +28,7 @@ OWN_FILES = {"codex": ".codex/rules/asink.rules", "gemini-cli": ".gemini/policie
 ALLOWS = ("claude-code", "gemini-cli")
 # The part of a tool that can't be given ask or deny, which you accept with partial.
 GAPS = {"grok-build": "Grok Build's Agents Window", "antigravity": "the Antigravity App"}
+RULED = {*SETTINGS, *OWN_FILES, *GAPS}  # the tools that follow these rules, at least in part
 
 # What asink writes for a command. In Claude Code, allow is written with " *", since Grok Build reads ":*" as the start of a word too, so
 # git push:* covers git pushx there. That's safe for ask and deny, where ":*" also makes sure a command with no arguments matches.
@@ -151,6 +152,8 @@ def _check_partial(partial: object, where: str) -> None:
     for tool in partial:
         if tool not in TOOLS:
             raise Problem(f"{where}: partial has unknown tool {_safe(tool, "'")}. It can have {' and '.join(GAPS)}. {NEWER}")
+        if tool not in RULED:
+            raise Problem(f"{where}: partial has {tool}, but {not_yet([tool], 'write permission rules for')}. Take it out of partial, and leave {TOOLS[tool][0]} out with tools.")
         if tool not in GAPS:
             raise Problem(f"{where}: partial has {tool}, which has no gap to accept, since {TOOLS[tool][0]} takes every rule here. Take it out of partial.")
 
@@ -166,6 +169,12 @@ def check_permissions(permissions: list[Permissions], tools: list[str]) -> None:
     problems = []
     for item in permissions:
         where, goes = f"{HOME_SOURCE}: [permissions.{item.name}]", _goes_to(item, tools)
+        if (missing := [tool for tool in goes if tool not in RULED]) and item.limits:  # allow is only a note, since it's no limit
+            goes, rest = [tool for tool in goes if tool in RULED], [tool for tool in dict.fromkeys(item.tools or tools) if tool in RULED]
+            problems.append(
+                f"{where}: {not_yet(missing, 'write permission rules for')}, so {_listed(item.limits)} {'isn' if len(item.limits) == 1 else 'aren'}'t limited there. "
+                + (f"Leave {'it' if len(missing) == 1 else 'them'} out with tools = {json.dumps(rest)}." if rest else "Give the section another tool, or remove it.")
+            )
         if "grok-build" in goes and "claude-code" not in goes:
             goes.remove("grok-build")
             add = "Add claude-code to its tools" if item.tools and "claude-code" not in item.tools else f"Choose Claude Code too with {_command(Path.home(), 'init')}"
@@ -547,7 +556,7 @@ def _gap_notes(item: Permissions, tools: list[str]) -> list[str]:
     be = lambda names: "isn't" if len(names) == 1 else "aren't"
     if (gaps := [GAPS[tool] for tool in GAPS if tool in goes]) and item.limits:
         notes.append(f"[permissions.{item.name}]: {_listed(item.limits)} {be(item.limits)} limited in {' or '.join(gaps)}, which you accepted with partial.")
-    without = [name for tool, name in (("codex", "Codex"), ("grok-build", GAPS["grok-build"]), ("antigravity", "Antigravity")) if tool in goes]
+    without = [GAPS["grok-build"] if tool == "grok-build" else TOOLS[tool][0] for tool in TOOLS if tool in goes and tool not in ALLOWS]
     if allow and without:
         notes.append(f"[permissions.{item.name}]: asink doesn't write allow for {_listed(without)}, so {'it' if len(without) == 1 else 'they'} may still ask about {_listed(list(allow))}.")
     if "grok-build" in tools and "claude-code" in goes and "grok-build" not in goes:

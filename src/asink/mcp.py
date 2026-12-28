@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 from .entries import _read_settings, _settings, _settings_text
 from .paths import TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
-from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _read_source, _safe, check_tools, has_key, load_config, load_toml, parse_sections, random_looking
+from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 # Where each tool in config.toml keeps your MCP servers, in your home folder. Both of Grok Build's forms read .cursor/mcp.json.
 SERVER_FILES = {
@@ -228,7 +228,7 @@ def check_servers(servers: list[Server], tools: list[str]) -> None:
         gaps = {tool: gap for tool in _tools_of(server, tools) if (gap := _gap(tool, server))}
         if not gaps:
             continue
-        rest = [tool for tool in dict.fromkeys(server.tools or tools) if not _gap(tool, server)]
+        rest = [tool for tool in dict.fromkeys(server.tools or tools) if tool in SERVER_FILES and not _gap(tool, server)]
         fix = f"Leave {'it' if len(gaps) == 1 else 'them'} out with tools = {json.dumps(rest)}" if rest else ""
         if any(VARIABLES[tool] is not None for tool in gaps):  # a name is what's wrong
             fix += ", or rename the server" if fix else "Rename the server"
@@ -239,7 +239,7 @@ def check_servers(servers: list[Server], tools: list[str]) -> None:
 
 def _tools_of(server: Server, tools: list[str]) -> list[str]:
     """The tools in config.toml that a server goes to."""
-    return [tool for tool in dict.fromkeys(tools) if not server.tools or tool in server.tools]
+    return [tool for tool in dict.fromkeys(tools) if tool in SERVER_FILES and (not server.tools or tool in server.tools)]
 
 
 def _gap(tool: str, server: Server) -> str | None:
@@ -630,10 +630,10 @@ def _write_record(root: Path, before: dict, record: dict) -> dict:
     return record
 
 
-def sync_servers(root: Path) -> tuple[list[str], list[str]]:
+def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]]:
     """What sync --global and init --global do last, run by hand, never from a hook: add, update and remove your MCP servers in
     each tool's settings. What it changed, ready to print, and what's wrong. A problem found first stops it before it changes
-    anything. One while it changes a tool's file doesn't stop the others."""
+    anything. One while it changes a tool's file doesn't stop the others. chosen is for init, where you've just chosen the tools."""
     try:
         servers, record = load_servers(root), _read_record(root)
         if not servers and not record:
@@ -654,7 +654,8 @@ def sync_servers(root: Path) -> tuple[list[str], list[str]]:
             record = _write_record(root, record, during)
     except (OSError, ValueError) as error:
         return [], [_message(error)]
-    lines, notes, done = [], [], {**during}
+    changed = {name for plan in plans.values() for name, entry in plan.entries.items() if entry}
+    lines, notes, done = [], _missing_notes([server for server in servers if chosen or server.name in changed or not _tools_of(server, tools)], tools), {**during}
     for tool, planned in plans.items():
         rel = SERVER_FILES[tool]
         try:
@@ -711,6 +712,16 @@ def _env_notes(servers: list[Server], tools: list[str]) -> list[str]:
     ]
 
 
+def _missing_notes(servers: list[Server], tools: list[str]) -> list[str]:
+    """For each tool in config.toml that asink can't add servers to yet: those that would go there."""
+    notes = []
+    for tool in dict.fromkeys(tools):
+        if tool not in SERVER_FILES and (names := [server.name for server in servers if not server.tools or tool in server.tools]):
+            be, them = ("isn't", "it") if len(names) == 1 else ("aren't", "them")
+            notes.append(f"note: {not_yet([tool], 'add MCP servers to')}, so {_and(names)} {be} there. If you want {them} there, add {them} in {TOOLS[tool][0]}'s own settings.")
+    return notes
+
+
 def _said(root: Path, rel: str, name: str, entry: dict | None, added: bool) -> str:
     """A line for a change, with what the server runs, as a JSON list, or its address. Only the file's path goes through shown(),
     which would write ~/ before an argument such as .config too. The rest was checked to be printable as it was read."""
@@ -741,7 +752,7 @@ def report_servers(root: Path) -> tuple[list[str], bool]:
     if not lines:
         lines.append("ok     The MCP servers in each tool's settings are up to date.")
     ok = not problems and not changes
-    lines += [note.replace("note:", "note  ", 1) for note in _env_notes(servers, tools)]
+    lines += [note.replace("note:", "note  ", 1) for note in [*_env_notes(servers, tools), *_missing_notes(servers, tools)]]
     for server in servers:
         if "grok-build" in tools and "claude-code" in (goes := _tools_of(server, tools)) and "grok-build" not in goes:
             lines.append(f"note   Grok Build's Terminal UI reads Claude Code's MCP servers too, so {server.name} reaches it, though its tools leave Grok Build out.")
