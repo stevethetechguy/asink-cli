@@ -287,6 +287,79 @@ def test_sync_global_updates_the_hooks_at_home(home, monkeypatch, capsys):  # no
     assert (home / SETTINGS).read_text(encoding="utf-8") == now
 
 
+# Settings of someone who chose Qwen Code, which tell asink's hooks there no longer from another tool's, or can't be read. asink knows from config.toml.
+CHANGED = {
+    "a comment": lambda text: text.replace("{", "{ // mine", 1).encode(),
+    "not UTF-8": lambda text: text.replace("{", '{"theme": "\u00e9",', 1).encode("latin-1"),
+    "another matcher": lambda text: text.replace("write_file|edit", "write_file|edit|notebook_edit").encode(),
+    "no hook after an edit": lambda text: json.dumps({"hooks": {"SessionStart": json.loads(text)["hooks"]["SessionStart"]}}).encode(),
+}
+UNREADABLE = ("a comment", "not UTF-8")
+
+
+@pytest.mark.parametrize("how", [*CHANGED])
+def test_sync_global_updates_hooks_in_settings_you_changed_or_says_why_not(home, monkeypatch, capsys, how):  # noqa: F811
+    write(home / ".asink/agents.toml", QA)
+    skip_python_check(monkeypatch)
+    cli.init(home, ["claude-code", "qwen-code"])
+    path = home / SETTINGS
+    now = CHANGED[how](path.read_text(encoding="utf-8"))
+    old = re.sub(rb'"command": "\S+ -I', b'"command": "/opt/old/bin/python -I', now)
+    path.write_bytes(old)
+    assert old != now and (entries._hook_notice(home) is None) == (how in UNREADABLE)  # its hooks may be up to date, so check --global says it
+    code, (out, err) = cli.main(["sync", "--global"]), capsys.readouterr()
+    if how in UNREADABLE:
+        assert code == 1 and "~/.qwen/settings.json" in err and path.read_bytes() == old
+    else:
+        assert code == 0 and out == "updated ~/.qwen/settings.json\n" and json.loads(path.read_bytes()) == json.loads(now)
+
+
+def test_sync_global_updates_the_hooks_through_a_link_to_a_folder_with_its_own_asink(home, monkeypatch, capsys):  # noqa: F811
+    # As dotfiles kept in the home folder.
+    write(home / ".asink/agents.toml", QA)
+    write(home / "dotfiles/.asink/agents.toml", "")
+    (home / "dotfiles/qwen").mkdir()
+    symlink(home / ".qwen", home / "dotfiles/qwen")
+    skip_python_check(monkeypatch)
+    cli.init(home, ["qwen-code"])
+    now = (home / SETTINGS).read_text(encoding="utf-8")
+    write(home / SETTINGS, re.sub(r'"command": "\S+ -I', '"command": "/opt/old/bin/python -I', now))
+    assert cli.main(["sync", "--global"]) == 0 and capsys.readouterr().out == "updated ~/.qwen/settings.json\n"
+    assert (home / SETTINGS).read_text(encoding="utf-8") == now
+
+
+@pytest.mark.parametrize("how", [*CHANGED])
+@pytest.mark.parametrize("given", [False, True])
+def test_dropping_qwen_code_takes_its_hooks_out_of_settings_you_changed_or_says_why_not(home, tmp_path, monkeypatch, how, given):  # noqa: F811
+    skip_python_check(monkeypatch)
+    root = home if given else tmp_path / "project"
+    write(root / ".asink/agents.toml", QA)
+    cli.init(root, ["claude-code", "qwen-code"])
+    path = root / SETTINGS
+    path.write_bytes(CHANGED[how](path.read_text(encoding="utf-8")))
+    before = snapshot(root)
+    if how in UNREADABLE:
+        with pytest.raises(ValueError, match=re.escape(SETTINGS)):
+            cli.init(root, ["claude-code"])
+        assert snapshot(root) == before
+    else:
+        assert f"removed {SETTINGS}" in cli.init(root, ["claude-code"]) and not path.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a pipe")
+@pytest.mark.parametrize("given", [False, True])
+def test_a_pipe_in_place_of_the_settings_is_never_opened_until_you_choose_qwen_code(home, tmp_path, monkeypatch, given):  # noqa: F811
+    skip_python_check(monkeypatch)
+    root = home if given else tmp_path / "project"
+    write(root / ".asink/agents.toml", QA)
+    cli.init(root, ["claude-code"])
+    (root / ".qwen").mkdir()
+    os.mkfifo(root / SETTINGS)
+    read = entries._read_settings
+    monkeypatch.setattr(entries, "_read_settings", lambda path, rel: pytest.fail("opened the pipe, which waits for a writer") if path.is_fifo() else read(path, rel))
+    assert cli.init(root) == cli.sync(root) == [] and cli.report(root)[1] and entries._sync_hooks(root) == ([], [])
+
+
 @pytest.mark.parametrize("event", ["SessionStart", "PostToolUse"])
 def test_the_reply_to_an_error_in_either_event(tmp_path, monkeypatch, capsys, event):
     # The AI gets additionalContext. Qwen Code shows systemMessage nowhere but in a debug log.

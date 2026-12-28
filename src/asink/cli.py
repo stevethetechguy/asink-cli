@@ -691,6 +691,14 @@ def ask_tools(current: list[str]) -> list[str]:
     return _checkboxes("Which tools do you use?", [(name, tool, tool in current) for tool, (name, _, _) in TOOLS.items()], "Choose at least one tool.")
 
 
+def _chosen(root: Path) -> list[str]:
+    """The tools in config.toml, or none if there's no such file yet, or it's broken and init --tools replaces it."""
+    try:
+        return load_config(root)
+    except (OSError, ValueError):
+        return []
+
+
 def init(root: Path, tools: list[str] | None = None) -> list[str]:
     """Save the tools in config.toml, and add a sync hook to each one's settings, keeping
     everything else in them. A tool that was dropped loses asink's hook. Every file is worked out
@@ -706,7 +714,7 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
         config += "\n[package]\n" + "".join(f"{key} = {_string(value)}\n" for key, value in about.items())
     if _read(root / CONFIG) != config:
         files[CONFIG] = config
-    files |= {rel: text for rel, (text, _) in _hook_files(root, tools).items()}
+    files |= {rel: text for rel, (text, _) in _hook_files(root, tools, _chosen(root)).items()}
     if not (root / SOURCE).exists():
         files[SOURCE] = STARTER.format(sync=_command(root, "sync"))  # which has no agents
     if not is_home(root) and (ignored := ignore_local(root, tools)):
@@ -1054,10 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
                 tools = ask_tools(load_config(root, missing_ok=True))
             else:
                 tools = None  # not in a terminal, as in CI: keep config.toml as it is
-            try:
-                before = load_config(root)
-            except (OSError, ValueError):  # there's none yet, or it's broken, and --tools replaces it
-                before = []
+            before = _chosen(root)
             changes = init(root, tools)
             for change in [*changes, *tool_notes(root, before)]:
                 print(shown(change, root))
@@ -1088,8 +1093,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"note: {note}")
                 return code
             elif is_home(root) and args.hook in ("SessionStart", "sessionStart") and (notice := "\n".join(filter(None, [_hook_notice(root), gate_notice(root), server_notice(root), permission_notice(root)]))):
-                # systemMessage, which these tools show you, not the AI. Antigravity has nothing like it, the Agents Window
-                # shows nothing at a session's start, and Qwen Code has it only in its debug log, so they say nothing.
+                # systemMessage, which these tools show you, not the AI. Antigravity has nothing like it, and the
+                # Agents Window shows nothing at a session's start, so they say nothing. Qwen Code has it only in its debug log.
                 print(json.dumps({"systemMessage": notice}))
     except KeyboardInterrupt:
         return 130

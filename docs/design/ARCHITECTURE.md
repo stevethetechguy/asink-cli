@@ -257,7 +257,7 @@ What a skill may hold is in [docs/skills.md](../skills.md). All seven tools read
 - **Only `name`, `description`, `license`, `compatibility` and `metadata`,** each on a plain line (S2). `allowed-tools`, `hooks` and a line that Claude Code would run are errors, since a project's file never gives power. So is `.claude-plugin`, which makes Claude Code load the folder as a plugin.
 - **No `tools` for a skill.** The others read the source itself, so asink can't keep one from them.
 - **No links** in a skill, for one, or where its copy goes. Git on Windows often checks a link out as a small text file.
-- **There's nothing to sync for slash commands, ignore files or project instructions** (S4, S5). A skill is already a command. Only two of the six forms have an ignore file. Every tool can read one `AGENTS.md`, Gemini CLI with its `context.fileName` setting.
+- **There's nothing to sync for slash commands, ignore files or project instructions** (S4, S5). A skill is already a command. Only some of the tools have an ignore file. Every tool can read one `AGENTS.md`, Gemini CLI with its `context.fileName` setting.
 
 ### Import
 
@@ -400,7 +400,7 @@ Those that still hold. The tests and the other pages here use these numbers. The
 | D1 | Hooks go in `agents.toml` | One file with one strict reader. An older asink stops at the section. |
 | D2 | What runs in every project changes only through `sync --global` or `init --global`, by hand | The asink in a session could be a project's own |
 | D3 | A hook can go to a tool that lets a command through if asink can't start, with a `note`. In Codex on Windows, block with exit 0 and JSON. | Refusing would push people to a direct hook, which lets more through |
-| D4 | Hooks for one agent come later | Only two of six forms can have them |
+| D4 | Hooks for one agent come later | Only some of the tools can have them |
 | D5 | A `turn-end` hook runs at most once in a row | No hook can keep an AI working forever |
 | D7 | `run` is a list, with no shell | It's the same on every system, and an input can't add a command |
 | H1 | The command stays the same, and a private record holds what you approved | An edit doesn't open Codex's gate, and no changed hook runs unseen |

@@ -12,7 +12,7 @@ import site
 import stat
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,13 +82,13 @@ def _hook_problems(root: Path) -> list[str]:
     ] if rels]
 
 
-def _hook_files(root: Path, tools: list[str]) -> dict[str, tuple[str | None, list[str]]]:
+def _hook_files(root: Path, tools: list[str], had: Collection[str] = ()) -> dict[str, tuple[str | None, list[str]]]:
     """The tools' settings files whose hooks init changes: each one's new text, or None to remove it, and
     asink's commands in it that this asink writes otherwise, such as asink by name, as before 0.15.1, for
-    check --global to name. A tool that was dropped loses asink's hook, and everything else in each file
+    check --global to name. A tool that was dropped, one of had, loses asink's hook, and everything else in each file
     is kept. A file that isn't a JSON object is an error, before any is changed."""
     changes: dict[str, tuple[str | None, list[str]]] = {}
-    hooked, looked = {setting for tool in tools for setting in TOOLS[tool][2]}, hook_files_for(tools)
+    hooked, looked = {setting for tool in tools for setting in TOOLS[tool][2]}, hook_files_for([*tools, *had])
     for setting, events in HOOK_FILES.items():
         rel = _at(root, setting)
         path = root / rel
@@ -140,11 +140,14 @@ def _hook_files(root: Path, tools: list[str]) -> dict[str, tuple[str | None, lis
 def _old_hooks(root: Path, setting: str) -> bool:
     """Whether a tool's settings file has the hook that asink adds for that tool after an edit, with the tool's own names for it. For a tool that's not
     among FIRST_TOOLS, in place of its row in config.toml: you may have put another tool's hooks there yourself, before asink knew this one, and those
-    are yours. A file that asink can't read, or that leads away, stops nothing."""
+    are yours. A file that asink can't read, or that leads away, stops nothing, and one that isn't a file, such as a pipe, isn't opened, since
+    reading it could take forever."""
     rel = _at(root, setting)
     if leads_away(root, rel):
         return False
     try:
+        if not (root / rel).is_file():
+            return False
         hooks = _settings(_read_settings(root / rel, rel), rel).get("hooks")
     except (OSError, ValueError):
         return False
@@ -158,11 +161,11 @@ def _hook_rewrites(root: Path) -> tuple[dict[str, tuple[str, list[str]]], list[E
     by name, as before 0.15.1: each one's text with those commands rewritten where they are, and the
     commands. Then what's wrong with each file that can't be rewritten, which doesn't stop the others.
     Nothing is added or taken out, which init does. For sync --global, and a hook's notice."""
-    rewrites, problems = {}, []
+    rewrites, problems, looked = {}, [], hook_files_for(load_config(root, missing_ok=True))
     for setting in HOOK_FILES:
         rel = _at(root, setting)
         path = root / rel
-        if setting not in hook_files_for(()) and not _old_hooks(root, setting):
+        if setting not in looked and not _old_hooks(root, setting):
             continue
         try:
             _check_way(root, rel)

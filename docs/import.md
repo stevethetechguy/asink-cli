@@ -57,6 +57,7 @@ Other notes don't uncheck a box:
 | `can read and run commands, so not in Codex` | What the agent may do, as [a limit](agents.md#limiting-an-agent), and which of your tools can't enforce it. The agent doesn't go to those. |
 | `Grok Build also reads Claude Code's copy, without all its limits` | It reads your original there today, so this alone is nothing new. |
 | `not in Codex, which keeps its own` | Codex has another agent with that name, or a file where the copy would go. asink leaves that file alone. |
+| `not in Qwen Code, which takes only instructions of 10 characters or more` | Qwen Code wouldn't load the agent, because of its name or its instructions, and wouldn't tell you. The line says why, and the agent doesn't go there. |
 | `without color` | asink can't write that field, and the agent can do no more without it. In Codex, this includes a `sandbox_mode` of `workspace-write` or `danger-full-access`, which does nothing there. |
 | `already in .asink/agents.toml` | An earlier import stopped before its end. This one finishes it. |
 
