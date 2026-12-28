@@ -287,18 +287,17 @@ def account_home() -> Path:
     return home
 
 
-def _record_place(home: Path) -> Path:
-    """Where the record is, or an error if a link leads there, as to your dotfiles, where an approval would travel to other machines."""
-    _check_way(home, RECORD)
-    path = home / RECORD
-    if os.path.realpath(path.parent) != os.path.join(os.path.realpath(home), os.path.dirname(RECORD)):
+def _record_place(home: Path, rel: str = RECORD) -> Path:
+    """Where a record is, or an error if a link leads there, as to your dotfiles, where an approval would travel to other machines."""
+    _check_way(home, rel)
+    path = home / rel
+    if os.path.realpath(path.parent) != os.path.join(os.path.realpath(home), os.path.dirname(rel)):
         raise NotApproved(f"{_from_home(path.parent)} is a link, or is in one, so asink won't keep your approval there. Make it a folder of its own.")
     return path
 
 
-def _read_record(home: Path) -> dict:
-    path = _record_place(home)
-    name = f"asink's record of the hooks you approved, {_from_home(path)},"
+def _own_record(path: Path, name: str) -> object:
+    """What's in a record of your approvals, if nobody else can have changed it. name is what an error calls it."""
     try:
         for place in (path, path.parent):
             found = os.lstat(place)
@@ -306,15 +305,33 @@ def _read_record(home: Path) -> dict:
                 raise NotApproved(f"{name} is a link.")
             if found.st_uid != os.getuid() or found.st_mode & 0o022:
                 raise NotApproved(f"{name} isn't only yours: another account owns it or its folder, or can change it.")
-        record = json.loads(_contents(path, MOST_BYTES)[0])
+        return json.loads(_contents(path, MOST_BYTES)[0])
     except FileNotFoundError:
-        raise NotApproved("asink's hooks aren't approved on this machine.") from None
+        raise
     except OSError as error:
         raise NotApproved(f"{name} can't be read: {error.strerror}.") from None
     except (ValueError, RecursionError) as error:
         if isinstance(error, NotApproved):
             raise
         raise NotApproved(f"{name} is damaged.") from None
+
+
+def _write_record(home: Path, rel: str, record: dict) -> None:
+    """Write a record that only you can read. home is account_home's."""
+    path = _record_place(home, rel)
+    if path.is_symlink():  # or it would be written where the link leads
+        _remove(home, rel)
+    _apply(home, {rel: json.dumps(record, indent=2) + "\n"}, {rel: 0o600})
+    path.parent.chmod(0o700)
+
+
+def _read_record(home: Path) -> dict:
+    path = _record_place(home)
+    name = f"asink's record of the hooks you approved, {_from_home(path)},"
+    try:
+        record = _own_record(path, name)
+    except FileNotFoundError:
+        raise NotApproved("asink's hooks aren't approved on this machine.") from None
     if not isinstance(record, dict) or record.get("version") != RECORD_VERSION:
         raise NotApproved(f"{name} is in a format this asink doesn't know.")
     if not isinstance(record.get("fingerprint"), str) or not all(
@@ -380,7 +397,7 @@ def approve() -> int:
         raise ValueError("asink approve asks you first, so run it yourself, in a terminal.")
     if mark := ai_mark():
         raise ValueError(own_terminal(mark, APPROVE))
-    path = _record_place(home)
+    _record_place(home)  # so an error comes before the question
     hooks, files, programs = load_hooks(home), read_scripts(home), {}
     notes = check_scripts(home, hooks, files)
     for hook in hooks:
@@ -425,10 +442,7 @@ def approve() -> int:
     if answer.strip().lower() not in ("y", "yes"):
         print("Not approved. Nothing changed.")
         return 1
-    if path.is_symlink():  # or it would be written where the link leads
-        _remove(home, RECORD)
-    _apply(home, {RECORD: json.dumps(new, indent=2) + "\n"}, {RECORD: 0o600})
-    path.parent.chmod(0o700)
+    _write_record(home, RECORD, new)
     print(f"Approved. {APPROVED}" if hooks else "Approved.")
     return 0
 

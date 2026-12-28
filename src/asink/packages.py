@@ -22,7 +22,8 @@ from typing import TextIO
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
 from .paths import (
-    PACKAGES, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home, shown,
+    PACKAGES, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _same, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home,
+    shown,
 )
 from .skills import make_changes
 from .source import (
@@ -102,6 +103,7 @@ class Update:
     waiting: set[str]  # not read yet, or with a problem
     visits: bool  # whether a person runs it, at a terminal. If not, no repository is visited.
     unread: set[str] = field(default_factory=set)  # the packages left as they are for that reason
+    refused: set[str] = field(default_factory=set)  # the addresses on a server that you said no to
     files: dict[str, str | None] = field(default_factory=dict)  # to write, once you say yes
     rows: list[Row] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -125,13 +127,46 @@ def read_origin(root: Path, origin: Origin, locked: str = "", name: str = "") ->
     except links.CantRead as error:
         raise NotHere(str(error), error.rows, error.command, error.moved) from None
     except ValueError as error:
-        if not name or isinstance(error, links.NoProgram):
+        if not name or isinstance(error, links.NoLinks):
             raise
         raise ValueError(f"{name}: {error}") from None
     except KeyboardInterrupt:
         print("\nCancelled. Nothing changed.")
         raise
     return replace(read_package(found.place, found.files, found.name), commit=found.commit, rev=found.rev)
+
+
+def _before_visits(root: Path, addresses: list[str]) -> None:
+    """Say once, for all of these, which variables of yours asink doesn't use."""
+    from . import links
+
+    for line in links.unused(addresses):
+        _say(shown(line, root))
+
+
+def _ask_about_hosts(root: Path, addresses: list[str]) -> set[str]:
+    """Ask once about all servers that are new on this computer, before the first visit, and give the addresses that you said no to."""
+    from . import links
+
+    if not (new := links.new_hosts(addresses)):
+        return set()
+    names = [*dict.fromkeys(host.partition("://")[2] for host in new)]  # one can be there for both https and ssh
+    what, visit = ("a host that's", "Visit it, if you know whose it is?") if len(names) == 1 else ("hosts that are", "Visit them, if you know whose they are?")
+    if not _yes(shown(f"{SOURCE} names {what} new on this computer: {', '.join(names)}. {visit}", root)):
+        return {address for address in addresses if links.host_of(address) in new}
+    _keep_yes(root, addresses)
+    return set()
+
+
+def _keep_yes(root: Path, addresses: list[str]) -> None:
+    """Keep your yes to the servers of these addresses, for asink update on this computer."""
+    from . import links
+
+    if new := links.new_hosts(addresses):
+        try:
+            links.keep(new)
+        except (OSError, ValueError) as error:
+            _say(shown(f"asink can't keep your yes, so it will ask again: {problems_in(error)[0]}", root))
 
 
 def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
@@ -163,10 +198,6 @@ def read_files(root: Path, path: str) -> tuple[str, dict[str, bytes], str]:
             raise ValueError(f"{_named(_from_home(real / rel))} is one of asink's own files, in your home folder or this project, so it can't be a package's.")
         files[rel] = _contents(place, MOST_SOURCE)[0]
     return _from_home(real), files, folder.name
-
-
-def _same(one: Path, other: Path) -> bool:
-    return one.exists() and other.exists() and one.samefile(other)
 
 
 class NotUsable(ValueError):
@@ -390,6 +421,13 @@ def _of_which(part: int, count: int, one: str, several: str) -> str:
 
 
 def _agreed(question: str) -> bool:
+    answer = _yes(question)
+    if not answer:
+        print("Nothing changed.")
+    return answer
+
+
+def _yes(question: str) -> bool:
     import questionary  # only here, as it's slow to load
 
     try:
@@ -398,8 +436,6 @@ def _agreed(question: str) -> bool:
         answer = False
     if answer is None:  # Ctrl+C
         raise KeyboardInterrupt
-    if not answer:
-        print("Nothing changed.")
     return answer
 
 
@@ -484,6 +520,8 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         raise InTerminal("add", mark, again)
     before = {rel: _whole(root, rel) for rel in (SOURCE, CONFIG, LOCK)}  # which can't change while asink asks you
     taken, packages, lock, tools = {agent.name: agent for agent in load_agents(root)}, read_packages(root), read_lock(root), load_config(root)
+    if origin.git:
+        _before_visits(root, [origin.git])
     try:
         offer = read_origin(root, origin)
     except NotHere as error:
@@ -549,6 +587,8 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
     rows = [_row(None, new, None, now, tools) for new, now in zip(theirs, agents)]
     _summary(rows, [shown(f"{note}.", root) for note in [*left_out(agents, tools), *_will_say(changes)]])
     if _agreed(_question(root, rows)):
+        if origin.git:  # you typed the address, and have seen what's there
+            _keep_yes(root, [origin.git])
         _write_all(root, before, files, plan)
 
 
@@ -608,6 +648,9 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         return 0
     packages, mark = [package for package in packages if name in (None, package.name)], ai_mark()
     so_far = Update(before, lock, tools, waiting={package.name for package in packages}, visits=not mark and by_hand())
+    if (addresses := [package.origin.git for package in packages if package.origin.git]) and so_far.visits and LINKS_WORK:
+        _before_visits(root, addresses)
+        so_far.refused = _ask_about_hosts(root, addresses)
     for package in packages:
         _update_one(root, package, so_far, plan)
         if so_far.blocked:  # nothing will be copied, so you don't read the others' text for nothing
@@ -647,6 +690,8 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
             _say(shown(f"{package.name}: NEW SOURCE: {entry.origin} -> {package.origin}", root))
         if package.origin.git and not LINKS_WORK:
             raise NotHere("asink can't read links on Windows yet")
+        if package.origin.git in so_far.refused:
+            raise NotHere("you said no to its host")
         offer = read_origin(root, package.origin, entry.origin.rev if entry and not moved else "", package.name)
         here = changed_agents(package, offer.agents, "isn't in the package now, so")
         new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
@@ -661,7 +706,8 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
     except NotHere as error:
         so_far.code, start, link = 1, f"{package.name}: {error}, so", bool(package.origin.git)
         gone = LOCK if not entry else rel  # with only one of the two, it was copied before
-        do = f"run {_command(root, 'update')} {'again once asink can read it' if LINKS_WORK else 'on a Mac or Linux'}" if link else "put the folder there"
+        then = "on a Mac or Linux" if not LINKS_WORK else "again, and say yes" if package.origin.git in so_far.refused else "again once asink can read it"
+        do = f"run {_command(root, 'update')} {then}" if link else "put the folder there"
         if moved:
             field = "its source" if link or entry.origin.git else "path"
             line = f"{start} nothing was copied from it. {do[0].upper()}{do[1:]}, or put {field} back to {entry.origin}."

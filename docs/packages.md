@@ -216,7 +216,9 @@ To find out, run this. It has to work without asking you anything:
 git -C / ls-remote https://github.com/you/my-agents
 ```
 
-If it asks, or says there's no login, sign in to git first, but only if you know whose server it is: a project you cloned can name any address. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first.
+If it asks, or says there's no login, sign in to git first, but only if you know whose server it is: a project you cloned can name any address. For GitHub, `gh auth login` does that. For `ssh`, use the address that starts with `git@`, such as `git@github.com:you/my-agents.git`. If your key has a passphrase, run `ssh-add` first. If you need another `ssh` command, set `core.sshCommand` in your git settings: asink doesn't use `GIT_SSH_COMMAND`.
+
+If the command works and asink still can't read it, your login needs a variable that asink doesn't give git, such as `AWS_PROFILE` or `GNUPGHOME`. Put what it says in the settings of git, `ssh` or your login helper. Or clone the repository, and [add its folder](#from-a-folder).
 
 **Agents from a private repository become public if your project is,** since you commit their text.
 
@@ -286,10 +288,11 @@ The agents you copied before still work, whatever happens to the repository. `as
 |---|---|
 | `can't read https://...` | Open the address in your browser. If it's there, run the command asink gives you, and see [Private repositories](#private-repositories). |
 | `has no tag or branch v1.0.0`, or `isn't a tag there any more` | Look up the versions on the repository's page. Put one of them after the `@`, or in `rev`. |
+| `new on this computer` | Say yes if you know whose servers they are. If not, say no, and ask whoever added the package. asink then leaves its agents as they are. To say yes to only one, run `asink update <name>`. |
 | `It leads to another address` | The repository was renamed or moved. If your browser ends up at one that still belongs to the same owner, use that address. |
 | `ssh doesn't know this server yet` | Use the `https` address. Or, if you know whose server it is, connect to it once with `ssh`, and say yes only if the key it shows is the one its owner gives. |
 | `The server's key isn't the one that ssh has for it` | Don't connect. Ask whoever runs the server if its key changed. |
-| `asink stopped it` | The repository is too big, or the server too slow. asink allows 60 seconds, 20 MB a file and 300 MB of memory, with no single piece over 100 MB. If you know whose it is, clone it with git, and [add its folder](#from-a-folder). If you don't, leave it: git has no such limits of its own. |
+| `asink stopped it` | The repository is too big, or the server too slow. asink allows 60 seconds, 20 MB a file and 300 MB of memory, with no single piece over 20 MB. If you know whose it is, clone it with git, and [add its folder](#from-a-folder). If you don't, leave it: git has no such limits of its own. |
 
 ## Good to know
 
@@ -301,6 +304,6 @@ The agents you copied before still work, whatever happens to the repository. `as
 - **A package can't have what looks like a key,** in an agent or in what it says of itself. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
 - **Your home folder, `~/.asink/` and the project itself** can't be packages. Nor can a network folder, unless on Windows it has a drive letter.
 - **A project can have 100 packages,** 20 of them from links. In a package, an agent's name and an MCP server's have at most 64 characters.
-- **asink visits only the address you see,** and only for `asink add` and `asink update`. The server learns what it does from any git command: your internet address, and which git and system you use. In a project you cloned, `asink update` visits the addresses that its `agents.toml` names.
+- **asink visits only the address you see,** and only for `asink add` and `asink update`. The server learns what it does from any git command: your internet address, and which git and system you use. In a project you cloned, `asink update` visits the addresses that its `agents.toml` names. It asks you once before it visits a host that's new on this computer, unless it's GitHub, GitLab, Codeberg or Bitbucket.
 - **Nothing in a package runs.** asink reads only its `agents.toml` and `config.toml`.
 - **asink doesn't judge the text.** Add only packages from people you trust, and read what `asink add` and `asink update` show.
