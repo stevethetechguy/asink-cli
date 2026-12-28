@@ -13,8 +13,9 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterable, Iterator
 
 from . import __version__
 from .entries import _check_hook_commands, _check_python, _hook_files, _hook_notice, _hook_problems, _python, _sync_hooks, _version_from, gate_notice, report_gates, review_codex, switched_off, sync_gates
@@ -239,7 +240,7 @@ def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[st
 
 def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[str, str | None]) -> Iterator[str]:
     """What to do about copies edited by hand: for those of your own agents, then for each package's."""
-    paths = {package.name: package.path for package in read_packages(root, new)}
+    origins = {package.name: package.origin for package in read_packages(root, new)}
     for package, (rels, names) in sorted(_by_package(agents, edited).items()):
         one = len(rels) == 1
         them, copies = ("it", "the copy") if one else ("them", "those copies")
@@ -251,7 +252,7 @@ def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[st
             yield f"{start} {keep} {' and '.join(sources)}. Then delete {copies} and run {_command(root, 'sync')}."
             continue
         yield (
-            f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {_named(_short(paths[package]))}, delete {copies} and run {_command(root, 'update')}. "
+            f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {replace(origins[package], rev='').short()}, delete {copies} and run {_command(root, 'update')}. "
             f"If that package isn't yours, make {f'{names[0]} your own agent' if len(names) == 1 else 'them your own agents'}: {OWN_AGENT}"
         )
 
@@ -856,9 +857,9 @@ Start here:
 Also:
   check     report on asink's files and copies, and exit 1 if anything is wrong
   watch     sync on every change to .asink/agents.toml, or to a skill it copies
-  add       choose agents from a folder on your computer, such as ../my-agents,
-            and copy them into .asink/. It asks before it changes anything
-  update    show what changed in the folders you added, and copy it if you agree
+  add       choose agents from a git repository or a folder, and copy them into
+            .asink/. It asks before it changes anything
+  update    show what changed in your packages, and copy it if you agree
   approve   approve the hooks in ~/.asink/agents.toml, after showing changes
   upgrade   upgrade asink to the newest version, or to the one you name.
             On Windows, give the command that does"""
@@ -899,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
     add_command = commands.add_parser("add", parents=[home])
-    add_command.add_argument("folder", metavar="FOLDER", help="the folder with the agents, such as ../my-agents, or another project's")
+    add_command.add_argument("folder", metavar="LINK_OR_FOLDER", help="where the agents are: a git repository's address, such as https://github.com/you/my-agents, or a folder, such as ../my-agents")
     add_command.add_argument("--name", metavar="NAME", help="what to call the package here, if its own name is taken")
     update_command = commands.add_parser("update", parents=[home])
     update_command.add_argument("name", nargs="?", metavar="NAME", help="one package, instead of all of them")
@@ -910,13 +911,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0 if args.command else 2
 
-    def failed(error: Exception, command: str = "") -> int:
-        """Say what's wrong: to a hook's tool as its reply, so the hook never fails, or else on stderr."""
+    def failed(error: Exception, command: str = "", rows: Iterable[str] = ()) -> int:
+        """Say what's wrong: to a hook's tool as its reply, so the hook never fails, or else on stderr. command and rows are as _say takes them."""
         if getattr(args, "hook", None):
             print(hook_reply(args.hook, error))
             return 0
         if args.command in ("add", "update"):  # it can have a package's words in it
-            _say(f"asink: {error}", sys.stderr, command)
+            _say(f"asink: {error}", sys.stderr, command, rows)
         else:
             print(*_own_rows(f"asink: {error}"), sep="\n ", file=sys.stderr)
         return 1
@@ -1032,7 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
                 problems[MOST_TOLD:] = [f"There are more problems. Run {_command(root, 'check')} to see them."]
             return failed(ValueError("\n".join(problems)))
         for problem in problems:
-            failed(ValueError(problem), getattr(error, "command", ""))
+            failed(ValueError(problem), getattr(error, "command", ""), getattr(error, "rows", ()))
         if args.command == "init" and isinstance(error, Unenforced):  # which init finds before it changes any file
             command = _command(root, "init")
             print(f"{command} changed nothing. Fix the agents above, then run {command} again.", file=sys.stderr)

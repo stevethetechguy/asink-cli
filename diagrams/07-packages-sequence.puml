@@ -49,7 +49,7 @@ loop each package it was asked for
   pk -> you : NEW SOURCE, if it isn't the same
   pk -> folder : read and check, as above
   alt the folder isn't on this computer, or the package has a problem
-    pk --> you : says so. That package stays as it is.\nThe others go on. Exit 1 at the end.
+    pk --> you : says so. That package stays as it is.\nThe others go on. Exit 1 at the end.\nIf its source changed or its text here is gone, update stops here.
   else
     pk -> you : every changed line, or all of it as new\nif the text here doesn't match the lock
   end

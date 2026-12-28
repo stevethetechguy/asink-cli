@@ -15,15 +15,15 @@ Also:
 ```text
 asink check     report on asink's files and the copies, and exit 1 if anything is wrong
 asink watch     sync on every change to .asink/agents.toml, or to a skill it copies, until Ctrl+C
-asink add       choose agents from a folder on your computer, such as ../my-agents, and copy them into .asink/. It asks before it changes anything
-asink update    show what changed in the folders you added, and copy it if you agree. Name one to update only that
+asink add       choose agents from a git repository, such as https://github.com/you/my-agents, or a folder, and copy them into .asink/. It asks before it changes anything
+asink update    show what changed in your packages, and copy it if you agree. Name one to update only that
 asink approve   approve the hooks in ~/.asink/agents.toml, after showing what changed
 asink upgrade   upgrade asink to the newest version, or to the one you name. On Windows, give the command that does
 ```
 
 Add `--global` to `init`, `import`, `sync`, `check`, `watch`, `add` or `update` for the agents in your home folder. `asink approve` is for the hooks in your home folder, the only place they can go for now, with or without `--global`. `asink help`, `asink --help` or `-h` lists the commands, and `asink --version` or `-V` shows the version. Run the commands anywhere in the project. asink works from the nearest folder above with a `.git` or `.asink/` of yours, usually the root of the git repository. That's never your home folder, unless you're in it, so a `.git` there for your dotfiles doesn't turn a project's commands into `--global` ones. On macOS and Linux, a `.git` or `.asink/` another account owns doesn't count, as with git's `safe.directory`, so another user can't leave one in a shared folder such as `/tmp` for you to work under. `sync` says so when everything is already in sync. The hooks then print nothing.
 
-`asink add` and `asink update` are for [packages](packages.md). `asink add ../my-agents --name <name>` gives the package another name here, for when you have one with its name. `asink update` updates your agents, and `asink upgrade` upgrades asink itself. Without a terminal, or where an AI tool runs them, both say what they would do and change nothing, and exit with 1 if there's something to change. `asink update` also exits with 1 if a package's folder isn't there. It still updates the others, unless that package was never copied, its `path` changed, or asink's copy of its text or its entry in `lock.toml` is missing or was edited.
+`asink add` and `asink update` are for [packages](packages.md): sets of agents in a git repository or a folder. They use the network only for a repository, and no other command does but `asink upgrade`. `asink add <link or folder> --name <name>` gives the package another name here, for when you have one with its name. `asink update` updates your agents, and `asink upgrade` upgrades asink itself. Without a terminal, or where an AI tool runs them, both say what they would do and change nothing, and exit with 1 if there's something to change. They also visit no repository then: `asink add` only says to run it yourself, and `asink update` looks only at folders, and exits with 1 if it left a repository out. `asink update` also exits with 1 if it can't read a package. It still updates the others, unless that package was never copied, its source changed, or asink's copy of its text or its entry in `lock.toml` is missing or was edited.
 
 ## When something's wrong
 

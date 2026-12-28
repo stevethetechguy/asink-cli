@@ -2,7 +2,7 @@
 
 What can go wrong when something hostile touches asink, what stops it, and what doesn't. [ARCHITECTURE.md](ARCHITECTURE.md) says how each part works.
 
-It covers agents, importing them, packages, MCP servers, skills, hooks and permissions, and the skill for AI tools in `plugin/`, as they are on `main`. Update this file in the same pull request as any change to a boundary, a control or an accepted risk.
+It covers agents, importing them, packages from a folder or a link, MCP servers, skills, hooks and permissions, and the skill for AI tools in `plugin/`, as they are on `main`. Update this file in the same pull request as any change to a boundary, a control or an accepted risk.
 
 ## Scope and assets
 
@@ -25,6 +25,7 @@ asink is a command-line program that one person runs on their own computer, with
 | You, at a terminal | Yes |
 | A cloned repository, or a later commit to one you already use | **No.** It controls every file in the project, symlinks included. |
 | Whoever can change a package's folder | **No.** You read what they wrote before asink copies it. |
+| A git server that a package comes from, and whoever can change that repository | **No.** asink shows you the address, then the text. |
 | The AI in a session | **No.** It can be wrong, or steered by text it reads. It often can edit files and run commands as you. |
 | The AI tools | Yes, to do what they document. Their own trust step decides when a project's hooks run. |
 | Another account on the same computer | **No** |
@@ -45,6 +46,8 @@ asink is a command-line program that one person runs on their own computer, with
 | B10: this repository to people's AI tools | The skill in `plugin/`, and the docs it links to |
 | B11: a package's files to your project | Agents' text and limits, a name, a version |
 | B12: a project's `path` to your disk | Which folder `asink update` reads |
+| B13: a server to git on your computer | What git downloads, and what the server says |
+| B14: a project's `git` and `rev` to your network | Which server `asink update` visits, and what it learns |
 
 ## Attack surface
 
@@ -58,6 +61,8 @@ asink is a command-line program that one person runs on their own computer, with
 | `asink hook --global` | The tool's session | Your own hook scripts |
 | A package's `agents.toml` and `config.toml` | Whoever can change its folder | What `asink add` and `asink update` print, and once you say yes, `.asink/` and the copies |
 | `path` in `[packages.<name>]`, and `.asink/agent-packages/lock.toml` | The project | Which folder `asink update` reads, and which files in `.asink/agent-packages/` a sync removes |
+| The address you give `asink add`, and `git` and `rev` in `[packages.<name>]` | You, or the project | Which server git visits |
+| What a git server sends and says | Whoever runs it, or can change the repository | git, in a temporary folder and under limits. Then as for a package's files, and one line of an error. |
 | `asink upgrade` | You, or an AI that reads asink's hint | uv or pipx, by its full path, which installs from PyPI, then `asink --version` from this asink and the one on your `PATH`. On Windows, it only prints the command that upgrades. |
 | Pull requests, tags | Contributors, the maintainer | The tests, a release |
 | `plugin/skills/asink/SKILL.md`, and the docs it links to | Anyone who can merge to `main` | An AI that can run commands as you |
@@ -130,7 +135,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 ### Programs asink runs (B5)
 
-`asink upgrade` runs uv or pipx, then the `asink` on your `PATH` for its version, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`.
+`asink upgrade` runs uv or pipx, then the `asink` on your `PATH` for its version, except on Windows, where it prints the command for you to run. For MCP servers and hooks in your home folder, asink also runs `claude` and `codex`. For packages from a link, `asink add` and `asink update` also run `git` and `ps`: see [that part](#packages-from-a-link-b13-b14).
 
 | Threat | Mitigation | Status |
 |---|---|---|
@@ -154,7 +159,7 @@ Your own hooks are in your home folder only. They run before a shell command, an
 
 ### Packages (B11, B12)
 
-Agents from a folder on your computer, which `asink add` and `asink update` copy into the project. Everything else in asink reads only that copy.
+Agents from a folder on your computer, or a git repository, which `asink add` and `asink update` copy into the project. Everything else in asink reads only that copy.
 
 | Threat | Mitigation | Status |
 |---|---|---|
@@ -166,7 +171,7 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | An update gives an agent more, or adds one | `NEW` and `CAN DO MORE` come last, by the limits the agent has here, with those without limits at the end of each. An agent's limits name its MCP servers, and the question counts the agents. You can still say yes without reading. | Partly |
 | A tool reads a package's agent without its limits | That tool is left out, and asink says so. For Grok Build beside Claude Code, it's an error until your own `tools` settles it. `add` and `update` write that once you've seen `may have NO LIMITS in Grok Build` and said yes, and `check` notes it. Then Grok Build still reads that copy. | Partly |
 | `update` approves text that something else put in the project | Text that doesn't match the lock is shown as new. What's written is what was shown. | Mitigated |
-| Someone changes the project's text and the lock together | None in asink: `sync` and `check` take it. The pull request shows it, and so does the next `update` if the package's text differs. | Open |
+| Someone changes the project's text and the lock together | None in asink: `sync` and `check` take it. The pull request shows it, and so does the next `update` if the package's text differs. For a link, see [the next part](#packages-from-a-link-b13-b14). | Open |
 | A changed `path` makes the next `update` read from somewhere else | The lock records the source. If the two differ, `sync` and `check` stop, and `update` says `NEW SOURCE` before it opens it. Not if the lock was changed too, but the folder is always shown. | Partly |
 | Whoever takes over a package changes its agents | Nothing changes until you run `update`, see it and say yes. asink doesn't judge the text. | Partly |
 | A package brings MCP servers, hooks or permissions | The whole package is refused, with `--global` too | Mitigated |
@@ -174,6 +179,32 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | A package holds a secret | A package with what may be a key is refused, so it's neither shown nor copied. One that asink can't recognise is. | Partly |
 | An AI adds or updates a package | The terminal and variable checks. An AI with a shell can get past both, or edit the files itself, as it can today. The skill tells an AI to leave both commands to you, and never to write a package's section or text. It shows in git. | Partly |
 | Injected text in a package steers the AI | None, as for any agent. You see it before you say yes. | Open |
+
+### Packages from a link (B13, B14)
+
+Only `asink add` and `asink update` use the network for this, and only when you run them yourself in a terminal. They run the git you have, with your git settings. asink can't read links on Windows yet. By `https`, a server learns your internet address, the time, and which git and system you use. By `ssh`, one your computer doesn't know learns your address and which `ssh` you use, and one you already use gets your normal sign-in.
+
+| Threat | Mitigation | Status |
+|---|---|---|
+| A cloned project brings its own `git`, `ps`, `ssh` or login helper | The project's folders and the active virtual environment's aren't on the `PATH` that finds git, or on git's own. "The project" is the nearest folder with a `.git` or `.asink/`, so if yours is nested in a clone, the clone's other folders still count if their full path is on your `PATH`. | Partly |
+| An address or `rev` makes git run a command | One closed form for each, `--` before both, and `GIT_ALLOW_PROTOCOL` | Mitigated |
+| A project's own `.git/config`, as in a downloaded archive, runs a program | git runs in an empty repository in a temporary folder, never in the project. The command asink gives you to try has `-C /`, so it doesn't read it either. | Mitigated |
+| Something in the package runs, or a link in it leads to your files | Nothing is checked out, and only plain files are read | Mitigated |
+| An address leads to another repository than the one you see | No `..` in it, a lowercase host, no redirect, no second server, and no letters from other alphabets. If your own settings send it elsewhere, asink says so. | Mitigated |
+| A hostile `ssh` server gets your key, your account's name or the use of your keys | Four `ssh` options that win over your settings. `VerifyHostKeyDNS` wasn't tested. They're not added if your own command starts another program, such as PuTTY's, or `ssh` through one, as in `env ssh`. | Partly |
+| A hostile `https` server gets a login of yours | git gives one only to the host it's for, no redirect is followed, nothing asks you, and headers set for every host aren't sent. A setting that would add a login to a look-alike host is an error. A login you set up for every host in another way still goes there. | Partly |
+| On Windows, a server gets a form of your password | Links don't run there | Mitigated |
+| A login is written to a file or shown | An address with one, or with what may be a key, is refused and not printed. Git's words aren't shown if they have what may be a key. One asink can't recognise gets through. | Partly |
+| A cloned project names an address | Only `update` visits it, in your terminal, and shows it first. At most 20 in a project. It can also name a private repository that you can read: then the question says that the text goes into files you commit. | Partly |
+| A project's environment, such as `GIT_SSH_COMMAND`, makes git run another program or trust another certificate | Of git's own variables, only the five about how you connect are used, but `GIT_SSH_COMMAND` and `GIT_SSH` name a program. It works only once your shell takes the project's variables. | Open |
+| Someone changes the project's text and the lock together | The next `update` compares the text with the package's, whatever the lock says. If the lock's commit was changed too, asink can't tell that from a tag that moved, and says so. Until then, only the pull request shows it. | Partly |
+| A tag is moved to other text, or replaced by a branch | `MOVED` with both full ids, then the question, also if the text is the same. Or an error that the tag is gone. Not if the lock was changed to match. | Partly |
+| A name that looks like another's, such as `micros0ft` | The whole address is shown, in plain letters. asink doesn't know who owns it. | Partly |
+| Someone takes over a repository, or its old name | Nothing changes until you see it and say yes. asink checks no signatures. | Partly |
+| A commit id that's only in a stranger's copy (a fork) | GitHub serves it at the original's address too. asink says that it can't tell, when you first give a commit id or change to one. | Partly |
+| A huge or endless answer | 60 seconds, 300 MB of memory, 20 MB a file, 1 MiB a package file. asink looks at the memory every 0.2 seconds, so git also refuses any single piece over 100 MB, works on one thread, and on a Mac gives back what it lets go. It never goes back to the server by itself. | Partly |
+| A bug in git itself, met by a hostile server | Only a small part of git is used, and nothing is checked out. Keep git up to date. | Partly |
+| A server's words pass for asink's | One line, escaped, up to 200 characters, after `Git or the server said:`. asink picks its own advice from git's words, not the server's, but an `ssh` server that let you in can still mix the two. | Partly |
 
 ### Releases (B9)
 
@@ -198,6 +229,8 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | On Windows, a project's `asink.cmd` or `uv.exe` runs in place of the real one | The skill says to look for one before any command | Partly |
 
 ## Accepted risks
+
+Only the maintainer accepts a risk. One that says "Not yet" is only proposed.
 
 **Hooks and permissions are a guard against mistakes, not a security boundary.** They catch an AI that's about to run `git push --force`. A command written another way, such as `git -C . push`, gets past a rule for `git push`. They don't hold against a hostile project, or an AI set on getting around them. Use the tool's sandbox for that.
 
@@ -232,10 +265,22 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | `npx skills add` without a version takes the skill from `main`, so a change reaches people with no release in between | From 1.1.0, the README's command names the release's tag, but anyone can leave it out. | Maintainer, 2026-12-26 | The `skills` tool can take the newest release by itself |
 | An AI can ignore the skill's rules | A skill is only text. The tool's own permissions can stop a command. | Maintainer, 2026-12-26 | A tool can hold an AI to a skill's rules |
 | An AI can add an MCP server to your home folder with `asink sync --global`, even one that a cloned project suggests | The maintainer wants an AI to be able to add one, so asink doesn't refuse, as it does for an `allow`. The skill says to show you the server and wait for your yes, and the tool's own permissions can stop the command. | Maintainer, 2026-12-26 | People report a server they didn't agree to |
-| You say yes to a package's text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26 | Links are added, or people report it |
+| You say yes to a package's text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, and puts new power last. Of a long changed line, you see only the part around the change. It can't make you read. | Maintainer, 2026-12-26 | Proposed: people report it. It said "Links are added", and they have a row of their own now. |
 | A change to both a package's text in the project and the lock passes `check`, and a teammate who pulls it isn't asked | Whoever can edit both can edit `agents.toml` too. The pull request is the check. Your tools' hooks then use it at the next session, without asking. | Maintainer, 2026-12-27 | `check` can compare with a commit |
-| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Links are added |
+| `update` opens the folder a cloned project names before you say yes, also when an AI runs it, which then sees that text | Only files with two names, on this computer or a drive you mapped, and you see what it found | Maintainer, 2026-12-27 | Proposed: people report it. It said "Links are added", and they don't change this. |
 | An AI writes a package's section and text itself, or asks you to run `update` for it | It can edit `agents.toml` today, and asink can't tell it from you | Maintainer, 2026-12-27 | A tool offers a way to tell them apart |
+| You say yes to a stranger's text from a link without reading it, and it steers every tool | It's what links are for. asink shows it, and can't judge it or make you read. | Maintainer, 2026-12-26 | asink can check who signed a package |
+| `asink update` in a cloned project contacts the addresses that project chose. Their owners learn your internet address, that you ran it, and which git and system you use. | npm, uv and pre-commit do the same. Another question would often get a yes too. | Maintainer, 2026-12-26 | A visit is found to give more |
+| A login you set up for every host goes to a new server too, such as a login helper that ignores the host, a `default` line in `.netrc`, or a client certificate | Any git command does the same with such a setup. No simple way to stop it was found. | Maintainer, 2026-12-26 | git gets a setting for it |
+| A project can name a private repository that you can read. If you say yes and commit, its text is in that project. | The address and the text are shown, and the question says where the text goes | Maintainer, 2026-12-27 | People report it |
+| Whoever takes over a repository, or a renamed one's old name, can offer you an update | You see every update. asink checks no signatures, and git gives no sign of a rename on GitHub. | Maintainer, 2026-12-26 | asink can check who signed a package |
+| A full commit id can come from a stranger's copy of the repository | asink says so when you give one | Maintainer, 2026-12-27 | GitHub stops serving them there |
+| A hostile server could use a bug in git itself | You choose which git you run. asink uses little of it. | Maintainer, 2026-12-27 | Such a bug is found |
+| git could go over 300 MB for a moment before asink stops it, and on a Mac short of memory, `ps` doesn't count all of it | asink looks every 0.2 seconds. git refuses any single piece over 100 MB, so the most seen in tests was 197 MB on a Mac and 194 MB on Linux, and 494 MB on a Mac, for a moment, when a server sent the same objects in both fetches. That needs two settings that git's and Apple's manuals don't name. | Not yet. Proposed on 2026-12-27. | macOS gets a limit that works, or a test shows that one of the two settings stopped working |
+| After `kill -9`, git runs on until the server lets go, without a limit on time or memory, and its temporary folder stays | Nothing can act once asink is gone. The limit on a file's size still holds. | Not yet. Proposed on 2026-12-27. | People report it |
+| A folder of a clone that's on your `PATH` by its full path can hold the `git`, `ps` or `ssh` that asink runs, if your project is nested in that clone, or you're in your home folder | As for `asink`, `claude` and `codex` above: you, or a tool you use, put it there | Not yet. Proposed on 2026-12-27. | asink runs git from a hook |
+| A project's environment can make git run another program, once your shell takes the project's variables | Your own git commands there do the same | Not yet. Proposed on 2026-12-27. | A tool applies a project's variables before you trust it |
+| The addresses a cloned project chose can be on your own network, or your own computer | asink sends only what git itself sends to read a repository, and shows the address first. A login goes only to a host you have one for. | Not yet. Proposed on 2026-12-27. | A visit is found to change something |
 
 ## Controls and enforcement
 
@@ -247,6 +292,10 @@ Agents from a folder on your computer, which `asink add` and `asink update` copy
 | A package's words taken for asink's | `show_text` in `packages.py`, the only function that prints its text | Tests that a package's rows are never asink's, also where a line wraps, and that all copied text is on the screen |
 | A package's agent that may have no limits in Grok Build | `loose_in_grok` in `source.py`, for the row, the question, the error and `check`'s note | Tests of each, with the package's own `tools` too |
 | Text nobody approved | The hash in `.asink/agent-packages/lock.toml`, checked at each sync | Tests that edit the text, the lock and `path` |
+| What a git server can make git do | `SETTINGS`, `VARIABLES` and `SSH_OPTIONS` in `links.py`, and an empty repository in a temporary folder | Tests with a local `https` server and `sshd`: redirects, logins, unknown keys, hostile settings |
+| A server that never stops | `MOST_SECONDS`, `MOST_MEMORY`, `MOST_PIECE`, `MOST_FILE` and `_end` in `links.py` | Tests with a slow, endless, big and compressed answer, and one that grows in memory, each with nothing left running |
+| Addresses | `ADDRESS` and `REV` in `source.py`, for what you type, `agents.toml` and the lock | A test for each form that's refused |
+| Using the network | Only `read_origin` in `packages.py` loads `links.py` | A test that every other command loads it never, and starts no git |
 | Running a project's program by name | `_find_program` in `paths.py`, and `_to_paste` for the command `asink upgrade` gives on Windows | Tests with a program of the same name in the current folder, one of them pasting that command into cmd and PowerShell on Windows |
 | Losing your files | Headers, fingerprints, the records of MCP servers and permissions, and the order in which `import_agents` in `cli.py` saves and replaces | Tests that edit, add and interrupt, and one that stops an import at each step |
 | Injected fields and text | A closed list of fields, one escaping function per format, `_named` and `escaped` | Tests with hostile values |
@@ -275,6 +324,7 @@ Not automated: no linter runs in CI. On pull requests, `uv audit` checks the pac
 ## Supply chain
 
 - **One runtime dependency,** `questionary`, and what it needs. It loads only for the questions in `init`, `import`, `add` and `update`, never in a hook. Users get the newest version that fits, not the one in `uv.lock`.
+- **Links need the `git` and `ps` you have.** asink installs neither, and doesn't check git's version.
 - **Actions** are pinned to commits. Dependabot proposes updates weekly, a week after each comes out.
 - **CI permissions** start from none. Each job lists what it needs. Only the PyPI job can ask for a publishing identity, and only the GitHub Release job can write to the repository.
 - **Releases** run every test first, on macOS, Linux and Windows, then build without a cache, and wait for the maintainer's approval before publishing.
@@ -284,6 +334,7 @@ Not automated: no linter runs in CI. On pull requests, `uv audit` checks the pac
 
 - **Stopping a repository from defining its own hooks, agents or MCP servers.** It can commit each tool's own files without asink. asink's job is to add no new way in.
 - **Judging the text of agents and skills.** Read them before you use them, as you would a script.
+- **Knowing who owns a repository, or checking signatures.** You see the address and the text.
 - **Protecting you from a program already running as you.** It can change asink, the tools and your files directly.
 - **Sandboxing.** An agent with `shell` can do what a shell can. That's for the tool to limit.
 - **Hooks, MCP servers and permissions in projects.** None is built, and a project's `allow` never will be. Hooks in projects need the open points in [Approving hooks](ARCHITECTURE.md#approving-hooks-h1) settled first.

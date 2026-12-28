@@ -79,7 +79,7 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 
 **Already have agents?** Run `asink import`. It shows the agents in your tools' folders and what would change for each, and you choose which ones asink takes over. It saves your originals in `.asink/imported/` before it replaces them. [More on importing](https://github.com/stevethetechguy/asink-cli/blob/main/docs/import.md).
 
-**Want the same agents in several projects?** Keep them in a folder of their own, and run `asink add ../my-agents` in each project. When you change one, `asink update` shows you what changed before it copies it. [More on packages](https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md).
+**Want the same agents in several projects?** Keep them in a git repository of their own, and run `asink add https://github.com/you/my-agents` in each project. When you change one, `asink update` shows you what changed before it copies it. A folder on your computer works too, and on Windows it's the only way for now. [More on packages](https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md).
 
 **Want your AI tool to set asink up?** In a project of your own, run `npx skills add stevethetechguy/asink-cli#v1.1.0`. It adds [a skill](https://github.com/stevethetechguy/asink-cli/blob/main/plugin/skills/asink/SKILL.md) that says when to use asink, and how.
 
@@ -107,7 +107,7 @@ asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/
 - **Your files stay yours.** asink stops rather than overwrite an agent you made or a copy someone edited by hand. In a project, it never changes a file outside it. [What it writes](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md)
 - **On Windows,** a cloned project could hold an `asink.cmd` that runs in asink's place. [Set one variable](https://github.com/stevethetechguy/asink-cli/blob/main/docs/files.md#windows) to stop it.
 - **Before you uninstall,** [take out your hooks, servers and permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#uninstalling). Hooks left behind can block every shell command.
-- **It's small.** There's no background process, and no network access except in `asink upgrade`.
+- **It's small.** There's no background process. It uses the network only in `asink upgrade`, and in `asink add` and `asink update` for agents in a git repository.
 
 `asink check` changes nothing, and exits with 1 if anything is wrong, so it [works in CI and pre-commit](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md).
 

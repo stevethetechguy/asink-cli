@@ -27,10 +27,10 @@ else it is
     links -> git : your settings: could one send a login\nto this address by mistake?
 
 == which commit ==
-    links -> git : ls-remote: the default branch, or rev by its full name.\nNo prompts, no redirects. 60 s, 300 MB of memory, 20 MB a file.
+    links -> git : ls-remote: the default branch, or rev by its full name.\nNo prompts, no redirects. 60 s, 300 MB of memory,\n100 MB for one piece of it, 20 MB a file.
     git -> host : with a login git already has
     alt a setting like that, offline, gone, moved, private with no login,\na server ssh doesn't know, or over a limit
-      links --> you : what git or the server said, and what to try.\nThe agents copied from it still work.\nOther packages go on. Exit 1 at the end.
+      links --> you : what git or the server said, and what to try.\nThe agents copied from it still work.\nOther packages go on. Exit 1 at the end.\nIf its source changed or its text here is gone, update stops here.
     else that tag or branch isn't there, or is a branch where it was a tag
       links --> you : v1.0.0 isn't a tag there any more. Exit 1 at the end.
     else a commit, the locked one or another
@@ -46,11 +46,11 @@ else it is
         git -> host
         links -> git : how big is each? Read it only if it's under 1 MiB.
         links --> pk : the commit, rev's full name, and the files' bytes
-        links -> temp : delete it, also after an error, Ctrl+C\nor a closed terminal
+        links -> temp : delete it, also after an error, Ctrl+C,\nanother signal or a closed terminal
         note over you, asink
           From here it's as for a folder, in 07-packages-sequence.puml: check the text, show it, ask, write.
           update compares the text even at the locked commit, so it finds text that was changed here.
-          It also says MOVED if a tag leads to another commit than the lock's.
+          It also says MOVED if a tag leads to another commit than the lock's, and asks, even if the text is the same.
           The lock gets git, rev's full name and the full commit.
         end note
       end

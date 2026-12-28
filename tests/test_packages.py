@@ -12,7 +12,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 
 from asink import cli, hooks, packages, paths, source
 from asink.cli import check, sync
-from asink.source import NEWER, Locked, parse_agents
+from asink.source import NEWER, Locked, Origin, parse_agents
 
 LOCK = ".asink/agent-packages/lock.toml"
 TEXT = ".asink/agent-packages/my-agents/agents.toml"
@@ -90,7 +90,7 @@ def copied(root, *agents, section=SECTION, path="../my-agents", version="1.0.0")
     agents = "\n".join(agents or (REVIEWER, TESTER))
     write(root / ".asink/agents.toml", f"{(root / '.asink/agents.toml').read_text(encoding='utf-8')}\n{section}")
     write(root / TEXT, agents)
-    write(root / LOCK, source.lock_text({"my-agents": Locked(path, version, source.text_sum(agents))}))
+    write(root / LOCK, source.lock_text({"my-agents": Locked(Origin(path), version, source.text_sum(agents))}))
     return root
 
 
@@ -218,7 +218,7 @@ def test_a_mistake_in_a_packages_section_is_an_error(dev, section, said):
     assert snapshot(dev) == before
 
 
-@pytest.mark.parametrize("rel, key", [(rel, key) for rel in (".asink/agents.toml", LOCK) for key in ("git", "rev", "commit", "builtin", "x")] + [(".asink/agents.toml", "version")])
+@pytest.mark.parametrize("rel, key", [(rel, key) for rel in (".asink/agents.toml", LOCK) for key in ("builtin", "x")] + [(".asink/agents.toml", "commit"), (".asink/agents.toml", "version")])
 def test_a_source_a_newer_asink_may_know_says_to_upgrade(dev, rel, key):
     # Beside path or in its place, and only the key is named, since a link can hold a token.
     root = copied(dev / "shop")
@@ -227,14 +227,13 @@ def test_a_source_a_newer_asink_may_know_says_to_upgrade(dev, rel, key):
         write(root / rel, text)
         said = error_of(sync, root)
         assert NEWER in said and "hunter2" not in said and "example.com" not in said
-        assert rel == LOCK or f"[packages.my-agents]: unknown field '{key}'. The fields are path and agents. {NEWER}" in said
+        assert rel == LOCK or f"[packages.my-agents]: unknown field '{key}'. The fields are path, git, rev and agents. {NEWER}" in said
 
 
-def test_a_link_from_a_newer_asink_is_never_told_to_add_a_path(dev):
+def test_a_source_from_a_newer_asink_is_never_told_to_add_a_path(dev):
     # What takes the place of path is for the newer one to say.
-    root = copied(dev / "shop", section='[packages.my-agents]\nrev = "v1.0.0"\ngit = "https://example.com/x"\n')
-    said = f".asink/agents.toml: [packages.my-agents]: unknown field '{{}}'. The fields are path and agents. {NEWER}"
-    assert sorted(error_of(sync, root).splitlines()) == [said.format("git"), said.format("rev")]
+    root = copied(dev / "shop", section='[packages.my-agents]\nrev = "v1.0.0"\nsite = "https://example.com/x"\n')
+    assert error_of(sync, root) == f".asink/agents.toml: [packages.my-agents]: unknown field 'site'. The fields are path, git, rev and agents. {NEWER}"
 
 
 def test_a_long_path_is_cut_in_what_a_hook_says(dev, capsys):
@@ -264,7 +263,7 @@ def test_a_link_as_path_isnt_repeated(dev):
     for link in ("https://me:hunter2@example.com/x", "git@example.com:hunter2/x"):
         write(root / ".asink/agents.toml", f'[packages.my-agents]\npath = "{link}"')
         assert error_of(sync, root) == (
-            ".asink/agents.toml: [packages.my-agents]: path is a link, and links aren't supported yet. Clone the repository next to this project with git, and write that folder's path.")
+            '.asink/agents.toml: [packages.my-agents]: path is a link. Write it as git = "...", in place of path.')
 
 
 @pytest.mark.parametrize("old, new", [
@@ -308,13 +307,13 @@ def test_the_lock_has_a_limit_too_but_never_for_what_asink_writes(dev, asked, ru
     root, texts = dev / "shop", {f"p{number}": agent_with("", f"a{number}") for number in range(source.MOST_PACKAGES)}
     for name, text in texts.items():
         write(root / source.package_rel(name), text)
-    lock = {name: Locked("../p", "", source.text_sum(text)) for name, text in texts.items()}
+    lock = {name: Locked(Origin("../p"), "", source.text_sum(text)) for name, text in texts.items()}
     write(root / LOCK, source.lock_text(lock))
     write(root / ".asink/agents.toml", "\n".join(f'[packages.{name}]\npath = "../p"\n' for name in texts))
     assert len(source.load_agents(root)) == 100
     swap(root / ".asink/agents.toml", '[packages.p0]\npath = "../p"\n', SECTION)
     assert run("update", "my-agents")[0] == 0 and {*source.read_lock(root)} == {*texts} - {"p0"} | {"my-agents"} and check(root) == []
-    write(root / LOCK, source.lock_text(lock | {"my-agents": Locked("../my-agents", "", "0" * 64)}))
+    write(root / LOCK, source.lock_text(lock | {"my-agents": Locked(Origin("../my-agents"), "", "0" * 64)}))
     assert error_of(sync, root).startswith(f"{LOCK} isn't as asink writes it.")
 
 
@@ -322,7 +321,7 @@ def test_what_a_merge_conflict_in_the_lock_says_to_do_works(dev):
     # Two branches that each added a package: with the marker lines gone, the lock has both once, and neither folder is needed.
     root, ours = copied(make(dev / "shop")), '[packages.more]\npath = "../more"\n'
     write(root / ".asink/agent-packages/more/agents.toml", PLANNER)
-    entries = source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(PLANNER))}
+    entries = source.read_lock(root) | {"more": Locked(Origin("../more"), "", source.text_sum(PLANNER))}
     blocks = source.lock_text(entries).split("\n\n")
     write(root / LOCK, f"{blocks[0]}\n\n<<<<<<< ours\n{blocks[2]}=======\n{blocks[1]}\n>>>>>>> theirs\n")
     add_to(root / ".asink/agents.toml", ours)
@@ -420,7 +419,7 @@ def test_a_package_is_removed_with_its_section(dev):
 def test_removing_a_package_keeps_text_you_changed_and_the_other_packages(dev):
     root = copied(dev / "shop")
     sync(root)
-    kept, planner = Locked("../more", "", source.text_sum(PLANNER)), ".asink/agent-packages/more/agents.toml"
+    kept, planner = Locked(Origin("../more"), "", source.text_sum(PLANNER)), ".asink/agent-packages/more/agents.toml"
     write(root / planner, PLANNER)
     mine = source.read_lock(root)["my-agents"]
     write(root / LOCK, source.lock_text({"more": kept, "my-agents": mine}))
@@ -449,7 +448,7 @@ def test_a_name_is_used_once(dev):
     assert "[packages.my-agents]: reviewer and tester are in your own local agents too." in error_of(sync, root)
     (root / ".asink/agents.local.toml").unlink()
     write(root / ".asink/agent-packages/more/agents.toml", TESTER)
-    write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(TESTER))}))
+    write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked(Origin("../more"), "", source.text_sum(TESTER))}))
     add_to(root / ".asink/agents.toml", '[packages.more]\npath = "../more"\n')
     assert error_of(sync, root)== ".asink/agents.toml: [packages.my-agents] and [packages.more] both have tester. List the agents you want from one of them in its agents, without tester."
 
@@ -460,7 +459,7 @@ def test_all_packages_text_together_has_a_limit(dev):
     root = copied(dev / "shop", big)
     more = big.replace("[agents.a", "[agents.b")
     write(root / ".asink/agent-packages/more/agents.toml", more)
-    write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked("../more", "", source.text_sum(more))}))
+    write(root / LOCK, source.lock_text(source.read_lock(root) | {"more": Locked(Origin("../more"), "", source.text_sum(more))}))
     source.load_agents(root)
     add_to(root / ".asink/agents.toml", '[packages.more]\npath = "../more"\n')
     assert error_of(sync, root) == "the text in .asink/agent-packages is over 1 MiB in all, more than asink reads. Choose fewer agents."
@@ -469,7 +468,7 @@ def test_all_packages_text_together_has_a_limit(dev):
 def test_watch_sees_a_packages_text_and_lock_change(dev, capsys):
     root = copied(dev / "shop")
     new = TESTER.replace("then run them", "then run them twice")
-    run_watch(root, lambda: write(root / TEXT, new), lambda: write(root / LOCK, source.lock_text({"my-agents": Locked("../my-agents", "1.0.0", source.text_sum(new))})), lambda: None)
+    run_watch(root, lambda: write(root / TEXT, new), lambda: write(root / LOCK, source.lock_text({"my-agents": Locked(Origin("../my-agents"), "1.0.0", source.text_sum(new))})), lambda: None)
     out, err = capsys.readouterr()
     assert err.count("isn't as asink copied it") == 1
     assert "removed .claude/agents/reviewer.md" in out and "twice" in (root / ".claude/agents/tester.md").read_text()
@@ -711,7 +710,7 @@ files = {{ "agents.toml" = "{source.text_sum((shop / TEXT).read_text())}" }}
     monkeypatch.chdir(blog)
     asked["choose"] = ["tester"]
     assert run("add", "../my-agents")[0] == 0
-    assert (blog / ".asink/agents.toml").read_text() == f'\n{SECTION}agents = ["tester"]\n'
+    assert (blog / ".asink/agents.toml").read_text() == '\n[packages.my-agents]\nagents = ["tester"]\npath = "../my-agents"\n'
     assert (blog / TEXT).read_text() == TESTER
     assert not (blog / ".claude/agents/reviewer.md").exists()
 
@@ -740,10 +739,18 @@ files = {{ "agents.toml" = "{source.text_sum((shop / TEXT).read_text())}" }}
     assert run("check")[0] == 0
 
 
+def as_folder(page):
+    """The page on packages, with a folder where it has a link."""
+    page = page.replace("$ asink add https://github.com/you/my-agents\nReading https://github.com/you/my-agents\n", "$ asink add ../my-agents\n")
+    page = page.replace("$ asink update\nReading https://github.com/you/my-agents\n", "$ asink update\n")
+    return re.sub(r"from https://github\.com/you/my-agents at [0-9a-f]{12}\n", "from ~/dev/my-agents/agents.toml\n", page)
+
+
 def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     # With all five tools, which is what someone new has: asink init starts with them.
     root = make(dev / "shop", *cli.TOOLS)
-    page = (REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8")
+    # The page shows a link, and says that a folder looks the same but for its name. test_links.py checks what's left out here.
+    page = as_folder((REPO_ROOT / "docs/packages.md").read_text(encoding="utf-8"))
     assert REVIEWER in page and TESTER in page and ABOUT.partition("\n\n")[2] in page
     added = run("add", "../my-agents")[1]
     swap(dev / "my-agents/agents.toml", "List the worst first.", "List the worst first, each with its file and line.")
@@ -756,6 +763,7 @@ def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     asks = "? Which agents do you want? (space to check, enter to confirm)\n » [x] {reviewer}\n   [x] {tester}".format(**asked["lines"])
     assert asked["checked"] == ["reviewer", "tester"]
     about, text = added[:-1].split("\n== reviewer\n")
+    assert f"it names the folder: `{about.splitlines()[0]}`" in page
     text, wrote = text.split("\nupdated ")
     assert screens == [
         f"$ asink add ../my-agents\n{about}\n{asks}", f"== reviewer\n{text}\n? {first} (y/N) y\nupdated {wrote}",
@@ -775,6 +783,14 @@ def test_the_page_on_packages_shows_what_asink_prints(dev, asked, run):
     text = own.read_text()
     write(own, re.sub(r'(?s)\[(?:packages\.my-agents|agents\.(?:reviewer|tester|planner))\].*?(?=\n\[|\Z)', "", text))
     assert run("sync")[0] == 0 and not (root / ".asink/agent-packages").exists() and check(root) == []
+
+
+def test_text_here_that_cant_be_read_is_an_error_and_not_a_bug(dev, asked, run):
+    assert run("add", "../my-agents")[0] == 0
+    (dev / "shop" / TEXT).unlink()
+    symlink(dev / "shop" / TEXT, dev / "my-agents/agents.toml")
+    code, out, err = run("update")
+    assert code == 1 and ".asink/agent-packages/my-agents/agents.toml" in err and err.endswith("Nothing changed. Fix this, then run asink update again.\n") and "== Summary" not in out
 
 
 def test_the_page_has_the_heading_that_asinks_link_leads_to():
@@ -874,6 +890,7 @@ def test_a_project_is_a_package_as_it_is_and_only_two_files_are_opened(dev, aske
     ({"agents.toml": "# none"}, "~/dev/theirs/agents.toml: has no agents of its own."),
     ({"agents.toml": "x = "}, "~/dev/theirs/agents.toml: this isn't valid TOML."),
     ({"agents.toml": "[agents.x]\nprompt = 'x'"}, "~/dev/theirs/agents.toml: [agents.x]: "),
+    ({"agents.toml": "[agents.x]"}, "asink: ~/dev/theirs/agents.toml: [agents.x]: needs description\nasink: ~/dev/theirs/agents.toml: [agents.x]: needs instructions\n"),
     ({"agents.toml": REVIEWER.replace("worst", "wor\u200bst")}, "~/dev/theirs/agents.toml: [agents.reviewer]: "),  # a character you can't see
     ({"agents.toml": "[agents.'../x']\ndescription = 'd'\ninstructions = 'i'"}, "a name is lowercase letters, digits and hyphens"),
     ({"agents.toml": agent_with("", "x" * 65)}, f"~/dev/theirs/agents.toml: [agents.{'x' * 65}]: its name has over 64 characters. Shorten it."),
@@ -1022,7 +1039,8 @@ def test_a_network_path_is_never_opened(dev, asked, run, home, away, monkeypatch
 def test_a_folder_is_known_by_how_it_starts(dev, asked, run, typed):
     package(dev / "shop" / typed)
     beside, inside = (f'"{path}"' if "@" in path else path for path in (f"../{typed}", f"./{typed}"))
-    assert run("add", typed) == (1, "", f"asink: Give the folder's path: {beside} if it's next to this project, {inside} if it's inside it.\n")
+    more = " For a repository, give its whole address, such as https://github.com/you/my-agents." if typed == "acme/reviewer" else ""  # as some tools take for GitHub's
+    assert run("add", typed) == (1, "", f"asink: Give the folder's path: {beside} if it's next to this project, {inside} if it's inside it.{more}\n")
 
 
 @pytest.mark.parametrize("typed, path", [
@@ -1033,7 +1051,7 @@ def test_the_path_written_works_on_every_computer(dev, asked, run, typed, path):
     for folder in ("inside", "inside@2", "inside.dev/x"):  # the last two could be taken for links
         package(dev / "shop" / folder)
     assert run("add", typed.format(dev=dev))[0] == 0
-    assert source.read_packages(dev / "shop")[0].path == path
+    assert source.read_packages(dev / "shop")[0].origin.path == path
     assert run("update") == (0, "my-agents 1.0.0: nothing new.\n", "")
 
 
@@ -1041,20 +1059,12 @@ def test_a_path_is_from_the_project_wherever_you_type_it(dev, asked, run, monkey
     (dev / "shop/src/deep").mkdir(parents=True)
     monkeypatch.chdir(dev / "shop/src/deep")
     assert run("add", "../../../my-agents")[0] == 0
-    assert source.read_packages(dev / "shop")[0].path == "../my-agents"
+    assert source.read_packages(dev / "shop")[0].origin.path == "../my-agents"
     monkeypatch.chdir(dev / "my-agents")
     make(dev / "my-agents/project")
     monkeypatch.chdir(dev / "my-agents/project")
     assert run("add", "..")[0] == 0
 
-
-@pytest.mark.parametrize("link", [
-    "https://github.com/acme/x", "https://me:hunter2@example.com/x", "ssh://git@hunter2/x", "git@github.com:hunter2/x", "hunter2@example.com:x", "me:hunter2@example.com/x", "github.com/hunter2/x", "file:///hunter2", "gitlab.example.com/hunter2",
-])
-def test_a_link_isnt_supported_yet_and_isnt_repeated(dev, asked, run, link):
-    # People paste ones with a token in them.
-    assert run("add", link) == (1, "", (
-        "asink: links aren't supported yet. Clone the repository next to this project with git, then add its folder: asink add ../my-agents\n"))
 
 
 # What you see.
@@ -1145,7 +1155,7 @@ def test_asinks_own_link_is_in_one_piece_and_no_other_text_is(dev, asked, run, m
     asked["answer"] = False
     outs = ["".join(run("add", "../theirs")[1:])]
     for path in (link, f"../x {link}"):
-        write(dev / "shop" / LOCK, source.lock_text({"my-agents": Locked(path, "", "0" * 64)}))
+        write(dev / "shop" / LOCK, source.lock_text({"my-agents": Locked(Origin(path), "", "0" * 64)}))
         outs += ["".join(run(*command)[1:]) for command in (["update"], ["add", "../theirs"])]
     for out in outs:
         assert link[:40] in out and link not in out
@@ -1550,7 +1560,7 @@ def test_add_leaves_out_a_name_you_have(dev, asked, run):
     make(dev / "shop", own=agent_with("", "tester"))
     code, out, _ = run("add", "../my-agents")
     assert code == 0 and "left out  tester, since you have an agent with that name\n" in out
-    assert (dev / "shop/.asink/agents.toml").read_text().endswith(f'{SECTION}agents = ["reviewer"]\n')
+    assert (dev / "shop/.asink/agents.toml").read_text().endswith('[packages.my-agents]\nagents = ["reviewer"]\npath = "../my-agents"\n')
     package(dev / "more", REVIEWER, about=None)
     code, out, err = run("add", "../more")
     assert code == 1 and "left out  reviewer, since you have an agent with that name, from my-agents\n" in out and "there's nothing to add: every agent is left out." in err
@@ -1731,7 +1741,7 @@ def test_a_package_that_isnt_here_and_cant_stay_as_it_is_says_what_to_do(two, as
     shutil.rmtree(two / "my-agents")
     before = snapshot(two)
     code, out, err = run("update")
-    assert (code, err) == (1, NOTHING) and out.splitlines()[-1] == f"my-agents: {so}" and asked["question"] is None
+    assert (code, err) == (1, NOTHING) and out.splitlines()[-1] == f"my-agents: {so}" and "planner" not in out and asked["question"] is None
     code, out, err = run("update", "my-agents")
     assert (code, err) == (1, NOTHING) and out == f"{'my-agents: NEW SOURCE: ../my-agents -> ../gone' + chr(10) if 'gone' in so else ''}my-agents: {so}\n"
     assert snapshot(two) == before
@@ -1968,7 +1978,7 @@ def test_add_leaves_out_an_agent_for_none_of_your_tools(dev, asked, run):
     package(dev / "my-agents", REVIEWER, agent_with("tools = ['gemini-cli', 'claude-code']", "helper"), agent_with("", "free"))
     code, out, _ = run("add", "../my-agents")
     assert code == 0 and "left out  reviewer, since none of your tools can keep its limits\nleft out  helper, which is only for Gemini CLI and Claude Code\n" in out
-    assert asked["checked"] == ["free"] and (root / ".asink/agents.toml").read_text() == f'\n{SECTION}agents = ["free"]\n'
+    assert asked["checked"] == ["free"] and (root / ".asink/agents.toml").read_text() == '\n[packages.my-agents]\nagents = ["free"]\npath = "../my-agents"\n'
     # And if that's all of them, there's nothing to say yes to.
     package(dev / "more", TESTER, about=None)
     before, asked["question"] = snapshot(dev), None
