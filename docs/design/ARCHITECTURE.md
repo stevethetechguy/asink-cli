@@ -368,7 +368,7 @@ Where asink has to care. As of December 2026, in Claude Code 2.1.357, Codex 0.18
 
 ## Decisions
 
-Those that still hold. The tests and the other pages here use these numbers. The owner decided F1 and those with D, H, P, M, S, IM, PK and LK. The coordinator decided Q3 and those with AG and OS, under the owner's rule of 2026-12-25: choose what's intuitive and least confusing. Those with a star came up while packages were built. A new decision of this kind is the owner's. OS1, OS3 and OS4 aren't here: they're part of the plans for the [next tools](tools.md).
+Those that still hold. The tests and the other pages here use these numbers. The owner decided F1 and those with D, H, P, M, S, IM, PK and LK. The coordinator decided Q3 and those with AG and OS, under the owner's rule of 2026-12-25: choose what's intuitive and least confusing. The coordinator also decided those with a star, which came up while packages were built. A new decision of this kind is the owner's. OS1, OS3 and OS4 aren't here: they're part of the plans for the [next tools](tools.md).
 
 | # | Decided | Why |
 |---|---|---|
