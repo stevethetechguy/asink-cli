@@ -60,7 +60,7 @@ Grok Build also reads Claude Code's copies, and may ignore their limits. If nobo
    [x] tester    can read, edit files and run commands; may have NO LIMITS in Grok Build
 ```
 
-These screens are with the five tools that `asink init` starts with, so without OpenCode, Qwen Code and Kilo Code. With fewer, you see fewer of the lines about them.
+These screens are with the five tools that `asink init` starts with, so without OpenCode, Qwen Code, Kilo Code and Pi. With fewer, you see fewer of the lines about them.
 
 `3f9c2ab04d1c` is the start of the commit's id, git's name for exactly this text.
 

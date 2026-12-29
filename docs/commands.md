@@ -47,7 +47,7 @@ Nothing is blocked, and each tool keeps the last good copies until the problem i
 | Antigravity | The AI | The AI |
 | Qwen Code | The AI | The AI |
 
-OpenCode and Kilo Code have no hook that runs asink, so they show nothing. There, run `asink sync` or `asink check` yourself.
+OpenCode, Kilo Code and Pi have no hook that runs asink, so they show nothing. There, run `asink sync` or `asink check` yourself.
 
 After an edit, Antigravity's AI sees the problem after the tool's own output, which Antigravity passes to hooks from App 2.38 and CLI 1.5.22. Before those versions, the next session reports it.
 

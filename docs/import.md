@@ -30,7 +30,7 @@ Your originals are in .asink/imported/. Delete it once the new copies work for y
 - **Commit** `.asink/agents.toml` and the copies.
 - **Delete `.asink/imported/`** once the new copies work for you.
 
-asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. For Kilo Code it's `.kilo/agents/`, and it has [more older folders](files.md). The import says so if it finds any. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
+asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. For Kilo Code it's `.kilo/agents/`, and it has [more older folders](files.md). For Pi it's `.pi/agents/`. Its extensions also read `.agents/agents/`, so unless you use Antigravity too, move agents from there. The import says so if it finds any. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
 
 If a project isn't yours, read an agent before you import it. Its text then goes to every tool you use.
 
@@ -61,7 +61,7 @@ Other notes don't uncheck a box:
 | `without color` | asink can't write that field, and the agent can do no more without it. In Codex, this includes a `sandbox_mode` of `workspace-write` or `danger-full-access`, which does nothing there. |
 | `already in .asink/agents.toml` | An earlier import stopped before its end. This one finishes it. |
 
-If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
+If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
 
 ## Agents that are left out
 
@@ -72,6 +72,7 @@ asink leaves out an agent it can't read for sure, rather than guess and miss a l
 - **Its `tools` is empty,** which means no tools in Claude Code and every tool in Grok Build and Qwen Code.
 - **It's a main agent in OpenCode or Kilo Code,** which is any without `mode: subagent` or `mode: all`, or it changes one of the tool's own, such as `plan`.
 - **It sets a limit in OpenCode or Kilo Code,** with `permission`, `permissions` or `tools`. asink can't keep limits there.
+- **It sets a limit in Pi,** with one of those, `excludeTools`, `disallowed_tools` or `disallowedTools`. asink can't be sure that your extension keeps it.
 - **It lists an MCP server's tools in Qwen Code.** asink can't keep an agent to those there.
 - **Qwen Code doesn't load it,** for its name, or for instructions that are too short: see [Agents](agents.md#asinkagentstoml).
 - **Kilo Code fills in some of its text,** such as `{env:NAME}` or `{file:path}`. asink can't, so the agent works only there.
