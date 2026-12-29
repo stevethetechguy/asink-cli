@@ -176,7 +176,7 @@ providers:
     api: http://localhost:11434/v1
 ```
 
-An agent's own model starts with the server's name, as in `model = { hermes = "custom:ollama:gpt-oss:20b" }`. Don't leave that out: Hermes takes `qwen:7b` alone for a model of Alibaba's, and with a key for it set, your code and prompts would go there.
+An agent's own model starts with the server's name, as in `model = { hermes = "custom:ollama:gpt-oss:20b" }`. Don't leave that out: Hermes takes `qwen:7b` alone for a model of Alibaba's, and with a key for it set, your code and prompts would go there. They also go to another provider if you name one in `delegation.fallback_providers` and your server doesn't answer.
 
 ## Your agents
 

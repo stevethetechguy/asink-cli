@@ -29,7 +29,7 @@ model: "openrouter:openai/gpt-6"
 
 - **The comment `# For Hermes`** is how asink tells this copy from other tools'.
 - **No `model` line if you give none.** The subagent then runs as your delegation settings say.
-- **A model** is split as Hermes's own `/model` splits one, so `openrouter:openai/gpt-6`, `custom:ollama:gpt-oss:20b` and a bare `gpt-oss:20b` all work (T). A bare one goes to the provider in your delegation settings, or else the session's. With one that isn't there, Hermes says so, and the task fails (T).
+- **A model** is split as Hermes's own `/model` splits one, so `openrouter:openai/gpt-6`, `custom:ollama:gpt-oss:20b` and a bare `gpt-oss:20b` all work (T). A bare one goes to the provider in your delegation settings, or else the session's. With one that isn't there, Hermes says so, and the task fails (T), unless your own settings name another provider to fall back on (`delegation.fallback_providers`).
 - **A bare name can name a provider.** Hermes takes `qwen:7b` for a model of Alibaba's, and `deepseek:8b` for one of DeepSeek's (T). So the docs say to write `custom:<server>:<model>` for a model of your own.
 
 ## The plugin
@@ -45,8 +45,8 @@ It's one file of Python, with two parts:
 - **A wrong name is an error** that lists the right ones, and no subagent starts (T).
 - **The folder is the session's,** from `ctx.session_cwd()`. One Hermes process serves every session, so the process's own folder is no use. With `plugins.isolation: host`, the plugin runs in a process of its own, and this still works there (T).
 - **The nearest `.hermes/agents/`** counts, from the session's folder up to the top of the repository. Then your own, in `~/.hermes/agents/`. A project's agent wins over yours with the same name (T). Hermes's profiles have a folder each, but asink doesn't know them, so all of them read this one.
-- **Only what asink writes loads:** a line each for `name`, `description` and `model`, and comments. The plugin reads those lines itself, and no other YAML, so nothing can hide in a value that goes on. Other programs write `.hermes/agents/` with `tools`, and an agent that seems limited but isn't is worse than none. The error for that agent has the reason, and so does the log (T).
-- **A file that's left out still counts for its name.** Yours of that name doesn't run in its place, and of two files with one name, neither runs (T).
+- **Only what asink writes loads:** a line each for `name`, `description` and `model`, and comments. The plugin reads those lines itself, and no other YAML, so nothing can hide in a value that goes on, or after a character that ends a line only in YAML. Other programs write `.hermes/agents/` with `tools`, and an agent that seems limited but isn't is worse than none. The error for that agent has the reason, and so does the log (T).
+- **A file that's left out still counts for its name,** the file's own and the one in it, if that can be read. Yours of that name doesn't run in its place, and of two files with one name, neither runs (T). The prompt names it as off, so the AI doesn't quietly give its task to another subagent.
 - **With `delegation.profile` set,** a named agent is an error, since Hermes would run that profile with its own instructions (S).
 - **Without `delegation.backend: asink`,** the prompt lists no agents, and says how to turn them on.
 

@@ -16,28 +16,33 @@ from hermes_cli.models import parse_model_input
 
 FOLDER = ".hermes/agents"
 # The only lines that asink writes at the top of a file, but for comments. Another one, such as tools, may ask for a limit, which nothing here would keep. So this
-# reads no YAML, and a file with a line of any other form is left out. A value is a JSON string, or plain words that mean the same in YAML.
-FIELD = re.compile(r'(name|description|model): ("(?:[^"\\]|\\.)*"|\w(?:(?!: | #).)*(?<![:\s]))')
-NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
-MOST = 1024 * 1024  # characters in a file. asink reads no more than that itself
+# reads no YAML, and a file with a line of any other form is left out.
+FIELDS = ("name", "description", "model")
+UNSEEN = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")  # some end a line in YAML, so another field could follow. asink writes each as an escape
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+MOST = 1024 * 1024  # bytes in a file. asink reads no more than that itself
 OF_A_ROUTE = {"provider", "base_url", "api_key", "api_mode", "request_overrides"}  # what goes with a provider in your delegation settings, and not with another one
 logger = logging.getLogger(__name__)
 
 
-def read_agent(text):
-    """The agent that a file's text defines. An error says why it isn't one that can run just as it's written."""
-    if len(text) > MOST:
+def read_agent(data):
+    """The agent that a file's bytes define. An error says why it isn't one that can run just as it's written."""
+    if len(data) > MOST:
         raise ValueError("it's over 1 MiB")
-    parts = re.split(r"(?m)^---\n", text, maxsplit=2)  # only a line that is just ---, since a value can end in it too
+    parts = re.split(r"(?m)^---\n", re.sub(r"\r\n?", "\n", data.decode()), maxsplit=2)  # only a line that is just ---, since a value can end in it too
     if len(parts) < 3 or parts[0]:
         raise ValueError("it doesn't start with fields between two lines of ---")
+    if UNSEEN.search(parts[1]):
+        raise ValueError("its fields have a character you can't see, which may hide a limit")
     agent = {"instructions": parts[2].strip()}
     for line in parts[1].split("\n"):
         if not line or line.startswith("#"):
             continue
-        if not (field := FIELD.fullmatch(line)) or field[1] in agent:
+        key, _, value = line.partition(": ")
+        plain = re.match(r"\w", value) and not (": " in value or " #" in value or value.endswith((":", " ")))
+        if key not in FIELDS or key in agent or not (plain or value.startswith('"')):
             raise ValueError(f"asink doesn't write the line {line[:60]!r}, which may be a limit")
-        agent[field[1]] = json.loads(field[2]) if field[2].startswith('"') else field[2]
+        agent[key] = value if plain else json.loads(value)
     if not {"name", "description"} <= agent.keys() or not all(value.strip() for value in agent.values()) or not NAME.fullmatch(agent["name"]):
         raise ValueError("it needs a description, instructions, and a name of lowercase letters, digits and hyphens")
     "".join(agent.values()).encode()  # half a character, such as "\\ud800", would stop a session as it's saved
@@ -48,14 +53,15 @@ def read_folder(folder):
     """The agents in a folder, by name, and why each other one is left out, by the names it may have."""
     agents, out = {}, {}
     for path in sorted(folder.glob("*.md")):
-        names = {path.name.partition(".")[0]}
+        names = {path.name.partition(".")[0].lower()}
         try:
             if not path.is_file():  # a pipe would never end
                 raise ValueError("it isn't a file")
-            with path.open(encoding="utf-8") as file:
-                text = file.read(MOST + 1)
-            names.update(re.findall(r'(?m)^name: *"?([a-z0-9-]+)', text.partition("\n---\n")[0]))
-            agent = read_agent(text)
+            with path.open("rb") as file:
+                data = file.read(MOST + 1)
+            top = data.decode(errors="replace").lstrip("\ufeff\r\n\t ").partition("\n---")[0]
+            names.update(re.findall(r"""\bname["']?\s*:\s*["']?([\w-]+)""", top.lower()))  # in any form of YAML that's likely
+            agent = read_agent(data)
             if agent["name"] in agents.keys() | out.keys():
                 raise ValueError(f"another file there is named {agent['name']} too")
         except Exception as error:  # whatever is wrong with one, the others still work
@@ -86,11 +92,14 @@ def agents_for(cwd):
 
 def prompt(session):
     """The list of agents, for a new session's prompt."""
-    if (load_config().get("delegation") or {}).get("backend") != Agents.name:
+    if str((load_config().get("delegation") or {}).get("backend")).strip().lower() != Agents.name:  # as Hermes reads it
         return "The user's asink agents are off, so leave out `agent` in `delegate_task`. If they ask for one, tell them to run `hermes config set delegation.backend asink`, and to start a new session."
-    agents, _, waiting = agents_for(session["cwd"])
+    agents, out, waiting = agents_for(session["cwd"])
     lines = ["Some subagents here have instructions of their own. To give one a task, set `agent` to its name in that task of `delegate_task`:"] if agents else []
     lines += [f"- {name}: {' '.join(agent['description'].split())}" for name, agent in sorted(agents.items())]
+    if off := sorted(name for name in out.keys() - agents.keys() if NAME.fullmatch(name)):
+        lines.append(f"These subagents are off, since their files can't be used as they are: {', '.join(off)}. If the user asks for one, set `agent` to its name in `delegate_task` "
+                     "all the same, and tell them the error, which says why. Don't give its task to another subagent.")
     if waiting:
         lines.append("This project has agents that stay off until the user trusts it. If they ask for one, tell them to run `hermes skills trust` in the project, and to start a new session.")
     return "\n".join(lines) or "There are no agents with instructions of their own here, so leave out `agent` in `delegate_task`."

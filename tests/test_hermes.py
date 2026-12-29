@@ -3,6 +3,7 @@ uses. What asink itself writes for Hermes is tested in test_oh_my_pi_goose.py, w
 
 import importlib.util
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -139,7 +140,8 @@ def test_an_agents_model_with_a_provider_takes_none_of_the_settings_of_yours(her
     "---\nname: x\nname: x\ndescription: d\n---\nText.\n", "---\nname: x\ndescription: d\n---\n" + "x" * 1024 * 1024,
     # Ways to hide a limit: a --- that isn't a line of its own, and values that go on.
     *(f"---\nname: x\n{line}\ntools: [read]\n---\nText.\n" for line in ("description: d ---", "description: d\n# limits ---", "description: d\nmodel: m---", "description: >\n  d ---", "description: d\n--- ")),
-    *(f"---\nname: x\n{line}\n---\nText.\n" for line in ("description: d\n  tools: [read]", "description: d # tools", "description: {d: 1}", "description: d\n? tools\n: [read]", "{tools: [read]}\ndescription: d", "description: d\r  tools: x")),
+    *(f"---\nname: x\n{line.format(end)}\n---\nText.\n" for end in "\u2028\u2029\x85\x0b\t" for line in ("description: d\n# Limits{}tools: [read]", "description: d{0}tools:{0}- read")),
+    *(f"---\nname: x\n{line}\n---\nText.\n" for line in ("description: d\n  tools: [read]", 'description: "d" # tools', 'description: "d", tools: x', "description: d: x", "description:\td", "description: d:", "description: [d]", "Description: d", "description: d # tools", "description: {d: 1}", "description: d\n? tools\n: [read]", "{tools: [read]}\ndescription: d", "description: d\r  tools: x")),
     *(f"---\nname: x\ndescription: d\n{limit}\n---\nText.\n" for limit in ('tools: ["read"]', "toolsets: file", "disallowedTools: Bash", "readonly: true", "max_turns: 5")),
 ])
 def test_a_file_it_cant_run_as_written_is_left_out_with_the_reason_in_the_log(hermes, project, caplog, text):
@@ -151,17 +153,30 @@ def test_a_file_it_cant_run_as_written_is_left_out_with_the_reason_in_the_log(he
         hermes.route(agent="x")
 
 
-@pytest.mark.parametrize("name, text", [("x.md", "tools: [read]\n"), ("other.md", "tools: [read]\n"), ("x.local.md", "readonly: true\n")])
-def test_your_own_agent_never_runs_in_place_of_a_projects_that_is_left_out(hermes, home, project, name, text):  # noqa: F811
+@pytest.mark.parametrize("name, top", [
+    ("x.md", "name: x\ntools: [read]"), ("X.md", "name: other\ntools: [read]"), ("x.local.md", "name: x\nreadonly: true"),
+    *(("other.md", f"{line}\ndescription: d\ntools: [read]") for line in ("name: x", 'name: "x"', "name: 'x'", "name:\tx", "name : x", '"name": x', " name: x", "Name: x", "name: X", "name: x\xff", "name:\n  x")),
+    ("other.md", "{name: x, tools: [read]}"), ("other.md", "{description: d, 'name': 'x', tools: [read]}"),
+])
+@pytest.mark.parametrize("before", ["", "\n\n", "\ufeff", "\r\n"])
+def test_your_own_agent_never_runs_in_place_of_a_projects_that_is_left_out(hermes, home, project, name, top, before):  # noqa: F811
     write(home / ".hermes/agents/x.md", MINE.format(name="x"))
     assert hermes.route(agent="x")["label"] == "x"
-    write(project / ".hermes/agents" / name, MINE.format(name="x").replace("---\nYou", f"{text}---\nYou"))
-    with pytest.raises(hermes.refused, match="is left out: asink doesn't write the line"):
+    write(project / ".hermes/agents" / name, "")
+    (project / ".hermes/agents" / name).write_bytes(f"{before}---\n{top}\n---\nText.\n".encode().replace("\xff".encode(), b"\xff"))
+    with pytest.raises(hermes.refused, match="no agent named 'x'. .+ is left out: "):
         hermes.route(agent="x")
-    assert "- x" not in hermes.prompt()
+    assert "- x" not in hermes.prompt() and re.search(r"are off, since their files can't be used as they are: (other, )?x\.", hermes.prompt()) and NONE not in hermes.prompt()
+    (project / ".hermes/agents" / name).unlink()
     write(project / ".hermes/agents" / name, MINE.format(name="x"))  # and the other way round
     write(home / ".hermes/agents/x.md", "")
-    assert hermes.route(agent="x")["label"] == "x"
+    assert hermes.route(agent="x")["label"] == "x" and "are off" not in hermes.prompt()
+
+
+def test_a_name_in_the_text_of_one_that_is_left_out_blocks_nothing(hermes, project):
+    write(project / ".hermes/agents/x.md", MINE.format(name="x"))
+    write(project / ".hermes/agents/other.md", "---\nname: other\ntools: [read]\n---\nStart files with\nname: x\n")
+    assert hermes.route(agent="x")["label"] == "x" and "as they are: other." in hermes.prompt()
 
 
 def test_of_two_files_with_one_name_neither_runs(hermes, project):
@@ -169,13 +184,21 @@ def test_of_two_files_with_one_name_neither_runs(hermes, project):
         write(project / f".hermes/agents/{file}.md", MINE.format(name="two" if file == "two" else "one"))
     with pytest.raises(hermes.refused, match="zz.md is left out: another file there is named one too. There are: two."):
         hermes.route(agent="one")
+    assert "can't be used as they are: one, zz." in hermes.prompt()
+
+
+def test_a_name_can_be_as_long_as_asink_lets_it(hermes, project):
+    make_project(project, agent_with("", "a" * 120, "Do your job."))
+    set_tools(project, "hermes")
+    cli.sync(project)
+    assert hermes.route(agent="a" * 120)["instructions"] == "Do your job."
 
 
 def test_values_as_asink_writes_them(hermes):
     # A name ending in --- isn't the end of the fields, and a line of --- in the instructions isn't one of them.
     text = '---\n# Generated by asink\nname: a---\ndescription: "Says \\"hi\\": \\u0085 é ---"\n# For Hermes\nmodel: "custom:one:two:3b"\n---\n\ntools: [read]\n---\nEnd.\n'
     for given in (text, text.replace("\n---\n\ntools", "\n---\ntools")):
-        assert hermes.plugin.read_agent(given) == {"name": "a---", "description": 'Says "hi": \x85 é ---', "model": "custom:one:two:3b", "instructions": "tools: [read]\n---\nEnd."}
+        assert hermes.plugin.read_agent(given.encode()) == {"name": "a---", "description": 'Says "hi": \x85 é ---', "model": "custom:one:two:3b", "instructions": "tools: [read]\n---\nEnd."}
 
 
 def test_line_endings_from_windows_are_fine(hermes, project):
@@ -206,6 +229,9 @@ def test_with_project_discovery_off_a_projects_agents_dont_exist(hermes, home, p
 @pytest.mark.parametrize("config", [{}, {"delegation": None}, {"delegation": {"backend": "default"}}])
 def test_with_another_way_to_delegate_it_lists_no_agents_and_says_how_to_turn_them_on(hermes, project, config):
     write(project / ".hermes/agents/x.md", MINE.format(name="x"))
+    for backend in ("asink", " Asink "):  # as Hermes takes it
+        hermes.config = {"delegation": {"backend": backend}}
+        assert "- x: " in hermes.prompt()
     hermes.config = config
     assert "are off" in hermes.prompt() and "hermes config set delegation.backend asink" in hermes.prompt() and "- x" not in hermes.prompt()
 
