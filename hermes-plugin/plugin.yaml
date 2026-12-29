@@ -1,0 +1,8 @@
+name: asink
+version: 1.0.0
+description: Runs the agents that asink writes to .hermes/agents, each with its own instructions and model, as Hermes subagents.
+author: stevethetechguy
+homepage: https://github.com/stevethetechguy/asink-cli
+requires_hermes: ">=1.1.0"
+provides_tools: []
+provides_hooks: []

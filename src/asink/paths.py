@@ -76,6 +76,8 @@ FORMATS = {
     "goose": Format(
         ".goose/agents", fields=("# For Goose",), model=None, subfolders=False, others=(".claude/agents", ".agents/agents", ".config/goose/agents"),
     ),
+    # Hermes reads no files of agents, so this is what asink's plugin for it reads, in hermes-plugin/. It loads no file with any other field.
+    "hermes": Format(".hermes/agents", fields=("# For Hermes",), model=None, subfolders=False),
 }
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
 # The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
@@ -96,6 +98,7 @@ TOOLS = {
     "pi": ("Pi", ["pi"], []),  # it runs only extensions, in TypeScript
     "oh-my-pi": ("oh-my-pi", ["omp"], []),  # as Pi
     "goose": ("Goose", ["goose"], []),  # it runs commands, from .agents/plugins/, where asink writes nothing yet
+    "hermes": ("Hermes", ["hermes"], []),  # it runs commands, from its own settings at home, where asink writes nothing yet
 }
 READS_CLAUDE = ("grok-build", "goose")  # the tools that read Claude Code's copies too, and may ignore their limits
 # Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once

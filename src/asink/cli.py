@@ -764,7 +764,7 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
 
 
 def tool_notes(root: Path, before: list[str]) -> list[str]:
-    """For each tool you've just chosen that can't run asink in a hook, when its copies update, for Pi, that it needs an extension, for Qwen Code in a
+    """For each tool you've just chosen that can't run asink in a hook, when its copies update, for Pi and Hermes, what else they need, for Qwen Code in a
     project, that it asks you about the hook first, and for Grok Build and Goose, the agents whose limits they may ignore. before is the tools you had."""
     tools = load_config(root)
     others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
@@ -774,6 +774,9 @@ def tool_notes(root: Path, before: list[str]) -> list[str]:
     ]
     if "pi" in tools and "pi" not in before:
         notes.append("note: Pi has no agents of its own. It uses asink's copies only with an extension that adds agents, such as pi-subagents.")
+    if "hermes" in tools and "hermes" not in before:
+        trust = "" if is_home(root) else ", and hermes skills trust in this project"
+        notes.append(f"note: Hermes uses asink's copies only with asink's plugin for it. Run hermes plugins install {HERMES_PLUGIN} --enable and hermes config set delegation.backend asink once{trust}.")
     if "qwen-code" in tools and "qwen-code" not in before and not is_home(root):
         notes.append("note: Qwen Code asks you to approve asink's hook the next time you start it in this project.")
     if {"claude-code", *READS_CLAUDE} & {*tools} - {*before}:
@@ -895,6 +898,7 @@ def next_step(root: Path) -> str:
 # Upgrading asink itself, with the tool that installed it, as uv self update does.
 PYPI = "https://pypi.org/pypi/asink-cli/json"
 ISSUES = "https://github.com/stevethetechguy/asink-cli/issues"
+HERMES_PLUGIN = "stevethetechguy/asink-cli/hermes-plugin"  # as hermes plugins install takes it: a repository on GitHub, and a folder in it
 
 
 def upgrade(version: str | None = None, windows: bool = os.name == "nt") -> int:
