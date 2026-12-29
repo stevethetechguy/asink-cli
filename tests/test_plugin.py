@@ -93,19 +93,18 @@ def test_the_skill_installs_asink_as_the_docs_do():
 
 def test_the_skill_names_every_tool_and_every_word_for_can():
     [names] = re.findall(r"^The names are (.+?)\. ", TEXT, re.M)
-    # A change to the skill reaches people as soon as it's on main, so it names each tool in the release that has it, and this fails there until it does.
-    later = {"1.3.0": ["qwen-code", "kilo-code", "pi", "oh-my-pi", "goose"]}.get(project_version(), [])
-    assert re.findall(r"`([^`]+)`", names) + later == [*cli.TOOLS]
+    assert re.findall(r"`([^`]+)`", names) == [*cli.TOOLS]
     [words] = re.findall(r'add `can = \["read"\]`, with any of (.+?)\. ', TEXT)
     assert re.findall(r'`"([^`]+)"`', words) == [*WORDS]
 
 
 def test_what_the_skill_says_each_tool_can_enforce(tmp_path):
-    assert 'Claude Code can enforce every limit and Gemini CLI most. Grok Build can enforce only `can = ["read", "web"]`, and Codex, Antigravity and OpenCode none.' in TEXT
+    assert 'Claude Code can enforce every limit, and Gemini CLI and Qwen Code most. Grok Build can enforce only `can = ["read", "web"]`, and the other tools none.' in TEXT
     limits = [["read", *words] for count in range(len(WORDS) + 1) for words in itertools.combinations(WORDS, count)]
     taken = {tool: [can for can in limits if takes(tmp_path, tool, f"can = {can}") == "yes"] for tool in cli.TOOLS}
-    assert taken["claude-code"] == limits and len(limits) / 2 <= len(taken["gemini-cli"]) < len(limits)
-    assert taken["grok-build"] == [["read", "web"]] and taken["codex"] == taken["antigravity"] == taken["opencode"] == []
+    assert taken.pop("claude-code") == taken.pop("qwen-code") == limits  # but Qwen Code takes no limit together with MCP servers
+    assert len(limits) / 2 <= len(taken.pop("gemini-cli")) < len(limits) and takes(tmp_path, "qwen-code", "can = ['read']\nmcp = ['github']") != "yes"
+    assert taken.pop("grok-build") == [["read", "web"]] and len(taken) == 7 and not any(taken.values())
 
 
 def test_the_skills_steps_work_in_an_empty_project(home, monkeypatch, capsys):  # noqa: F811, home is a fixture

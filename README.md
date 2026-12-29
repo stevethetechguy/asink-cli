@@ -83,7 +83,7 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 
 **Want the same agents in several projects?** Keep them in a git repository of their own, and run `asink add https://github.com/you/my-agents` in each project. When you change one, `asink update` shows you what changed before it copies it. A folder on your computer works too, and on Windows it's the only way for now. [More on packages](https://github.com/stevethetechguy/asink-cli/blob/main/docs/packages.md).
 
-**Want your AI tool to set asink up?** In a project of your own, run `npx skills add stevethetechguy/asink-cli#v1.3.0`. It adds [a skill](https://github.com/stevethetechguy/asink-cli/blob/main/plugin/skills/asink/SKILL.md) that says when to use asink, and how.
+**Want your AI tool to set asink up?** In a project of your own, run `npx skills add stevethetechguy/asink-cli#v1.4.0`. It adds [a skill](https://github.com/stevethetechguy/asink-cli/blob/main/plugin/skills/asink/SKILL.md) that says when to use asink, and how.
 
 ## What works where
 

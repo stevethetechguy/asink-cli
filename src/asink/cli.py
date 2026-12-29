@@ -442,7 +442,7 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                             f"and may ignore its limits. Remove the link, then run {_command(root, 'sync')}."
                         )
                 agent = names.get(real.name.casefold())
-                if agent and (deep or path.parent == folder) and path.parent != written and place not in known and generated(_read(real)):
+                if agent and path.parent != written and place not in known and generated(_read(real)):
                     # The first link below the tool's folder. Never one above it, such as ~/.claude to your dotfiles, which holds far more, unless
                     # it leads to another project, whose copy this is.
                     below = [step for step in (*reversed(path.parents), path) if step != written and step.is_relative_to(folder)]

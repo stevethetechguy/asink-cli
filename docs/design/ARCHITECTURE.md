@@ -1,6 +1,6 @@
 # asink architecture
 
-How asink 1.3.0 is put together, and why, for someone about to change its code. How to use asink is in [docs/](../agents.md), what can go wrong is in the [threat model](THREAT-MODEL.md), and the plans are in [Next](#next). When the structure changes, change this page.
+How asink 1.4.0 is put together, and why, for someone about to change its code. How to use asink is in [docs/](../agents.md), what can go wrong is in the [threat model](THREAT-MODEL.md), and the plans are in [Next](#next). When the structure changes, change this page.
 
 This is the short version. The long one, with how each decision was reached, the options that lost and the tests in the real tools, is [ARCHITECTURE.md at v1.2.0](https://github.com/stevethetechguy/asink-cli/blob/v1.2.0/ARCHITECTURE.md).
 

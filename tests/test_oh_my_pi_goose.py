@@ -522,6 +522,15 @@ def test_your_yes_for_grok_build_isnt_one_for_goose(dev, asked, run):  # noqa: F
     assert not (root / ".goose/agents").exists()
 
 
+def test_choosing_grok_build_alone_says_as_little_as_before(dev, asked, run):  # noqa: F811
+    make(dev / "shop", "claude-code", "gemini-cli", "grok-build")
+    package(dev / "my-agents", TESTER)
+    run("add", "../my-agents")
+    for tools in ("claude-code,gemini-cli", "claude-code,gemini-cli,grok-build"):
+        code, out, _ = run("init", "--tools", tools)
+        assert code == 0 and "limits" not in out
+
+
 def test_an_update_that_newly_loosens_an_agent_in_goose_says_can_do_more(dev, asked, run):  # noqa: F811
     root = make(dev / "shop", "claude-code", "grok-build", "goose")
     package(dev / "my-agents", agent_with("can = ['read', 'web']\ntools = ['grok-build']"))
