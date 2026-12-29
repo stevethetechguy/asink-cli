@@ -923,8 +923,9 @@ def loose_lines(agents: list[Agent], tools: list[str]) -> dict[tuple[str, ...], 
 
 def unless_used(root: Path, loose: Collection[str], named: bool = False) -> str:
     """What to do about these tools, if one is only there because asink init starts with it. named is for a sentence that names none yet."""
-    which = "one of them" if len(loose) > 1 else _either(loose) if named else "it"
-    return f"If {"you don't use" if is_home(root) else 'nobody on this project uses'} {which}, take it out with {_command(root, 'init')}."
+    unused = "you don't use" if is_home(root) else "nobody on this project uses"
+    which = f"there's one that {unused}" if len(loose) > 1 else f"{unused} {_either(loose) if named else 'it'}"
+    return f"If {which}, take it out with {_command(root, 'init')}."
 
 
 def loose_problem(root: Path, agent: Agent, loose: list[str], tools: list[str], chosen: bool) -> str:

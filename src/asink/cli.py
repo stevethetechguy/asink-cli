@@ -765,7 +765,7 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
 
 def tool_notes(root: Path, before: list[str]) -> list[str]:
     """For each tool you've just chosen that can't run asink in a hook, when its copies update, for Pi, that it needs an extension, for Qwen Code in a
-    project, that it asks you about the hook first, and for Goose, the agents whose limits it may ignore. before is the tools you had."""
+    project, that it asks you about the hook first, and for Grok Build and Goose, the agents whose limits they may ignore. before is the tools you had."""
     tools = load_config(root)
     others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
     notes = [
@@ -776,7 +776,7 @@ def tool_notes(root: Path, before: list[str]) -> list[str]:
         notes.append("note: Pi has no agents of its own. It uses asink's copies only with an extension that adds agents, such as pi-subagents.")
     if "qwen-code" in tools and "qwen-code" not in before and not is_home(root):
         notes.append("note: Qwen Code asks you to approve asink's hook the next time you start it in this project.")
-    if "goose" in tools and {"claude-code", *READS_CLAUDE} & {*tools} - {*before}:
+    if {"claude-code", *READS_CLAUDE} & {*tools} - {*before}:
         notes += [f"note: {line}" for line in loose_lines(load_agents(root), tools).values()]
     return notes
 

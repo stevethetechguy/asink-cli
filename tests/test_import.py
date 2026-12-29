@@ -826,11 +826,12 @@ def test_agents_in_the_other_folders_that_goose_reads_get_one_line_each(home, tm
     for root, end in ((tmp_path / "project", ""), (home, " --global")):
         project(root, {ANTIGRAVITY: md(), config: md("other"), CLAUDE: md("mine")}, ["goose"])
         line = f"{{}}: Goose's other folder of agents. Move them to .goose/agents/, then run asink import{end}."
-        assert find_agents(root, ["goose"]) == ([], [line.format(".agents/agents/"), line.format(".config/goose/agents/")])  # Claude Code's are Claude Code's
+        at_home = [line.format(".config/goose/agents/")] if end else []  # the only place where Goose reads it
+        assert find_agents(root, ["goose"]) == ([], [line.format(".agents/agents/"), *at_home])  # Claude Code's are Claude Code's
         assert find_agents(root, ["codex"]) == ([], [])
         # Pi reads the first too. One line is enough, since asink then writes a copy for each.
         to = ".pi/agent/agents" if end else ".pi/agents"
-        assert find_agents(root, ["pi", "goose"])[1] == [f".agents/agents/: Pi's other folder of agents. Move them to {to}/, then run asink import{end}.", line.format(".config/goose/agents/")]
+        assert find_agents(root, ["pi", "goose"])[1] == [f".agents/agents/: Pi's other folder of agents. Move them to {to}/, then run asink import{end}.", *at_home]
 
 
 GOOSE_READS = "read Claude Code's copy, without"

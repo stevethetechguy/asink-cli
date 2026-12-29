@@ -72,7 +72,7 @@ FORMATS = {
         ".omp/agents", home=".omp/agent/agents", fields=("# For oh-my-pi",), model=None, subfolders=False,
         own_names=("task",), default="task", refuses=(("main|sub", "keeps the name {} for itself"),),
     ),
-    # It takes inherit for a model's name. In a project, it doesn't read the last of these folders.
+    # It takes inherit for a model's name.
     "goose": Format(
         ".goose/agents", fields=("# For Goose",), model=None, subfolders=False, others=(".claude/agents", ".agents/agents", ".config/goose/agents"),
     ),
@@ -233,7 +233,8 @@ def _copy_folders(root: Path, tools: Collection[str] | None = None) -> tuple[str
 def read_folders(root: Path, fmt: str) -> list[str]:
     """Where a tool reads its agents in a format: the folder of its copies, then its older names, if the tool still reads those, then any others."""
     form, (top, _, name) = FORMATS[fmt], _at(root, FORMATS[fmt].folder).rpartition("/")
-    return [*dict.fromkeys(f"{above}/{folder}" for above in (top, *form.tops) for folder in (name, *form.older)), *form.others]
+    others = [folder for folder in form.others if is_home(root) or not folder.startswith(".config/")]  # which it reads only in your home folder
+    return [*dict.fromkeys(f"{above}/{folder}" for above in (top, *form.tops) for folder in (name, *form.older)), *others]
 
 
 def _copy_path(root: Path, fmt: str, stem: str) -> str:

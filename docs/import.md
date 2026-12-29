@@ -47,6 +47,7 @@ An agent is checked already if it would keep every limit it has. Read the line o
 | `in Grok Build it gives no shell today, and would` | The `grok` command line reads `.claude/agents/` too, and there `Bash(git *)` gives no commands at all. asink writes `Bash`, which gives all of them. |
 | `in Grok Build it starts no agents today, and would` | The `grok` command line lets an agent with `Agent(worker)` start none. asink writes `Agent`, which lets it start any. |
 | `sandbox_mode = "read-only" does nothing in Codex today, and would go` | The same, in Codex. The line says how to get that limit from asink. |
+| `tools does nothing in Goose today, and would go` | The same, in Goose, which ignores every limit in an agent's file. |
 | `Grok Build would also read Claude Code's copy, without all its limits` | Grok Build reads `.claude/agents/` too, and this agent wasn't there before. Goose does too, and gets a line like this one: `Goose would also read Claude Code's copy, without any of its limits`. |
 | `would be a subagent only, not a main agent too` | In OpenCode and Kilo Code, `mode: all` lets you pick the agent for a whole session too. asink writes only subagents. |
 

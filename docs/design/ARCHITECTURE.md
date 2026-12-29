@@ -142,7 +142,7 @@ An agent's `can`, `mcp` and `readonly` become settings that the tool enforces. I
 - **Kilo Code fills in `{env:NAME}` and `{file:path}`** in an agent's instructions, or doesn't load the agent. So such text is an error there (`fills` in `FORMATS`), and no other (OS11).
 - **Pi takes no agent with a limit** (OS12). An extension runs its agents, and asink can't see which one. One of the two tested keeps an exact list of tools, and the other adds every MCP server's.
 - **oh-my-pi and Goose take no agent with a limit either** (OS13). In oh-my-pi, every tool that an extension adds stays on. Goose ignores every limit.
-- **Grok Build and Goose read Claude Code's copies too** (`READS_CLAUDE`), so an agent that goes to Claude Code and not to them turns up there without all its limits (`loose_in`). A package's agent needs your yes, or your `tools`, for that. For your own, a note names them if you use Goose. For Grok Build alone, only the docs say it.
+- **Grok Build and Goose read Claude Code's copies too** (`READS_CLAUDE`), so an agent that goes to Claude Code and not to them turns up there without all its limits (`loose_in`). A package's agent needs your yes, or your `tools`, for that. It counts for both, since `tools` says where a copy goes and not who else reads it, so `init` names the agent when you choose either one, and `check` always does. For your own, a note names them if you use Goose. For Grok Build alone, only the docs say it.
 - **Qwen Code keeps an exact list, but takes no `mcp` with it** (OS8). It gives an agent a server's tool only by its full name, which asink can't know. A name or instructions it loads no agent with (`refuses` and `shortest` in `FORMATS`) are an error, since it says nothing itself.
 - **An empty list is never written,** since in Qwen Code and Grok Build it means every tool.
 - **`can = ["agents"]`** lets an agent start others, in Claude Code and Qwen Code only. A started agent has its own limits, not its parent's. The docs and the threat model say so.
@@ -299,7 +299,7 @@ What a package is and how people use one is in [docs/packages.md](../packages.md
 
 | # | Rule |
 |---|---|
-| S1 | In Grok Build, which reads Claude Code's copy too, a limited agent may have no limits. So one from a package is an error there until your own `tools` settles it. `add` and `update` write that line once you've said yes. The package's own `tools` doesn't count. |
+| S1 | In Grok Build and Goose, which read Claude Code's copy too, a limited agent may have no limits. So one from a package is an error with either until your own `tools` settles it, for both. `add` and `update` write that line once you've said yes. The package's own `tools` doesn't count. |
 | S2 | One function shows all of a package's text. Every row of it starts with `+`, `-` or a space, and nothing is masked. A package with what may be a key is refused whole, so what's copied is what you saw. |
 | S3 | A network path is refused before anything opens it: first the text of `path`, then each link on the way. On Windows, opening one can sign you in to another computer. |
 | S4 | A project chooses the names in `[packages]` and the lock, so each is checked before it becomes a path. A package's text is removed only if it matches the lock. |

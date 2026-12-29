@@ -18,7 +18,7 @@ BEFORE = ("claude-code", "codex", "gemini-cli", "grok-build", "antigravity", "op
 NAMES = {"oh-my-pi": "oh-my-pi", "goose": "Goose"}
 FOLDERS = {"oh-my-pi": (".omp/agents", ".omp/agent/agents"), "goose": (".goose/agents", ".goose/agents")}  # in a project, and in your home folder
 CANT = {"oh-my-pi": "oh-my-pi can't keep an agent off the tools that extensions add", "goose": "Goose can't keep an agent to any limits"}
-OTHERS = (".claude/agents", ".agents/agents", ".config/goose/agents")  # where else Goose reads agents
+OTHERS = (".claude/agents", ".agents/agents", ".config/goose/agents")  # where else Goose reads agents, the last only at home
 GOOSE_READS = "Without its own copy, Goose can still load x's Claude Code copy, without any of its limits."
 BOTH_READ = "Without their own copies, Grok Build and Goose can still load x's Claude Code copy, without all its limits."
 LIMITED = agent_with("can = ['read']\ntools = ['claude-code']")
@@ -196,8 +196,7 @@ LINKS = [  # the tool, the owner of the copy, a link, where it leads, and as wha
 ]
 
 
-@pytest.mark.parametrize("given", [False, True])
-@pytest.mark.parametrize("tool, owner, link, to, found", LINKS)
+@pytest.mark.parametrize("tool, owner, link, to, found, given", [(*case, given) for case in LINKS for given in (False, True) if given or ".config" not in case[4]])
 def test_a_limited_agent_that_the_tool_would_find_through_a_link(home, tmp_path, tool, owner, link, to, found, given):  # noqa: F811
     root = home if given else tmp_path / "project"
     link, to, found = (rel.replace(*FOLDERS["oh-my-pi"]) if given else rel for rel in (link, to, found))
@@ -263,13 +262,12 @@ def test_a_link_to_a_network_in_their_folders_matters_only_once_you_choose_it(tm
 
 
 @pytest.mark.parametrize("place", [".config/goose", ".config/goose/agents", ".config/goose/agents/x.md"])
-def test_a_link_to_a_network_in_another_folder_that_goose_reads(tmp_path, away, place):  # noqa: F811
+def test_a_link_to_a_network_where_goose_reads_only_at_home_is_left_alone_in_a_project(tmp_path, away, place):  # noqa: F811
     root = upgraded(tmp_path, LIMITED)
     link_away(root, place, "itself", away)
+    set_tools(root, *BEFORE, "goose")
     with opens_of(away) as opened:
-        assert cli.sync(root) == cli.check(root) == cli.init(root) == []
-        set_tools(root, *BEFORE, "goose")
-        assert re.search(LEADS_AWAY, error_of(cli.sync, root)).group(1) == place
+        assert cli.sync(root) == cli.check(root) == []
     assert opened == []
 
 
@@ -360,7 +358,7 @@ def test_a_link_at_home_to_another_projects_copies_is_left_alone_until_you_choos
 
 
 def test_the_folders_goose_reads(home, tmp_path):  # noqa: F811
-    assert paths.read_folders(tmp_path, "goose") == paths.read_folders(home, "goose") == [".goose/agents", *OTHERS]
+    assert paths.read_folders(home, "goose") == [".goose/agents", *OTHERS] and paths.read_folders(tmp_path, "goose") == [".goose/agents", *OTHERS[:2]]
     assert paths.read_folders(tmp_path, "omp") == [".omp/agents"] and paths.read_folders(home, "omp") == [".omp/agent/agents"]
 
 
@@ -409,8 +407,8 @@ def test_another_projects_copy_of_a_limited_agent_names_the_link_and_not_the_fil
 # Beside Claude Code: Goose reads its copies, as Grok Build does.
 
 
-READERS = [  # your tools, those of them that ignore the limits of Claude Code's copy, in a note and in a question, and what a note says to take out
-    (("claude-code", "goose"), "Goose, which also reads", "it"), (("claude-code", "gemini-cli", "grok-build", "goose"), "Grok Build or Goose, which also read", "one of them"),
+READERS = [  # your tools, those of them that ignore the limits of Claude Code's copy, in a note, and which one it says to take out
+    (("claude-code", "goose"), "Goose, which also reads", "{} it"), (("claude-code", "gemini-cli", "grok-build", "goose"), "Grok Build or Goose, which also read", "there's one that {}"),
 ]
 
 
@@ -429,10 +427,11 @@ def test_your_own_limited_agents_get_one_note(home, tmp_path, monkeypatch, capsy
         assert cli.main(["init", *end.split(), "--tools", ",".join(tools)]) == 0
         assert [said for said in capsys.readouterr().out.splitlines() if "limits" in said] == expected
     lines, ok = cli.report(root)
-    assert ok and notes(lines) == [f"note   {line} If {unused} {them}, take it out with asink init{end}."]
+    them = them.format(unused)
+    assert ok and notes(lines) == [f"note   {line} If {them}, take it out with asink init{end}."]
     write(root / ".asink/agents.toml", LIMITED)
     cli.sync(root)
-    assert notes(cli.report(root)[0]) == [f"note   x may have no limits in {who} Claude Code's copy. If {unused} {them}, take it out with asink init{end}."]
+    assert notes(cli.report(root)[0]) == [f"note   x may have no limits in {who} Claude Code's copy. If {them}, take it out with asink init{end}."]
 
 
 @pytest.mark.parametrize("before, after", [(["goose"], ["claude-code", "goose"]), (["claude-code", "goose"], ["claude-code", "goose", "grok-build"])])
@@ -480,7 +479,7 @@ def test_a_packages_limited_agent_needs_your_yes(dev, asked, run, tools, limit, 
     root = make(dev / "shop", *tools)
     package(dev / "my-agents", agent_with(limit), agent_with("", "fine"))
     several = " and " in names
-    take_out = f"If nobody on this project uses {'one of them' if several else 'it'}, take it out with asink init."
+    take_out = f"If {"there's one that nobody on this project uses" if several else 'nobody on this project uses it'}, take it out with asink init."
     asked["answer"] = False
     before = snapshot(dev)
     assert run("add", "../my-agents")[0] == 0 and snapshot(dev) == before
@@ -504,16 +503,16 @@ def test_a_packages_limited_agent_from_before_is_an_error_until_you_say_so(dev, 
     listed = str(goes).replace("'", '"')
     end = (f"put tools = {listed} in [agents.x], with from = \"my-agents\". If it isn't, list the agents you want in [packages.my-agents]'s agents, without x.")
     start = f".asink/agents.toml: {names} would read Claude Code's copy of x, from my-agents, and may ignore its limits. "
-    one = "one of them" if " and " in names else names
-    assert error_of(cli.sync, root) == f"{start}If nobody on this project uses {one}, take it out with asink init. If somebody does, and that's fine, {end}"
+    one = "there's one that nobody on this project uses" if " and " in names else f"nobody on this project uses {names}"
+    assert error_of(cli.sync, root) == f"{start}If {one}, take it out with asink init. If somebody does, and that's fine, {end}"
     assert error_of(lambda root: cli.init(root, [*tools]), root) == f"{start}If that's fine, {end}" and snapshot(root) == before
     write(root / ".asink/agents.toml", (root / ".asink/agents.toml").read_text() + f'\n[agents.x]\ntools = {listed}\nfrom = "my-agents"\n')
     cli.sync(root)
     assert (root / ".claude/agents/x.md").exists() and not (root / ".goose").exists() and cli.check(root) == []
 
 
-def test_your_yes_for_grok_build_isnt_one_for_goose(dev, asked, run):  # noqa: F811
-    # But your tools say where it goes, so choosing Goose is no error. It's in a note, at once.
+def test_your_yes_for_grok_build_counts_for_goose_too_but_init_says_so(dev, asked, run):  # noqa: F811
+    # Your tools say where it goes, so choosing Goose is no error. It's in a note, at once.
     root = make(dev / "shop", "claude-code", "gemini-cli", "grok-build")
     package(dev / "my-agents", TESTER)
     run("add", "../my-agents")
@@ -522,13 +521,15 @@ def test_your_yes_for_grok_build_isnt_one_for_goose(dev, asked, run):  # noqa: F
     assert not (root / ".goose/agents").exists()
 
 
-def test_choosing_grok_build_alone_says_as_little_as_before(dev, asked, run):  # noqa: F811
-    make(dev / "shop", "claude-code", "gemini-cli", "grok-build")
+@pytest.mark.parametrize("first, then", [("goose", "grok-build"), ("grok-build", "goose")])
+def test_a_yes_for_one_of_the_two_never_loosens_an_agent_in_the_other_in_silence(dev, asked, run, first, then):  # noqa: F811
+    make(dev / "shop", "claude-code", "gemini-cli", first)
     package(dev / "my-agents", TESTER)
     run("add", "../my-agents")
-    for tools in ("claude-code,gemini-cli", "claude-code,gemini-cli,grok-build"):
-        code, out, _ = run("init", "--tools", tools)
-        assert code == 0 and "limits" not in out
+    line = "note: tester may have no limits in {}, which also reads Claude Code's copy."
+    for tools, expected in (([], []), ([then], [line.format(paths.TOOLS[then][0])]), ([then], [])):  # once, when you choose it
+        code, out, _ = run("init", "--tools", ",".join(["claude-code", "gemini-cli", *tools]))
+        assert code == 0 and [said for said in out.splitlines() if "limits" in said] == expected
 
 
 def test_an_update_that_newly_loosens_an_agent_in_goose_says_can_do_more(dev, asked, run):  # noqa: F811
