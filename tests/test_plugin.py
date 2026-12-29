@@ -93,15 +93,13 @@ def test_the_skill_installs_asink_as_the_docs_do():
 
 def test_the_skill_names_every_tool_and_every_word_for_can():
     [names] = re.findall(r"^The names are (.+?)\. ", TEXT, re.M)
-    # A change to the skill reaches people as soon as it's on main, so it names OpenCode in the release that has it, and this fails there until it does.
-    later = ["opencode"] if project_version() == "1.2.0" else []
-    assert re.findall(r"`([^`]+)`", names) + later == [*cli.TOOLS]
+    assert re.findall(r"`([^`]+)`", names) == [*cli.TOOLS]
     [words] = re.findall(r'add `can = \["read"\]`, with any of (.+?)\. ', TEXT)
     assert re.findall(r'`"([^`]+)"`', words) == [*WORDS]
 
 
 def test_what_the_skill_says_each_tool_can_enforce(tmp_path):
-    assert 'Claude Code can enforce every limit and Gemini CLI most. Grok Build can enforce only `can = ["read", "web"]`, and Codex and Antigravity none.' in TEXT
+    assert 'Claude Code can enforce every limit and Gemini CLI most. Grok Build can enforce only `can = ["read", "web"]`, and Codex, Antigravity and OpenCode none.' in TEXT
     limits = [["read", *words] for count in range(len(WORDS) + 1) for words in itertools.combinations(WORDS, count)]
     taken = {tool: [can for can in limits if takes(tmp_path, tool, f"can = {can}") == "yes"] for tool in cli.TOOLS}
     assert taken["claude-code"] == limits and len(limits) / 2 <= len(taken["gemini-cli"]) < len(limits)

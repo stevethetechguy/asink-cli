@@ -1,6 +1,6 @@
 # More hooks
 
-What's designed for hooks and not built. asink 1.2.0 has the first step: in your home folder, on macOS and Linux, a `before-tool` hook for `shell` that can block a command. How that works is in [ARCHITECTURE.md](ARCHITECTURE.md#hooks), and all of its rules hold for the rest.
+What's designed for hooks and not built. asink has the first step: in your home folder, on macOS and Linux, a `before-tool` hook for `shell` that can block a command. How that works is in [ARCHITECTURE.md](ARCHITECTURE.md#hooks), and all of its rules hold for the rest.
 
 | Step | What | What it needs |
 |---|---|---|
