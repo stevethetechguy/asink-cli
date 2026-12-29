@@ -22,7 +22,8 @@ All five read `.agents/skills/` (D), so skills need no code. Sizes are estimates
 
 | Tool | Why |
 |---|---|
-| OpenClaw, Hermes, DeepSeek Harness | Among the most used, but they read no agent files. OpenClaw keeps agents in one settings file at home. Hermes starts a helper from a goal, not a file. DeepSeek Harness has presets in a plugin's settings, and is a preview. (D, S) |
+| OpenClaw | The most starred of all, 397,000. It reads no agent files, but it has agents, as entries in its settings at home, each with a folder for its instructions. asink could write those, and limits would hold (T). But it would change how a person's own assistant is set up, its main agent isn't told what a helper is for, and a project can't have any (T). So not now: see [openclaw.md](openclaw.md). |
+| Hermes, DeepSeek Harness | Among the most used, but they read no agent files. Hermes starts a helper from a goal, not a file. DeepSeek Harness has presets in a plugin's settings, and is a preview. (D, S) |
 | Crush, Aider, Zed | No agent files (D) |
 | Goose, OpenHands | They already get copies: Goose reads `.claude/agents/`, but ignores the limits there (T), and OpenHands reads `.agents/agents/` (D). |
 | Kimi Code | The sixth. It already reads `.agents/agents/`, Antigravity's copies, and could keep limits exactly (D). |
