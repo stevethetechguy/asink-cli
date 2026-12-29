@@ -95,6 +95,19 @@ def test_a_link_that_makes_opencodes_two_folders_one_is_fine(tmp_path, link, to)
     assert f"removed {FOLDER}/demo-qa.md" in cli.sync(root) and not any(path.is_file() for path in (root / ".opencode").rglob("*"))
 
 
+def test_a_link_that_brings_another_tools_copies_to_opencodes_older_folder_is_an_error_at_once(tmp_path):
+    # Though that folder isn't there yet.
+    root = make_project(tmp_path, QA)
+    set_tools(root, "claude-code", "opencode")
+    symlink(root / ".claude/agents", root / ".opencode/agent")
+    before = snapshot(root)
+    said = error_of(cli.sync, root)
+    assert said == "OpenCode may read .opencode/agent/demo-qa.md, in its older folder, instead of asink's copy of that agent. Remove the link .claude/agents, then run asink sync."
+    assert snapshot(root) == before
+    (root / ".claude/agents").unlink()
+    assert len(cli.sync(root)) == 2 and cli.sync(root) == cli.check(root) == []
+
+
 @pytest.mark.parametrize("link, to", [(".opencode/agent", ".claude/agents"), (".opencode/agent/demo-qa.md", ".claude/agents/demo-qa.md")])
 def test_a_link_from_opencodes_older_folder_to_another_copy_is_an_error_at_once(tmp_path, link, to):
     root = make_project(tmp_path, QA)
@@ -495,7 +508,7 @@ def test_a_link_at_home_to_another_projects_copies_is_left_alone_until_you_choos
     assert cli.sync(home) == ["wrote .claude/agents/demo-builder.md"] and cli.check(home) == [] and snapshot(other) == before
 
 
-def test_each_tool_after_the_first_five_has_a_line_that_tells_its_copies_from_other_tools():
+def test_each_tool_after_the_first_five_has_lines_that_tell_its_copies_from_other_tools():
     forms = {fmt: {*form.fields} for fmt, form in paths.FORMATS.items()}
     for later in (fmt for tool, (_, formats, _) in paths.TOOLS.items() if tool not in FIRST for fmt in formats):
-        assert forms[later] - {line for fmt, lines in forms.items() if fmt != later for line in lines}, later
+        assert forms[later] and forms[later] not in [lines for fmt, lines in forms.items() if fmt != later], later

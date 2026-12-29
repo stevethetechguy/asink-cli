@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Packages](packages.md) · [Open models](open-models.md) · [Every project](global.md) · **Skills** · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
-A skill is a folder with a `SKILL.md`: a name, a description, instructions, and any files they need. By their docs, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode and Qwen Code read skills from `.agents/skills/`, some only once you trust the folder. Claude Code reads only `.claude/skills/`. So keep yours in `.agents/skills/<name>/`, and asink copies them for Claude Code once you add this to `.asink/agents.toml`:
+A skill is a folder with a `SKILL.md`: a name, a description, instructions, and any files they need. By their docs, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code and Kilo Code read skills from `.agents/skills/`, some only once you trust the folder. Claude Code reads only `.claude/skills/`. So keep yours in `.agents/skills/<name>/`, and asink copies them for Claude Code once you add this to `.asink/agents.toml`:
 
 ```toml
 [skills]

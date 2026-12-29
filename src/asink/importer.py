@@ -13,7 +13,7 @@ from pathlib import Path
 from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home, read_folders
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, OWN_NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
+    ANTIGRAVITY_MODELS, DOES, FILLS, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, OWN_NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
     problems_in, refusal,
 )
 
@@ -32,6 +32,7 @@ HARMLESS = {
     "antigravity": set(),
     "opencode": {"color", "temperature"},
     "qwen": {"color", "mcpServers"},
+    "kilo": {"color", "temperature"},
 }
 LOOSE_SANDBOXES = ("workspace-write", "danger-full-access")  # the sandbox_mode of an agent that nobody meant to limit. Codex ignores the field anyway.
 # Fields that look like limits, but that the tool ignores.
@@ -70,7 +71,7 @@ MCP_TOOL = {"claude": re.compile(r"mcp__(.+?)(?:__(.+))?"), "gemini": re.compile
 # A tool's name in a list. Claude Code splits text at commas and spaces too, but not in brackets.
 TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.compile(r"[\w*.-]+"), "qwen": re.compile(r"[\w*.-]+")}
 TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"], "qwen": TOOL_NAME["qwen"]}
-OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2
+OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2, or Kilo Code
 NAME_LINE = re.compile(rb"""^[ \t]*["']?name["']?[ \t]*[:=][ \t]*["']?([\w-]+)""", re.MULTILINE)
 
 
@@ -131,7 +132,7 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
                     raise ValueError("is a link, and asink takes only a file. Put the file itself there.")
                 if len(data) > MOST_SOURCE:
                     raise ValueError("is over 1 MiB, more than asink reads.")
-                originals.append(Original(rel, tool, data, mode & 0o777, *_convert(tool, fmt, path.stem, _named(rel), data, tools)))
+                originals.append(Original(rel, tool, data, mode & 0o777, *_convert(tool, fmt, path.stem, _named(rel), data, tools, is_home(root))))
             except (OSError, ValueError) as error:
                 if found := NAME_LINE.search(data):
                     claimed.add((tool, found[1].decode("utf-8", "replace")))
@@ -143,7 +144,9 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
         with contextlib.suppress(OSError, ValueError):  # it isn't there, or a link takes it out of the project
             place = _inside(root, older)
             if (place.stat().st_dev, place.stat().st_ino) not in shared and any(place.glob("**/*.md")):  # not a folder read above, through a link
-                left.append(f"{older}/: {TOOLS[tool][0]}'s older folder. Move its agents to {_at(root, FORMATS[fmt].folder)}/, then run {_command(root, 'import')}.")
+                main = older.endswith(("modes", "mode"))  # whatever an agent there says
+                does = "older folder of main agents, which asink can't copy. To share one, give it the line mode: subagent, and move it" if main else "older folder. Move its agents"
+                left.append(f"{older}/: {TOOLS[tool][0]}'s {does} to {_at(root, FORMATS[fmt].folder)}/, then run {_command(root, 'import')}.")
     for folders in shared.values():
         if len(folders) > 1 and any(original.rel.rpartition("/")[0] in folders for original in originals):  # replacing one would replace the other
             raise ValueError(f"{' and '.join(folders)} are one folder, through a link, so asink can't import from them. Remove the link, then run {_command(root, 'import')}.")
@@ -241,7 +244,7 @@ def _alike(one: Agent, other: Agent) -> bool:
 # Reading an agent's file. Whatever asink can't read for sure is an error that says why, and the file is left out.
 
 
-def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: list[str]) -> tuple[Agent, list[str], list[str]]:
+def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: list[str], home: bool) -> tuple[Agent, list[str], list[str]]:
     """The agent that a file makes, what it could do that it can't now or would lose, and what goes that it can do no more without."""
     try:
         text = data.decode("utf-8-sig").replace("\r\n", "\n")
@@ -252,11 +255,11 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         body = fields.pop("developer_instructions", None)
     else:
         _check_text(where, data)  # the whole file, so the line it gives is the file's own
-        if fmt == "opencode" and (limit := OPENCODE_LIMIT.search(text.partition("\n---\n")[0])):  # first, since most take several lines
-            raise ValueError(f"sets {limit[1]}, a limit that asink can't keep in OpenCode, so asink leaves it there.")
+        if fmt in ("opencode", "kilo") and (limit := OPENCODE_LIMIT.search(text.partition("\n---\n")[0])):  # first, since most take several lines
+            raise ValueError(f"sets {limit[1]}, a limit that asink can't keep in {TOOLS[tool][0]}, so asink leaves it there.")
         fields, body = _frontmatter(text)
     said = {"name": fields.pop("name", None), "description": fields.pop("description", None), "instructions": body}
-    if fmt in ("cursor", "opencode") and not said["name"]:
+    if fmt in ("cursor", "opencode", "kilo") and not said["name"]:
         said["name"] = stem
     for key, value in said.items():
         if not isinstance(value, str) or not value.strip():
@@ -271,7 +274,7 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
         raise ValueError(f"changes {TOOLS[tool][0]}'s own agent {name}, so asink leaves it there.")
     if fmt == "gemini" and fields.pop("kind", "local") != "local":
         raise ValueError("is a remote agent, which asink can't copy.")
-    mode = fields.pop("mode", None) if fmt == "opencode" else "subagent"
+    mode = fields.pop("mode", None) if fmt in ("opencode", "kilo") else "subagent"
     if mode not in ("subagent", "all"):
         raise ValueError("doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.")
     changes, without, model, readonly, can, mcp = [], [], fields.pop("model", None), False, None, None
@@ -304,12 +307,14 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
     try:
         section = _section(agent)
         section.encode()
-        agent = parse_agents(section)[0]  # by the rules agents.toml has
+        agent = replace(parse_agents(section)[0], home=home)  # by the rules agents.toml has
     except UnicodeEncodeError:
         raise ValueError("has half of a character, written as an escape. Take it out.") from None
     except ValueError as error:
         raise ValueError(problems_in(error)[0].removeprefix(f"{SOURCE}: ").removeprefix(f"[agents.{_safe(_short(name))}]: ")) from None
-    if why := refusal(tool, agent):
+    if (why := refusal(tool, agent)) == FILLS:
+        raise ValueError(f"{TOOLS[tool][0]} {why}, and asink can't, so asink leaves it there.")
+    if why:
         raise ValueError(f"isn't loaded by {TOOLS[tool][0]}, which {why}. Change that there, then run asink import.")
     return agent, changes, without
 

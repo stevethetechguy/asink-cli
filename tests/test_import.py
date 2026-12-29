@@ -17,8 +17,8 @@ from asink.source import parse_agents
 
 ALL = tuple(cli.TOOLS)
 SAVED = ".asink/imported"
-CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN = (
-    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen")
+CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN, KILO = (
+    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen", "kilo")
 )
 
 
@@ -510,7 +510,7 @@ def test_every_tool_has_its_own_list_of_fields():
 def test_readonly_in_grok_build(tmp_path, rel):
     agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"))
     assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build", "qwen-code")
-    assert "read-only, so not in Codex, Antigravity, OpenCode" in line
+    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code; " in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
         assert one(tmp_path, rel, md(fields=f"readonly: {unclear}"))[0] is None
@@ -585,39 +585,53 @@ def test_a_remote_gemini_agent_is_left_out(tmp_path):
     assert "is a remote agent" in one(tmp_path, GEMINI, md(fields="kind: remote"))[2]
 
 
-# OpenCode's.
+# OpenCode's, and Kilo Code's, which have the same form.
 
 
-def test_an_opencode_agent_is_imported_with_its_model(tmp_path, monkeypatch, asked):
+BOTH = pytest.mark.parametrize("rel, tool, name", [(OPENCODE, "opencode", "OpenCode"), (KILO, "kilo-code", "Kilo Code")])
+
+
+@BOTH
+def test_an_opencode_agent_is_imported_with_its_model(tmp_path, monkeypatch, asked, rel, tool, name):
     original = md(fields="mode: subagent\nmodel: ollama/gpt-oss:20b")
-    root = project(tmp_path, {OPENCODE: original}, ("claude-code", "opencode"))
+    root = project(tmp_path, {rel: original}, ("claude-code", tool))
     monkeypatch.chdir(root)
     assert cli.main(["import"]) == 0
-    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  from {OPENCODE}"}
+    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  from {rel}"}
     [agent] = parse_agents((root / ".asink/agents.toml").read_text())
-    assert (agent.model, agent.tools, agent.instructions) == ({"opencode": "ollama/gpt-oss:20b"}, (), "Review it.\n")
-    assert (root / SAVED / OPENCODE).read_text() == original and "\nmode: subagent\nmodel: \"ollama/gpt-oss:20b\"\n---\n" in (root / OPENCODE).read_text()
+    assert (agent.model, agent.tools, agent.instructions) == ({tool: "ollama/gpt-oss:20b"}, (), "Review it.\n")
+    assert (root / SAVED / rel).read_text() == original
+    assert "".join(f"\n{line}" for line in paths.FORMATS[paths.TOOLS[tool][1][0]].fields) + "\nmodel: \"ollama/gpt-oss:20b\"\n---\n" in (root / rel).read_text()
     assert "\nmodel: inherit\n" in (root / CLAUDE).read_text() and check(root) == []
 
 
+@BOTH
 @pytest.mark.parametrize("fields", ["", "mode: primary", "mode:", "mode: Subagent"])
-def test_a_main_agent_of_opencodes_is_left_out(tmp_path, fields):
-    assert one(tmp_path, OPENCODE, md(fields=fields)) == (
+def test_a_main_agent_of_opencodes_is_left_out(tmp_path, fields, rel, tool, name):
+    assert one(tmp_path, rel, md(fields=fields)) == (
         None, False,
-        f"{OPENCODE}: doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.",
+        f"{rel}: doesn't say mode: subagent, so it's a main agent, which asink can't copy. To share it, give it that line there, then run asink import.",
     )
 
 
-def test_an_opencode_agent_that_can_be_a_main_one_too_isnt_checked(tmp_path):
-    agent, checked, line = one(tmp_path, OPENCODE, md(fields="mode: all"))
-    assert agent.name == "reviewer" and not checked and line == f"would be a subagent only, not a main agent too; from {OPENCODE}"
+@BOTH
+def test_an_opencode_agent_that_can_be_a_main_one_too_isnt_checked(tmp_path, rel, tool, name):
+    agent, checked, line = one(tmp_path, rel, md(fields="mode: all"))
+    assert agent.name == "reviewer" and not checked and line == f"would be a subagent only, not a main agent too; from {rel}"
 
 
+@BOTH
+def test_an_opencode_agent_without_a_name_has_its_files(tmp_path, rel, tool, name):
+    agent, checked, _ = one(tmp_path, rel, "---\ndescription: Reviews.\nmode: subagent\ncolor: red\n---\nReview it.\n")
+    assert agent.name == "reviewer" and checked
+
+
+@BOTH
 @pytest.mark.parametrize("field", ["permission", "permissions", "tools"])
 @pytest.mark.parametrize("limit", [": deny", ": {edit: deny}", ":\n  edit: deny", ":\n  - action: edit\n    effect: deny"])
-def test_an_opencode_agent_with_limits_is_left_out(tmp_path, field, limit):
-    assert one(tmp_path, OPENCODE, md(fields=f"mode: subagent\n{field}{limit}")) == (
-        None, False, f"{OPENCODE}: sets {field}, a limit that asink can't keep in OpenCode, so asink leaves it there.",
+def test_an_opencode_agent_with_limits_is_left_out(tmp_path, field, limit, rel, tool, name):
+    assert one(tmp_path, rel, md(fields=f"mode: subagent\n{field}{limit}")) == (
+        None, False, f"{rel}: sets {field}, a limit that asink can't keep in {name}, so asink leaves it there.",
     )
 
 
@@ -668,6 +682,40 @@ def test_agents_with_the_names_of_opencodes_own(tmp_path):
     assert {one.agent.name: (one.agent.tools, one.checked, one.line.partition("; from")[0]) for one in found} == {
         name: (("claude-code",), True, "not in OpenCode, which keeps its own") for name in ("plan", "build")
     }
+
+
+def test_agents_in_kilo_codes_older_folders_get_a_line_each(home, tmp_path):  # noqa: F811
+    main = ("modes", "mode")
+    for root, top, tops, command in ((tmp_path / "project", ".kilo", (".kilo", ".kilocode"), "asink import"), (home, ".config/kilo", (".config/kilo", ".kilo", ".kilocode"), "asink import --global")):
+        older = [folder for folder in (f"{above}/{name}" for above in tops for name in ("agents", "agent", *main)) if folder != f"{top}/agents"]
+        project(root, {f"{folder}/reviewer.md": md(fields="mode: subagent") for folder in older}, ["claude-code", "kilo-code"])
+        assert find_agents(root, ["claude-code", "kilo-code"]) == ([], [
+            f"{folder}/: Kilo Code's older folder" + (" of main agents, which asink can't copy. To share one, give it the line mode: subagent, and move it" if folder.endswith(main) else ". Move its agents")
+            + f" to {top}/agents/, then run {command}." for folder in older
+        ])
+        assert find_agents(root, ["claude-code"]) == ([], [])
+
+
+def test_agents_that_kilo_code_doesnt_take(home, tmp_path):  # noqa: F811
+    root = project(tmp_path / "project", {
+        ".kilo/agents/code.md": md("code", "mode: subagent"), ".kilo/agents/constructor.md": md("constructor", "mode: subagent"),
+        ".kilo/agents/reviewer.md": md(fields="mode: subagent", text="Use {file:notes.md}.\n"),
+        ".claude/agents/build.md": md("build"), ".claude/agents/asker.md": md("asker", text="Use {env:TOKEN}.\n"), ".claude/agents/fine.md": md("fine", text="Use ${env:TOKEN}.\n"),
+    }, ("claude-code", "kilo-code"))
+    found, left = find_agents(root, ["claude-code", "kilo-code"])
+    assert left == [
+        ".kilo/agents/code.md: changes Kilo Code's own agent code, so asink leaves it there.",
+        ".kilo/agents/constructor.md: isn't loaded by Kilo Code, which stops with an error at the name constructor. Change that there, then run asink import.",
+        ".kilo/agents/reviewer.md: Kilo Code fills in text such as {env:NAME} and {file:path}, and asink can't, so asink leaves it there.",
+    ]
+    assert {one.agent.name: (one.agent.tools, one.checked, one.line.partition("; from")[0]) for one in found} == {
+        "build": (("claude-code",), True, "not in Kilo Code, which keeps its own"),
+        "asker": (("claude-code",), True, "not in Kilo Code, which fills in text such as {env:NAME} and {file:path}"),
+        "fine": ((), True, "from .claude/agents/fine.md"),
+    }
+    project(home, {".claude/agents/fine.md": md("fine", text="Use ${env:TOKEN}.\n")}, ("claude-code", "kilo-code"))
+    [fine], left = find_agents(home, ["claude-code", "kilo-code"])  # where it would fill that in too
+    assert (fine.agent.tools, left) == (("claude-code",), []) and "not in Kilo Code, which fills in text" in fine.line
 
 
 # Qwen Code's.
