@@ -176,7 +176,7 @@ providers:
     api: http://localhost:11434/v1
 ```
 
-An agent's own model can be another one from the same server, as in `model = { hermes = "gpt-oss:20b" }`. To always use this server, put it first: `custom:ollama:gpt-oss:20b`.
+An agent's own model starts with the server's name, as in `model = { hermes = "custom:ollama:gpt-oss:20b" }`. Don't leave that out: Hermes takes `qwen:7b` alone for a model of Alibaba's, and with a key for it set, your code and prompts would go there.
 
 ## Your agents
 

@@ -61,8 +61,8 @@ asink is a command-line program that one person runs on their own computer, with
 | Kilo Code puts a key of yours, or a file's text, in a prompt, since it fills in `{env:NAME}` and `{file:path}` in an agent's instructions, a package's too | asink refuses just the text that it would fill in, as tested, or for a package's agent, leaves Kilo Code out | Mitigated |
 | An extension of Pi's gives an agent with a limit more than it allows, as one of the two tested does with MCP servers | An agent with a limit is an error for Pi, or for a package's agent, leaves Pi out. Another tool's copy of one, where Pi's extensions read agents, is an error too. | Mitigated |
 | oh-my-pi gives an agent with a limit every tool that an extension adds, and Goose ignores limits | An agent with a limit is an error for both, or for a package's agent, leaves them out | Mitigated |
-| Hermes can hold an agent only to whole sets of tools, so a limit would be looser there | An agent with a limit is an error, or for a package's agent, leaves Hermes out. asink's plugin loads no file with a field that may be a limit. | Mitigated |
-| A cloned repository's agents add text to the prompt of a Hermes session that starts there | asink's plugin reads none of them until you trust the project with `hermes skills trust`. Then their text is as any agent's. | Mitigated |
+| Hermes can hold an agent only to whole sets of tools, so a limit would be looser there | An agent with a limit is an error, or for a package's agent, leaves Hermes out. asink's plugin loads only files with the lines that asink writes. | Mitigated |
+| A cloned repository's agents add text to the prompt of a Hermes session that starts there | asink's plugin reads none of them until you trust the project with `hermes skills trust`, and says only that there are some. After that, see [Accepted risks](#accepted-risks). | Mitigated |
 | A copy takes the place of oh-my-pi's own `task`, which starts whenever the AI names no agent | asink refuses that name there | Mitigated |
 | Qwen Code loads no agent with some names or very short instructions, and doesn't say so, or takes an empty list of tools for every tool | asink refuses such agents there, and never writes an empty list. Each word of `can` was tested there. | Mitigated |
 | A tool reads another tool's copy, and ignores its limits | asink refuses folders linked together. Grok Build still reads `.claude/agents/`: `import` warns, and a package needs your `tools`, or your yes to `may have NO LIMITS in Grok Build`. Goose does too, and ignores every limit. If you use it, a package's agent needs the same, and `init` and `check` name your own. A yes for one of the two counts for the other, and `init` names the agent again when you choose that one. If you don't, only [docs/agents.md](../agents.md) says so. | Partly |
@@ -170,6 +170,16 @@ People get the skill in `plugin/` with `npx skills add`, or as a plugin for Clau
 | Without your yes, an AI installs asink, or moves a cloned project's MCP server, hook or permission to your home folder, as asink's own error suggests | The skill says to ask, and forbids moving a hook or permission. asink prints each server it adds, and refuses the other two where an AI tool's variables are set. | Partly |
 | An AI adds a package, or changes one that a cloned project's `path` names, in a folder of yours | The skill says to leave `add`, `update` and a package's text to you, and to show you the full path and ask first. If that folder is a project, its hooks then copy the change. | Partly |
 
+### The plugin for Hermes (B10)
+
+People install the plugin in `hermes-plugin/` with `hermes plugins install`, which takes it from `main`. It's Python that runs in Hermes, as you.
+
+| Threat | What stops it | Status |
+|---|---|---|
+| Someone who can merge to `main` changes code that runs in people's Hermes | `main` needs a pull request, but no approval. It reaches only those who install the plugin after that, or run `hermes plugins update asink`. Hermes doesn't update it by itself. | Partly |
+| A model's name for a server of yours sends a task to a cloud provider, since Hermes takes `qwen:7b` for one of Alibaba's | The docs say to write the server's name first. Without a key for that provider, the task fails. | Partly |
+| A large or slow file in `.hermes/agents/` holds up Hermes | It reads only files, up to 1 MiB each, from your home folder or a project you trust. A slow disk holds up that session. | Partly |
+
 ## Accepted risks
 
 Only the maintainer accepts a risk. One that says "Not yet" is only proposed. "The docs" are the pages in [docs](..).
@@ -205,6 +215,9 @@ Only the maintainer accepts a risk. One that says "Not yet" is only proposed. "T
 | A forged "unfinished" mark can delete a file in a skill's copy | Only one whose exact contents the attacker knows | Maintainer, 2026-12-23 | The mark's format changes |
 | A secret asink doesn't recognise in `url` or `args` is written, printed and passed to `claude` | No list of patterns is complete. The docs say what it misses. | Maintainer, 2026-12-23 | A new kind of key is common |
 | `npx skills add` without a version takes the skill from `main`, so a change reaches people with no release in between | The README's command names a release's tag, but anyone can leave it out | Maintainer, 2026-12-26 | The `skills` tool can take the newest release by itself |
+| Text in a trusted project's agents, also what a later `git pull` brings, reaches Hermes without the scan that its skills get | You trusted the project, and an AI there reads its other files too. Hermes offers a plugin no lasting way to scan. The docs say so. | Not yet. Proposed on 2026-12-29. | Hermes offers one |
+| `hermes plugins install` takes asink's plugin from `main`, with no release in between | It can name a commit, but no tag, so a command with one in the docs would keep people on an old version | Not yet. Proposed on 2026-12-29. | Hermes can install from a tag |
+| An AI in a Hermes session can write `~/.hermes/agents/`, and later sessions list what it wrote | It can write Hermes's own skills folder too. The tool's permissions can stop it. | Not yet. Proposed on 2026-12-29. | Hermes guards that folder |
 | An AI can ignore the skill's rules | It's only text. The tool's own permissions can stop a command. | Maintainer, 2026-12-26 | A tool can hold an AI to a skill's rules |
 | An AI can add an MCP server to your home folder with `asink sync --global`, even one that a cloned project suggests | The maintainer wants an AI to be able to. The skill says to show you the server and wait for your yes, and the tool's permissions can stop it. | Maintainer, 2026-12-26 | People report a server they didn't agree to |
 | You say yes to a package's text you didn't read, and it reaches every tool, or with `--global`, every project | asink shows all that's new, with new power last, but can't make you read. Of a long changed line, you see only the part around the change. | Maintainer, 2026-12-26 | Proposed: people report it. It said "Links are added", which have rows of their own now. |

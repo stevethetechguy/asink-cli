@@ -29,7 +29,8 @@ model: "openrouter:openai/gpt-6"
 
 - **The comment `# For Hermes`** is how asink tells this copy from other tools'.
 - **No `model` line if you give none.** The subagent then runs as your delegation settings say.
-- **A model** is read as Hermes's own `/model` reads one, so `openrouter:openai/gpt-6`, `custom:ollama:gpt-oss:20b` and a bare `gpt-oss:20b` all work (T). With one that isn't there, Hermes says so, and the task fails (T).
+- **A model** is split as Hermes's own `/model` splits one, so `openrouter:openai/gpt-6`, `custom:ollama:gpt-oss:20b` and a bare `gpt-oss:20b` all work (T). A bare one goes to the provider in your delegation settings, or else the session's. With one that isn't there, Hermes says so, and the task fails (T).
+- **A bare name can name a provider.** Hermes takes `qwen:7b` for a model of Alibaba's, and `deepseek:8b` for one of DeepSeek's (T). So the docs say to write `custom:<server>:<model>` for a model of your own.
 
 ## The plugin
 
@@ -44,11 +45,18 @@ It's one file of Python, with two parts:
 - **A wrong name is an error** that lists the right ones, and no subagent starts (T).
 - **The folder is the session's,** from `ctx.session_cwd()`. One Hermes process serves every session, so the process's own folder is no use. With `plugins.isolation: host`, the plugin runs in a process of its own, and this still works there (T).
 - **The nearest `.hermes/agents/`** counts, from the session's folder up to the top of the repository. Then your own, in `~/.hermes/agents/`. A project's agent wins over yours with the same name (T). Hermes's profiles have a folder each, but asink doesn't know them, so all of them read this one.
-- **Only what asink writes loads:** `name`, `description` and `model`, all text. Other programs write `.hermes/agents/` with `tools`, and an agent that seems limited but isn't is worse than none. The log has the reason (T).
+- **Only what asink writes loads:** a line each for `name`, `description` and `model`, and comments. The plugin reads those lines itself, and no other YAML, so nothing can hide in a value that goes on. Other programs write `.hermes/agents/` with `tools`, and an agent that seems limited but isn't is worse than none. The error for that agent has the reason, and so does the log (T).
+- **A file that's left out still counts for its name.** Yours of that name doesn't run in its place, and of two files with one name, neither runs (T).
+- **With `delegation.profile` set,** a named agent is an error, since Hermes would run that profile with its own instructions (S).
+- **Without `delegation.backend: asink`,** the prompt lists no agents, and says how to turn them on.
 
 ### Trust
 
 **A project's agents stay off until you trust the project,** with `hermes skills trust`, as for its skills. Until then, the plugin reads none of their text, and says only that there are some (T). Without this, a cloned repository could put text in the prompt of every session that starts there.
+
+**Trust is all that's the same.** Hermes scans a project's skills, and its `AGENTS.md`, for text that tries to mislead an AI, each time. It doesn't scan these agents, and offers a plugin no lasting way to ask for it. So after you trust a project, what a later `git pull` brings is used as it is.
+
+With `skills.project_discovery: false`, a project's agents are off too.
 
 Hermes shows no question by itself, so this is one more step. It's the price of not adding a way in that Hermes itself closed.
 
@@ -64,10 +72,12 @@ Hermes shows no question by itself, so this is one more step. It's the price of 
 | Write each agent as a Hermes profile | A profile is a whole assistant, with its own memory, skills and keys, and only at home |
 | Write each agent as a skill | A skill's text goes to the main agent, so it has no context or model of its own |
 | Use a plugin that's already there | None that reads files is kept up. `hermes-teammates` ended on 2026-12-25. |
-| Hermes's new plugin SDK | It's a beta. The plugin uses the interface that Hermes's own plugins use. |
+| Hermes's new plugin SDK | It's a beta. But Hermes's docs call the way this plugin registers itself deprecated for new plugins, so it will have to move there. |
 
 ## What can break
 
-The plugin imports three functions that Hermes doesn't promise to keep: `find_project_root` and `is_project_root_trusted`, for the trust, and `parse_model_input`. If the first two go, the plugin doesn't load, and Hermes refuses to start a subagent, and says why (S). An agent never runs untrusted or with other instructions instead.
+- **Three functions that Hermes doesn't promise to keep:** `find_project_root` and `is_project_root_trusted`, for the trust, and `parse_model_input`. If one goes, the plugin doesn't load, and Hermes refuses to start a subagent, and says why. An agent never runs untrusted or with other instructions instead.
+- **The way it registers itself,** `ctx.register_delegation_provider`, once Hermes takes that out for its new SDK. The same happens then.
+- **An update is easy to miss.** A plain `hermes plugins update` skips a plugin from a folder in a repository (T), so nobody hears of a fix unless they run `hermes plugins update asink`.
 
 **Not tested:** Windows, Hermes's apps, a chat app such as Telegram, a session in a container, and a real model.

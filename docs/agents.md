@@ -123,7 +123,7 @@ oh-my-pi, Goose and Mecatl 0.0.62 were tested on macOS, and Hermes 1.1.2 on macO
 model = { claude-code = "opus", codex = "gpt-6-luna", antigravity = "flash" }
 ```
 
-asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's, Kilo Code's, Pi's and oh-my-pi's start with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Goose's has no provider in front. Hermes's can have one, with a colon, as in `hermes = "openrouter:openai/gpt-6"`. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
+asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's, Kilo Code's, Pi's and oh-my-pi's start with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Goose's has no provider in front. Hermes's can have one, with a colon, as in `hermes = "openrouter:openai/gpt-6"`, and needs one for a model on your own computer. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
 
 ### Local agents
 
