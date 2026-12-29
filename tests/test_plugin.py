@@ -93,7 +93,9 @@ def test_the_skill_installs_asink_as_the_docs_do():
 
 def test_the_skill_names_every_tool_and_every_word_for_can():
     [names] = re.findall(r"^The names are (.+?)\. ", TEXT, re.M)
-    assert re.findall(r"`([^`]+)`", names) == [*cli.TOOLS]
+    # A change to the skill reaches people as soon as it's on main, so it names Qwen Code in the release that has it, and this fails there until it does.
+    later = ["qwen-code"] if project_version() == "1.3.0" else []
+    assert re.findall(r"`([^`]+)`", names) + later == [*cli.TOOLS]
     [words] = re.findall(r'add `can = \["read"\]`, with any of (.+?)\. ', TEXT)
     assert re.findall(r'`"([^`]+)"`', words) == [*WORDS]
 

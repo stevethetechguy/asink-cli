@@ -1,6 +1,6 @@
 # The next five tools
 
-A design. [OpenCode](opencode.md) is built, with what to change first, and the others aren't. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
+A design. [OpenCode](opencode.md) and [Qwen Code](qwen-code.md) are built, with what to change first, and the others aren't. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
 
 asink writes agents for five tools today. These are the next five: the most used open-source ones that read agent files.
 
@@ -39,7 +39,7 @@ Today, what's special about a tool is in `if` lines in `paths.py`, `cli.py`, `so
 
 1. **One row for each form of a copy** in `paths.py`, `FORMATS`, with its folder, folder at home, extra lines, what `model` says when you give none, whether the tool reads subfolders, and names it can't take. `TOOLS` stays as it is: a tool's name, its forms, since Grok Build has two, and its settings files.
 2. **`FIRST_TOOLS`,** today's five. A first `asink init` with no terminal chooses these. Later tools start unchecked.
-3. **A later tool is looked at only if you chose it.** That's for its `.gitignore` line and its check for network links. If you drop it, asink still removes its old copies, but skips a folder that leads to a network, or to another project with asink. It must know them from another tool's copies, which people may have put there themselves. OpenCode's have the line `mode: subagent`. **Each later tool needs such a line too, or a header that names the tool:** in this plan, Qwen Code's, Pi's and oh-my-pi's copies have none, and Kilo Code's is OpenCode's. A test asks for one.
+3. **A later tool is looked at only if you chose it.** That's for its `.gitignore` line and its check for network links. If you drop it, asink still removes its old copies, but skips a folder that leads to a network, or to another project with asink. It must know them from another tool's copies, which people may have put there themselves. OpenCode's have the line `mode: subagent`. Qwen Code's have the comment `# For Qwen Code`. **Each later tool needs such a line too:** in this plan, Pi's and oh-my-pi's copies have none, and Kilo Code's is OpenCode's. A comment does where a tool ignores one. A test asks for the line, and another for a matcher of its own in each later settings file, which is how asink knows its hooks there.
 4. **One answer for "not in this tool yet".** A hook, or an `ask` or `deny` rule, that would reach a later tool is an error that names the tool, since both are limits. An `allow` rule or an MCP server is a `note`.
 
 **Size:** about 80 lines, and 40 of tests. The present tests should pass unchanged.

@@ -833,26 +833,38 @@ def _name_clashes(agents: list[Agent]) -> Iterator[str]:
 
 def goes_to(agent: Agent, tool: str) -> bool:
     """Whether an agent goes to a tool in config.toml. A package's agent doesn't go to one that can't hold it to its limits, or has its name for an
-    agent of its own, unless your own tools name it, which is then an error, as for your own agents."""
-    return (not agent.tools or tool in agent.tools) and not (agent.package and not agent.placed and (_unmet(tool, agent) or name_taken(tool, agent)))
+    agent of its own, or wouldn't load it, unless your own tools name it, which is then an error, as for your own agents."""
+    return (not agent.tools or tool in agent.tools) and not (agent.package and not agent.placed and (_unmet(tool, agent) or refusal(tool, agent)))
 
 
-def name_taken(tool: str, agent: Agent) -> bool:
-    """Whether a tool has an agent of its own with this one's name, which a copy would replace."""
-    return any(agent.name in FORMATS[fmt].own_names for fmt in TOOLS[tool][1])
+OWN_NAME, SHORT = "has an agent of its own with that name", "takes only instructions of {} characters or more"
+
+
+def refusal(tool: str, agent: Agent) -> str:
+    """Why a tool can't have an agent, whatever its limits, in words that go after the tool's name: a copy would replace the tool's own (OWN_NAME),
+    or the tool wouldn't load it, and wouldn't say so. Empty if it can."""
+    for form in (FORMATS[fmt] for fmt in TOOLS[tool][1]):
+        if agent.name in form.own_names:
+            return OWN_NAME
+        if why := next((why for names, why in form.refuses if re.fullmatch(names, agent.name)), ""):
+            return why.format(agent.name)
+        if len(agent.instructions.strip().encode("utf-16-le")) < 2 * form.shortest:
+            return SHORT.format(form.shortest)
+    return ""
 
 
 def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
-    """A line for each tool that asink leaves a package's agents out of, since it can't hold them to their limits, or has their names for its own."""
+    """A line for each tool that asink leaves a package's agents out of, since it can't hold them to their limits, or can't have them (refusal)."""
     out: dict[tuple[str, str], list[str]] = {}
     for agent in agents:
         for tool in tools:
             if agent.package and (not agent.tools or tool in agent.tools) and not goes_to(agent, tool):
-                out.setdefault((tool, next(iter(_unmet(tool, agent)), "")), []).append(agent.name)
+                asks = _unmet(tool, agent)
+                out.setdefault((tool, f"can't {ASKS[asks[0]][1].format(one='an agent')}" if asks else refusal(tool, agent)), []).append(agent.name)
     return [
         f"{_and(names)} {'isn' if len(names) == 1 else 'aren'}'t in {TOOLS[tool][0]}, which "
-        + (f"can't {ASKS[ask][1].format(one='an agent')}" if ask else f"has {'an agent' if len(names) == 1 else 'agents'} of its own with {'that name' if len(names) == 1 else 'those names'}")
-        for (tool, ask), names in out.items()
+        + ("has agents of its own with those names" if why == OWN_NAME and len(names) > 1 else why)
+        for (tool, why), names in out.items()
     ]
 
 
@@ -998,6 +1010,13 @@ GRANTS = {
         "agents": [],  # it lets no agent start another
         "mcp": "mcp_{}_*",
     },
+    "qwen": {  # with no name for a server's tools, which it takes only one by one, so LIMITS lets no agent with mcp get here
+        "read": ["read_file", "list_directory", "glob", "grep_search"],
+        "edit": ["edit", "write_file", "notebook_edit"],
+        "shell": ["run_shell_command"],
+        "web": ["web_fetch", "web_search"],
+        "agents": ["agent"],
+    },
 }
 # What an agent's limits can ask of a tool: whether this agent's do, and how an error says a tool can't.
 # "one" stands for the agent. Those in MCP_ASKS come from mcp, and the others from readonly or can.
@@ -1029,6 +1048,8 @@ LIMITS = {
     "antigravity": ("no MCP",),
     # An agent's own permissions come after yours there, and the last match wins. So one limited to reading reads a file that you deny.
     "opencode": ("your rules",),
+    # mcp__github__* and mcp__github in an agent's list give it nothing, and asink doesn't know the names of a server's tools.
+    "qwen-code": ("some MCP",),
 }
 
 

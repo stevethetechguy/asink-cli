@@ -48,6 +48,7 @@ A server's name is letters, digits, hyphens and single underscores between them,
 | Grok Build | `~/.cursor/mcp.json` | As JSON |
 | Antigravity | `~/.gemini/config/mcp_config.json` | As JSON |
 | OpenCode | None yet | It doesn't, and prints a note that says so. Add the server in OpenCode's own settings. |
+| Qwen Code | None yet | The same. Add the server in Qwen Code's own settings. |
 
 These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 

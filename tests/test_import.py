@@ -17,7 +17,9 @@ from asink.source import parse_agents
 
 ALL = tuple(cli.TOOLS)
 SAVED = ".asink/imported"
-CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE = (f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode"))
+CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN = (
+    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen")
+)
 
 
 def md(name="reviewer", fields="", text="Review it.\n", description="Reviews."):
@@ -483,6 +485,7 @@ def test_what_an_agent_may_do_is_said_in_words(tmp_path, fields, says):
     (GROK, "color: red\neffort: low\nbackground: true", "color, effort, background"),
     (ANTIGRAVITY, "model: gemini-9", "its model"),
     (OPENCODE, "mode: subagent\ncolor: accent\ntemperature: 0.2", "color, temperature"),
+    (QWEN, "color: red\nmcpServers: [a]", "color, mcpServers"),
 ])
 def test_what_an_agent_can_do_no_more_without_is_said_and_stays_checked(tmp_path, rel, fields, without):
     agent, checked, line = one(tmp_path, rel, md(fields=fields))
@@ -506,7 +509,7 @@ def test_every_tool_has_its_own_list_of_fields():
 @pytest.mark.parametrize("rel", [CURSOR, GROK])
 def test_readonly_in_grok_build(tmp_path, rel):
     agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"))
-    assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build")
+    assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build", "qwen-code")
     assert "read-only, so not in Codex, Antigravity, OpenCode" in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
@@ -665,6 +668,92 @@ def test_agents_with_the_names_of_opencodes_own(tmp_path):
     assert {one.agent.name: (one.agent.tools, one.checked, one.line.partition("; from")[0]) for one in found} == {
         name: (("claude-code",), True, "not in OpenCode, which keeps its own") for name in ("plan", "build")
     }
+
+
+# Qwen Code's.
+
+
+def test_a_qwen_code_agent_is_imported_with_its_limits_and_model(tmp_path, monkeypatch, asked):
+    original = md(fields="model: openai:qwen3\ntools:\n  - read_file\n  - ListFiles\n  - Shell")
+    root = project(tmp_path, {QWEN: original}, ("claude-code", "qwen-code"))
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  can read and run commands; from {QWEN}"}
+    [agent] = parse_agents((root / ".asink/agents.toml").read_text())
+    assert (agent.model, agent.tools, agent.can, agent.instructions) == ({"qwen-code": "openai:qwen3"}, (), ("shell",), "Review it.\n")
+    assert (root / SAVED / QWEN).read_text() == original and "\n  - grep_search\n  - run_shell_command\nmodel: \"openai:qwen3\"\n---\n" in (root / QWEN).read_text()
+    assert "\ntools: Read, Grep, Glob, Bash" in (root / CLAUDE).read_text() and check(root) == []
+
+
+@pytest.mark.parametrize("tools, can", [
+    ('"*"', None), ("['*']", None), ("read_file", ()), ("read_file, glob, list_directory, grep_search", ()), ("read_file,edit", ("edit",)), ("[read_file, write_file]", ("edit",)),
+    ("[read_file, run_shell_command]", ("shell",)), ("[read_file, web_fetch, web_search]", ("web",)), ("[read_file, agent]", ("agents",)),
+    # As its screen shows them, today or once. Each gave the tool in Qwen Code 0.33.1.
+    ("ReadFile, Glob, FindFiles, Grep, SearchFiles, ListFiles, ReadFolder", ()), ("[ReadFile, Edit, WriteFile, NotebookEdit]", ("edit",)), ("[ReadFile, Shell]", ("shell",)),
+    ("[ReadFile, WebFetch, WebSearch]", ("web",)), ("[ReadFile, Agent]", ("agents",)), ("[ReadFile, Task]", ("agents",)),
+])
+def test_a_qwen_code_agents_list_that_can_keeps_starts_checked(tmp_path, tools, can):
+    agent, checked, line = one(tmp_path, QWEN, md(fields=f"tools: {tools}"), ("claude-code", "qwen-code"))
+    assert (agent.can, agent.mcp, checked) == (can, None, True) and "would" not in line and "without" not in line
+
+
+@pytest.mark.parametrize("tools, can, says", [
+    ("[read_file, edit, web_fetch]", ("edit", "web"), "would also get web_search; "), ("grep_search", (), "would also get read_file, list_directory, glob; "),
+    ("[read_file, notebook_edit]", ("edit",), "would also get edit, write_file; "), ("[agent]", ("agents",), "would also get read_file, list_directory, glob, grep_search; "),
+    ("[read_file, read]", (), "without read; "), ("[read_file, replace, Bash, skill]", (), "without replace, Bash, skill; "),  # which give nothing there, but for skill
+])
+def test_what_a_qwen_code_agent_would_get_or_go_without_is_said(tmp_path, tools, can, says):
+    agent, checked, line = one(tmp_path, QWEN, md(fields=f"tools: {tools}"), ("claude-code", "qwen-code"))
+    assert agent.can == can and checked == says.startswith("without") and says in line
+
+
+@pytest.mark.parametrize("tool", ["mcp__github__search", "mcp__github", '"mcp__github__*"', "search (github MCP Server)"])
+@pytest.mark.parametrize("fields", ["tools: [read_file, {}]", "tools:\n  - read_file\n  - {}", "tools: 'read_file, {}'"])
+def test_a_qwen_code_agent_with_a_servers_tool_is_left_out(tmp_path, tool, fields):
+    if "'" in fields:
+        tool = tool.strip('"')
+    agent, _, line = one(tmp_path, QWEN, md(fields=fields.format(tool)), ("claude-code", "qwen-code"))
+    assert agent is None and line.startswith(f"{QWEN}: lists ")
+    assert line.endswith(", and asink can't keep an agent to MCP servers in Qwen Code, so asink leaves it there.") and tool.strip('"') in line
+
+
+@pytest.mark.parametrize("field", ["disallowedTools: [edit]", "approvalMode: plan", "permissionMode: plan", "maxTurns: 3", "hooks:", "background: true", "aNewField: 1"])
+def test_a_field_of_qwen_codes_that_may_be_a_limit_starts_unchecked(tmp_path, field):
+    _, checked, line = one(tmp_path, QWEN, md(fields=field), ("claude-code", "qwen-code"))
+    assert not checked and line == f"would lose {field.split(':')[0]}; from {QWEN}"
+
+
+@pytest.mark.parametrize("tools, says", [
+    ("[]", "tools is empty"), ("", "tools is empty"), ("[skill]", "tools has none that asink knows"), ("[read_file, 'Shell(git *)']", "tools isn't a list asink can read"),
+    ("read_file glob", "tools isn't a list asink can read"), ("\n  - read_file\n  - glob, edit", "tools isn't a list asink can read"), ("[read_file, '*']", "tools isn't a list asink can read"),
+])
+def test_a_list_of_qwen_codes_that_asink_cant_be_sure_of_is_left_out(tmp_path, tools, says):
+    agent, _, line = one(tmp_path, QWEN, md(fields=f"tools: {tools}"), ("claude-code", "qwen-code"))
+    assert agent is None and says in line
+
+
+def test_agents_that_qwen_code_doesnt_take(tmp_path):
+    short = "Be brief."
+    root = project(tmp_path, {
+        ".qwen/agents/user.md": md("user"), ".qwen/agents/reviewer.md": md(text=short),
+        ".claude/agents/main.md": md("main"), ".claude/agents/brief.md": md("brief", text=short), ".claude/agents/fine.md": md("fine"),
+    }, ("claude-code", "qwen-code"))
+    found, left = find_agents(root, ["claude-code", "qwen-code"])
+    end = "Change that there, then run asink import."
+    assert left == [
+        f".qwen/agents/reviewer.md: isn't loaded by Qwen Code, which takes only instructions of 10 characters or more. {end}",
+        f".qwen/agents/user.md: isn't loaded by Qwen Code, which keeps the name user for itself. {end}",
+    ]
+    assert {one.agent.name: (one.agent.tools, one.checked, one.line.partition("; from")[0]) for one in found} == {
+        "main": (("claude-code",), True, "not in Qwen Code, which keeps the name main for itself"),
+        "brief": (("claude-code",), True, "not in Qwen Code, which takes only instructions of 10 characters or more"),
+        "fine": ((), True, "from .claude/agents/fine.md"),
+    }
+
+
+def test_a_claude_code_agent_with_an_mcp_server_isnt_given_to_qwen_code(tmp_path):
+    agent, checked, line = one(tmp_path, CLAUDE, md(fields="tools: Read, mcp__github"), ("claude-code", "qwen-code"))
+    assert agent.tools == ("claude-code",) and checked and "so not in Qwen Code" in line
 
 
 def test_folders_and_other_files(tmp_path):

@@ -1013,7 +1013,7 @@ def test_a_hook_says_so_after_a_first_add_failed(home, capsys):
     assert hook(capsys) == ""
 
 
-AGENT = "[agents.a]\ndescription = 'd'\ninstructions = 'i'\n"
+AGENT = "[agents.one]\ndescription = 'd'\ninstructions = 'Do your job.'\n"
 
 
 @pytest.mark.parametrize("servers, message", [
@@ -1025,13 +1025,13 @@ def test_a_bad_definition_stops_only_the_servers(home, capsys, servers, message)
     assert code == 1 and out.count("wrote ~/") == 6 and "MCP" not in out and message in err
     code, out, _ = run(capsys, "check")
     assert code == 1 and "The copies in each tool's folder are up to date." in out and message in out
-    (home / ".codex/agents/a.toml").unlink()
+    (home / ".codex/agents/one.toml").unlink()
     [reply] = [json.loads(hook(capsys))]  # for you alone: nothing for the AI, which shouldn't fix it
     assert reply == {"systemMessage": "asink: asink can't update your MCP servers. Run asink check --global in a terminal to see why."}
-    assert (home / ".codex/agents/a.toml").exists() and hook(capsys, "PostToolUse") == ""
-    (home / ".codex/agents/a.toml").unlink()
+    assert (home / ".codex/agents/one.toml").exists() and hook(capsys, "PostToolUse") == ""
+    (home / ".codex/agents/one.toml").unlink()
     code, out, err = run(capsys, "init", "--tools", ",".join(cli.TOOLS))
-    assert code == 1 and "wrote ~/.codex/agents/a.toml" in out and message in err
+    assert code == 1 and "wrote ~/.codex/agents/one.toml" in out and message in err
     assert not (home / ".asink/mcp.json").exists()
 
 

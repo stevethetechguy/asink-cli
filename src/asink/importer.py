@@ -13,8 +13,8 @@ from pathlib import Path
 from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home, read_folders
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, name_taken, package_rel, parse_agents,
-    problems_in,
+    ANTIGRAVITY_MODELS, DOES, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, OWN_NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
+    problems_in, refusal,
 )
 
 IMPORTED = ".asink/imported"  # where the originals are saved, each at its own path
@@ -31,6 +31,7 @@ HARMLESS = {
     "grok": {"color", "effort", "background"},
     "antigravity": set(),
     "opencode": {"color", "temperature"},
+    "qwen": {"color", "mcpServers"},
 }
 LOOSE_SANDBOXES = ("workspace-write", "danger-full-access")  # the sandbox_mode of an agent that nobody meant to limit. Codex ignores the field anyway.
 # Fields that look like limits, but that the tool ignores.
@@ -46,16 +47,29 @@ ENOUGH = {
         "read": [{"read_file"}, {"read_many_files"}], "edit": [{"write_file"}, {"replace"}], "shell": [{"run_shell_command"}],
         "web": [{"google_web_search", "web_fetch"}],
     },
+    "qwen": {
+        "read": [{"read_file"}], "edit": [{"edit"}, {"write_file"}], "shell": [{"run_shell_command"}], "web": [{"web_fetch", "web_search"}], "agents": [{"agent"}],
+    },
 }
 MOST_NOTES, MOST_NAME = 1000, 64  # characters in an agent's line before its files, all of which are shown, and in its name, for its files' names
 EVERY = {"read": "file", "edit": "file", "shell": "command", "web": "site", "agents": "agent"}  # what Claude Code allows, whatever is in brackets after a tool's name
-OLDER = {"claude": {"Task": "Agent"}, "gemini": {}}  # older names that a tool still takes, and what asink writes
+# Other names that a tool takes too, and what asink writes.
+OLDER = {
+    "claude": {"Task": "Agent"},
+    "gemini": {},
+    "qwen": {  # as its screen shows them, today or once
+        "ReadFile": "read_file", "ListFiles": "list_directory", "ReadFolder": "list_directory", "Glob": "glob", "FindFiles": "glob", "Grep": "grep_search",
+        "SearchFiles": "grep_search", "Edit": "edit", "WriteFile": "write_file", "NotebookEdit": "notebook_edit", "Shell": "run_shell_command",
+        "WebFetch": "web_fetch", "WebSearch": "web_search", "Agent": "agent", "Task": "agent",
+    },
+}
 # What "Bash(git *)" and "Agent(worker)" don't do in Grok Build, which reads Claude Code's folder too, but knows only the plain names.
 IN_GROK = {"shell": "gives no shell", "agents": "starts no agents"}
-MCP_TOOL = {"claude": re.compile(r"mcp__(.+?)(?:__(.+))?"), "gemini": re.compile(r"mcp_([^_]+)_(.+)")}
+# A tool of an MCP server. Qwen Code takes it as its screen shows it too, as in "search (github MCP Server)".
+MCP_TOOL = {"claude": re.compile(r"mcp__(.+?)(?:__(.+))?"), "gemini": re.compile(r"mcp_([^_]+)_(.+)"), "qwen": re.compile(r"mcp__.*|.* MCP Server\)")}
 # A tool's name in a list. Claude Code splits text at commas and spaces too, but not in brackets.
-TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.compile(r"[\w*.-]+")}
-TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"]}
+TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.compile(r"[\w*.-]+"), "qwen": re.compile(r"[\w*.-]+")}
+TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"], "qwen": TOOL_NAME["qwen"]}
 OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2
 NAME_LINE = re.compile(rb"""^[ \t]*["']?name["']?[ \t]*[:=][ \t]*["']?([\w-]+)""", re.MULTILINE)
 
@@ -183,13 +197,17 @@ def _offer(
     if own:
         agent, limits = own, [f"already in {source}"]
     else:
-        # A tool that has another file in the way keeps it, and one that can't enforce the agent's limits doesn't get it.
-        apart += [tool for tool in tools if tool not in apart and (in_the_way(tool) or name_taken(tool, base))]
+        # A tool that has another file in the way, or an agent of its own with the name, keeps that, and one that can't enforce the agent's limits, or
+        # wouldn't load it, doesn't get it.
+        refused = {tool: why for tool in tools if (why := refusal(tool, base))}
+        apart += [tool for tool in tools if tool not in apart and (in_the_way(tool) or refused.get(tool) == OWN_NAME)]
         weak = [tool for tool in tools if tool not in apart and _unmet(tool, base)]
-        goes = tuple(tool for tool in tools if tool not in (*apart, *weak))
+        refused = {tool: why for tool, why in refused.items() if tool not in (*apart, *weak)}
+        goes = tuple(tool for tool in tools if tool not in (*apart, *weak, *refused))
         agent = replace(base, model={file.tool: file.agent.model[file.tool] for file in kept if file.agent.model}, tools=() if len(goes) == len(tools) else goes)
         limits = [f"{_may(agent)}{f', so not in {_tools(weak)}' if weak else ''}"] if agent.limited else []
         limits += [f"not in {_tools(apart)}, which {'keeps its' if len(apart) == 1 else 'keep their'} own"] if apart else []
+        limits += [f"not in {TOOLS[tool][0]}, which {why}" for tool, why in refused.items()]
     goes = agent.tools or tools
     if agent.limited and "claude-code" in goes and "grok-build" in tools and "grok-build" not in goes:
         if own or any(file.tool == "claude-code" for file in kept):  # so Grok Build reads it there today, or will at the next sync
@@ -286,11 +304,14 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
     try:
         section = _section(agent)
         section.encode()
-        return parse_agents(section)[0], changes, without  # by the rules agents.toml has
+        agent = parse_agents(section)[0]  # by the rules agents.toml has
     except UnicodeEncodeError:
         raise ValueError("has half of a character, written as an escape. Take it out.") from None
     except ValueError as error:
         raise ValueError(problems_in(error)[0].removeprefix(f"{SOURCE}: ").removeprefix(f"[agents.{_safe(_short(name))}]: ")) from None
+    if why := refusal(tool, agent):
+        raise ValueError(f"isn't loaded by {TOOLS[tool][0]}, which {why}. Change that there, then run asink import.")
+    return agent, changes, without
 
 
 def _frontmatter(text: str) -> tuple[dict[str, str | list[str] | None], str]:
@@ -335,6 +356,10 @@ def _limits(fmt: str, value: str | list[str], tools: list[str]) -> tuple[tuple[s
     parts = value if isinstance(value, list) else [value]
     if parts == ["*"]:
         return None, None, [], []
+    if fmt == "qwen":
+        parts = parts if isinstance(value, list) else [part.strip(" ") for part in value.split(",") if part.strip(" ")]
+        if server := next(filter(MCP_TOOL[fmt].fullmatch, parts), None):
+            raise ValueError(f"lists {_safe(_short(server))}, and asink can't keep an agent to MCP servers in Qwen Code, so asink leaves it there.")
     names = [name for part in parts for name in TOOL_NAME[fmt].findall(part)]
     plain = lambda name: OLDER[fmt].get(name, name)
     base = {plain(name.partition("(")[0]): name for name in names}
