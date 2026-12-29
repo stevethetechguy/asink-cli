@@ -177,7 +177,7 @@ def plan(
     agents = load_agents(root, files, skip) if agents is None else agents
     chosen, tools = tools is not None, load_config(root) if tools is None else tools
     refuse(_check_limits(root, agents, tools, chosen), Unenforced)
-    wanted, limited, older = {}, {}, []  # the copies' text, the tool and agent of each one with limits, and where a tool may read another agent instead of which
+    home, wanted, limited, older = is_home(root), {}, {}, []  # the copies' text, the tool and agent of each one with limits, and where a tool may read another agent instead of which
     for agent in agents:
         for tool, fmt in [(tool, fmt) for tool in tools for fmt in TOOLS[tool][1]]:
             rel = _copy_path(root, fmt, agent.stem)
@@ -186,7 +186,7 @@ def plan(
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
-                older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:]]
+                older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:] if home or folder not in FORMATS[fmt].others]
     current, used = {}, _copy_folders(root, tools)
 
     def skipped(folder: str, rel: str) -> bool:
@@ -217,7 +217,7 @@ def plan(
     stale = [rel for rel, text in current.items() if rel not in wanted and (generated(text) and _header_in(text)[0]["package"] not in skip or rel in originals) and can_go(rel)]
     changes = dict(files)
     # The .gitignore lines go before the copies, so git never sees a local agent's. init adds them before there is one.
-    if not is_home(root) and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root, tools)):
+    if not home and (root / LOCAL_SOURCE).is_file() and (ignored := ignore_local(root, tools)):
         changes[".gitignore"] = ignored
     changes |= _old_packages(root, files) | writes | dict.fromkeys(stale) | plan_skills(root, tools)
     for rel in changes:
@@ -281,7 +281,8 @@ def _check_older(root: Path, older: list[tuple[str, str, str]], wanted: Collecti
             theirs = next((other for other in wanted if _hops(root / other)[-1:] == hops[-1:]), rel)  # or a link in that tool's folder, such as .claude to .kilocode
             link = next((step for way in (rel, theirs) for step in reversed(_links_on(root, way)) if step not in _links_on(root, copy)), None)
         fix = f"Remove the link {_named(link)}" if link else "Move the file out"
-        yield f"{TOOLS[tool][0]} may read {_named(rel)}, in its older folder, instead of asink's copy of that agent. {fix}, then run {again}."
+        kind = "another folder of agents" if any(rel.rpartition("/")[0] in FORMATS[fmt].others for fmt in TOOLS[tool][1]) else "its older folder"
+        yield f"{TOOLS[tool][0]} may read {_named(rel)}, in {kind}, instead of asink's copy of that agent. {fix}, then run {again}."
 
 
 def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
@@ -421,6 +422,8 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
         seen, entries, todo = set(), 0, [folder]
         while todo:
             path = todo.pop()  # as the tool reaches it, from root
+            if _passed_over(fmt, path):
+                continue
             try:
                 _check_way(root, path)
                 real = _real(root / path)
@@ -428,7 +431,7 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                 for rel, copy, above in holds.get(place, ()):
                     owner, agent = limited[rel]
                     found = path / copy.relative_to(above)
-                    if owner != tool and (deep or found.parent == folder):
+                    if owner != tool and (deep or found.parent == folder) and not _passed_over(fmt, found):
                         found = found.as_posix()
                         raise ValueError(
                             f"{TOOLS[tool][0]} would read {TOOLS[owner][0]}'s copy of {agent}, {_named(rel)}, as {_named(found)}{_joined(root, found, rel)}, "
@@ -464,6 +467,11 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                     f"{_named(folder.as_posix())} holds, or links to, more than {MOST_ENTRIES:,} files and folders, too many for asink to check that no link there "
                     f"leads to another tool's copy of an agent with limits. Move some of them out, or remove a link in it that leads to so many, then run {_command(root, 'sync')}."
                 )
+
+
+def _passed_over(fmt: str, path: Path) -> bool:
+    """Whether path is in a folder where Pi's extensions look for no agents, such as .agents/skills/."""
+    return bool(FORMATS[fmt].others) and (path.is_relative_to(SKILLS) or not {".git", "node_modules"}.isdisjoint(path.parts))
 
 
 def _place(path: Path) -> tuple[int, int, str]:
@@ -743,14 +751,16 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
 
 
 def tool_notes(root: Path, before: list[str]) -> list[str]:
-    """For each tool you've just chosen that can't run asink in a hook, when its copies update, and for Qwen Code in a project, that it asks you
-    about the hook first. before is the tools you had."""
+    """For each tool you've just chosen that can't run asink in a hook, when its copies update, for Pi, that it needs an extension, and for Qwen Code in
+    a project, that it asks you about the hook first. before is the tools you had."""
     tools = load_config(root)
     others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
     notes = [
         f"note: {TOOLS[tool][0]} can't run asink by itself. Its copies update {others}when you run {_command(root, 'sync')}. {_command(root, 'watch')} does it as you edit."
         for tool in tools if tool not in before and not TOOLS[tool][2]
     ]
+    if "pi" in tools and "pi" not in before:
+        notes.append("note: Pi has no agents of its own. It uses asink's copies only with an extension that adds agents, such as pi-subagents.")
     if "qwen-code" in tools and "qwen-code" not in before and not is_home(root):
         notes.append("note: Qwen Code asks you to approve asink's hook the next time you start it in this project.")
     return notes

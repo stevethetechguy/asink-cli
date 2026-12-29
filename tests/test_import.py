@@ -17,8 +17,8 @@ from asink.source import parse_agents
 
 ALL = tuple(cli.TOOLS)
 SAVED = ".asink/imported"
-CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN, KILO = (
-    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen", "kilo")
+CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN, KILO, PI = (
+    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen", "kilo", "pi")
 )
 
 
@@ -510,7 +510,7 @@ def test_every_tool_has_its_own_list_of_fields():
 def test_readonly_in_grok_build(tmp_path, rel):
     agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"))
     assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build", "qwen-code")
-    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code; " in line
+    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code, Pi; " in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
         assert one(tmp_path, rel, md(fields=f"readonly: {unclear}"))[0] is None
@@ -716,6 +716,48 @@ def test_agents_that_kilo_code_doesnt_take(home, tmp_path):  # noqa: F811
     project(home, {".claude/agents/fine.md": md("fine", text="Use ${env:TOKEN}.\n")}, ("claude-code", "kilo-code"))
     [fine], left = find_agents(home, ["claude-code", "kilo-code"])  # where it would fill that in too
     assert (fine.agent.tools, left) == (("claude-code",), []) and "not in Kilo Code, which fills in text" in fine.line
+
+
+# Pi's.
+
+
+def test_a_pi_agent_is_imported_with_its_model(tmp_path, monkeypatch, asked):
+    original = md(fields="model: ollama/gpt-oss:20b\nthinking: high")
+    root = project(tmp_path, {PI: original}, ("claude-code", "pi"))
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  without thinking; from {PI}"}
+    [agent] = parse_agents((root / ".asink/agents.toml").read_text())
+    assert (agent.model, agent.tools, agent.instructions) == ({"pi": "ollama/gpt-oss:20b"}, (), "Review it.\n")
+    assert (root / SAVED / PI).read_text() == original and '\n# For Pi\nmodel: "ollama/gpt-oss:20b"\n---\n' in (root / PI).read_text()
+    assert "\nmodel: inherit\n" in (root / CLAUDE).read_text() and check(root) == []
+
+
+@pytest.mark.parametrize("field", ["tools", "excludeTools", "disallowed_tools", "disallowedTools", "permission", "permissions"])
+@pytest.mark.parametrize("limit", [": read, grep", ": [read, grep]", ":", ":\n  - read", ":\n  bash: deny"])
+def test_a_pi_agent_with_limits_is_left_out(tmp_path, field, limit):
+    # Which of its extensions keeps them, asink can't know.
+    assert one(tmp_path, PI, md(fields=f"{field}{limit}")) == (None, False, f"{PI}: sets {field}, a limit that asink can't keep in Pi, so asink leaves it there.")
+
+
+@pytest.mark.parametrize("field", ["extensions: false", "isolated: true", "allowedAgents: scout", "max_turns: 5", "prompt_mode: append"])
+def test_a_pi_agent_with_another_field_of_an_extension_isnt_checked(tmp_path, field):
+    agent, checked, line = one(tmp_path, PI, md(fields=field))
+    assert agent.name == "reviewer" and not checked and line == f"would lose {field.partition(':')[0]}; from {PI}"
+
+
+def test_a_pi_agent_without_a_name_is_left_out(tmp_path):
+    # pi-subagents doesn't load one.
+    assert one(tmp_path, PI, "---\ndescription: Reviews.\n---\nReview it.\n") == (None, False, f"{PI}: needs name, as text on one line, for asink to take it.")
+
+
+def test_agents_in_the_other_folder_that_pi_reads_get_a_line_unless_its_antigravitys(home, tmp_path):  # noqa: F811
+    for root, to, command in ((tmp_path / "project", ".pi/agents", "asink import"), (home, ".pi/agent/agents", "asink import --global")):
+        project(root, {ANTIGRAVITY: md(), ".agents/skills/one/SKILL.md": md("one")}, ["claude-code", "pi"])
+        assert find_agents(root, ["claude-code", "pi"]) == ([], [f".agents/agents/: Pi's other folder of agents. Move them to {to}/, then run {command}."])
+        assert find_agents(root, ["claude-code"]) == ([], [])
+    found, left = find_agents(tmp_path / "project", ["antigravity", "pi"])
+    assert [one.agent.name for one in found] == ["reviewer"] and left == []
 
 
 # Qwen Code's.

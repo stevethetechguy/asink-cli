@@ -1043,6 +1043,7 @@ ASKS: dict[str, tuple[Callable[[Agent], bool], str]] = {
     "MCP with _": (lambda agent: any("_" in server for server in agent.mcp or ()), "keep {one} to an MCP server with _ in its name"),
     "agents": (lambda agent: "agents" in (agent.can or ()), "let {one} with limits start other agents"),
     "your rules": (lambda agent: agent.limited, "limit {one} without overriding your own permission rules"),
+    "any limit": (lambda agent: agent.limited, "be sure to keep {one} to its limits, since that's up to the extension that runs it"),
 }
 MCP_ASKS = ("some MCP", "MCP with _")
 # What each tool can't enforce, so an agent that asks it is an error there. A wrong gap here writes a copy that
@@ -1064,6 +1065,8 @@ LIMITS = {
     "qwen-code": ("some MCP",),
     # As in OpenCode, which it's made from.
     "kilo-code": ("your rules",),
+    # asink can't see which extension you have. pi-subagents keeps an exact list of tools, but @tintinweb/pi-subagents gives such an agent every MCP server too.
+    "pi": ("any limit",),
 }
 
 

@@ -8,7 +8,7 @@
 [![python](https://img.shields.io/pypi/pyversions/asink-cli?label=python)](https://pypi.org/project/asink-cli/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/stevethetechguy/asink-cli/blob/main/LICENSE)
 
-Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code and Kilo Code. asink syncs subagents, skills, MCP servers, hooks and permissions across those tools, where each tool supports them.
+Write your AI coding agents once. Use them in Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code and Pi. asink syncs subagents, skills, MCP servers, hooks and permissions across those tools, where each tool supports them.
 
 An agent is a set of instructions you save under a name, such as a code reviewer, so your AI tool can hand work to it. Each tool wants its agents in its own folder and format. You keep yours in one file, and asink writes each tool's copy.
 
@@ -54,7 +54,7 @@ It runs on macOS, Linux and Windows. Keep the `--python 3.14`: on an older Pytho
 
 ## Quick start
 
-1. In your project, run `asink init`. It asks which tools you use. All but OpenCode, Qwen Code and Kilo Code start checked, so uncheck those you don't use. Then it adds a hook to each one's settings that keeps the copies in sync.
+1. In your project, run `asink init`. It asks which tools you use. All but OpenCode, Qwen Code, Kilo Code and Pi start checked, so uncheck those you don't use. Then it adds a hook to each one's settings that keeps the copies in sync.
 
 2. Add an agent to `.asink/agents.toml`:
 
@@ -73,7 +73,7 @@ It runs on macOS, Linux and Windows. Keep the `--python 3.14`: on an older Pytho
 
 4. Start a new session in one of your tools, and ask it to use the reviewer agent.
 
-From then on, the copies update when a session starts and after the AI edits a file. Codex waits until you trust the hooks in `/hooks`, and Gemini CLI and Grok Build until you trust the folder. Qwen Code asks you to approve them the next time you start it. OpenCode and Kilo Code can't run asink by themselves, so their copies update when another of your tools does, or when you run `asink sync`.
+From then on, the copies update when a session starts and after the AI edits a file. Codex waits until you trust the hooks in `/hooks`, and Gemini CLI and Grok Build until you trust the folder. Qwen Code asks you to approve them the next time you start it. OpenCode, Kilo Code and Pi can't run asink by themselves, so their copies update when another of your tools does, or when you run `asink sync`. Pi uses agents only with an extension that adds them, such as [pi-subagents](https://github.com/nicobailon/pi-subagents).
 
 Commit `.asink/`, the copies and the settings files `init` changed, so every tool has every agent on a fresh clone. Everyone who works in the project should install asink. Without it, the copies still work, but each tool reports a failed hook.
 
@@ -85,14 +85,14 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 
 ## What works where
 
-| | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity | OpenCode | Qwen Code | Kilo Code |
-|---|---|---|---|---|---|---|---|---|
-| Agents | yes | yes | yes | yes | yes | yes | yes | yes |
-| Agents with `can = ["read"]` | yes | no | yes | only with `"web"` too | no | no | yes | no |
-| Skills | yes | yes | yes | yes | yes | yes | yes | yes |
-| MCP servers | yes | yes | yes | yes | no `bearer` or `headers` | no | no | no |
-| Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes | no | no | no |
-| Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` | no | no | no |
+| | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity | OpenCode | Qwen Code | Kilo Code | Pi |
+|---|---|---|---|---|---|---|---|---|---|
+| Agents | yes | yes | yes | yes | yes | yes | yes | yes | with an extension |
+| Agents with `can = ["read"]` | yes | no | yes | only with `"web"` too | no | no | yes | no | no |
+| Skills | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| MCP servers | yes | yes | yes | yes | no `bearer` or `headers` | no | no | no | no |
+| Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes | no | no | no | no |
+| Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` | no | no | no | no |
 
 To limit an agent, list what it can do: `can = ["read"]` for one that only reads, or `can = ["read", "shell"]` for one that also runs commands. With `shell`, a command can still change files and reach the network. In Claude Code and Qwen Code, `"agents"` lets it start other agents, even ones with fewer limits, so it can get done what it can't do itself. Where a tool can't enforce that, asink stops with an error. An agent with no limits can use every tool its session has. [More on limits, models and local agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md). Grok Build's limits have gaps: it also reads Claude Code's copies, without all their limits, and a limit has no effect when a whole session runs as that agent.
 

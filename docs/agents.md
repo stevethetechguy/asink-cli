@@ -10,6 +10,8 @@ Each agent is an `[agents.<name>]` section. The name is lowercase letters, digit
 
 In Kilo Code, `code`, `build`, `plan`, `debug`, `ask`, `orchestrator`, `general`, `explore`, `compaction`, `title` and `summary` are agents of its own, and it stops with an error at one named `constructor`. So those names are errors there too. In an agent's instructions, it puts something else in the place of `{env:NAME}` and `{file:path}`, or in a project, may not load the agent at all. In your home folder, that could put a key of yours in a prompt. So such text is an error there: write it with a space after the `{`, as in `{ env:NAME}`, or leave Kilo Code out with `tools`. With a `$` before it, as in `${env:NAME}`, it's an error only in your home folder.
 
+In Pi, an agent with the name of one of your extension's own, such as `reviewer` in `pi-subagents`, takes its place.
+
 | Field | | |
 |---|---|---|
 | `description` | required | When to use the agent. The tools show it, and use it to decide when to delegate. |
@@ -73,15 +75,15 @@ Any other tool is withheld too, such as Claude Code's `TodoWrite`. Qwen Code giv
 
 asink never writes a limit into a copy for a tool that won't enforce it. If an agent goes to a tool that can't enforce its limits, `sync`, `check` and `init` stop with an error before any file changes:
 
-| | Claude Code | Gemini CLI | Qwen Code | Grok Build | Codex | Antigravity | OpenCode | Kilo Code |
-|---|---|---|---|---|---|---|---|---|
-| `can = ["read"]` | yes | yes | yes | no | no | no | no | no |
-| `can = ["read", "web"]` | yes | yes | yes | yes | no | no | no | no |
-| `can = ["read", "shell"]` | yes | yes | yes | no | no | no | no | no |
-| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | yes | no | no | no | no | no |
-| `can = ["read", "agents"]`, or any with `agents` | yes | no | yes | no | no | no | no | no |
-| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no | no | no |
-| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no | no | no |
+| | Claude Code | Gemini CLI | Qwen Code | Grok Build | Codex | Antigravity | OpenCode | Kilo Code | Pi |
+|---|---|---|---|---|---|---|---|---|---|
+| `can = ["read"]` | yes | yes | yes | no | no | no | no | no | no |
+| `can = ["read", "web"]` | yes | yes | yes | yes | no | no | no | no | no |
+| `can = ["read", "shell"]` | yes | yes | yes | no | no | no | no | no | no |
+| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | yes | no | no | no | no | no | no |
+| `can = ["read", "agents"]`, or any with `agents` | yes | no | yes | no | no | no | no | no | no |
+| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no | no | no | no |
+| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no | no | no | no |
 
 "Yes" means the tool withholds the tools for everything the agent doesn't list. It doesn't limit what a command does: with `shell`, an agent can still change files and reach the network, whether or not it has `edit` or `web`. Nor does it limit the agents that one with `agents` starts.
 
@@ -92,6 +94,7 @@ asink never writes a limit into a copy for a tool that won't enforce it. If an a
 - **Qwen Code** gives a limited agent an MCP server's tool only by the tool's full name, which asink doesn't know. So `can` works there, but not with `mcp`. It also lets an agent edit files without asking you, except in a folder you chose not to trust. So limit an agent that shouldn't.
 - **OpenCode** puts an agent's own permissions after yours, and the last one wins. So a limit would undo your own rules: when we tested 1.19.6 and 2.6.7, an agent limited to reading could read a file that the settings deny. An agent without limits follows your rules.
 - **Kilo Code** does the same, since it's made from OpenCode. In 7.11.3, an agent limited to reading read a file and ran a command that the settings deny.
+- **Pi** leaves agents to an extension, and asink can't see which one you have. `pi-subagents` keeps an exact list of tools, but `@tintinweb/pi-subagents` gives an agent with such a list every MCP server too.
 
 The error names the tools and the fix:
 
@@ -111,7 +114,7 @@ Goose reads `.claude/agents/` too, and ignores the limits there. An agent that's
 model = { claude-code = "opus", codex = "gpt-6-luna", antigravity = "flash" }
 ```
 
-asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's and Kilo Code's start with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
+asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's, Kilo Code's and Pi's start with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
 
 ### Local agents
 
@@ -127,7 +130,7 @@ A local agent can't share its name with a project agent, and `.asink/agents.toml
 tools = ["claude-code", "codex"]
 ```
 
-asink writes copies and hooks only for those tools. To change them, run `asink init` again. The copies asink made for a tool you drop are removed, and its hook is taken out. If you edit the list instead, `asink sync` adds and removes the copies, but not the hooks, until you run `asink init`. If `config.toml` is missing, `sync` and `check` stop with an error rather than guess. In scripts and CI, `asink init --tools claude-code,codex` skips the checkboxes. Outside a terminal, plain `asink init` doesn't ask: it keeps the tools in `config.toml`, or on a first run, chooses all but OpenCode, Qwen Code and Kilo Code. [What it writes](files.md) has each tool's name.
+asink writes copies and hooks only for those tools. To change them, run `asink init` again. The copies asink made for a tool you drop are removed, and its hook is taken out. If you edit the list instead, `asink sync` adds and removes the copies, but not the hooks, until you run `asink init`. If `config.toml` is missing, `sync` and `check` stop with an error rather than guess. In scripts and CI, `asink init --tools claude-code,codex` skips the checkboxes. Outside a terminal, plain `asink init` doesn't ask: it keeps the tools in `config.toml`, or on a first run, chooses all but OpenCode, Qwen Code, Kilo Code and Pi. [What it writes](files.md) has each tool's name.
 
 To give an agent to only some of those tools, list them in its `tools` field:
 
