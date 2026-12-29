@@ -1,6 +1,6 @@
 # asink
 
-A skill that tells your AI tool when [asink](https://github.com/stevethetechguy/asink-cli) can help, and how to set it up. asink keeps a project's agents in one file, and writes the copies for Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi and Goose.
+A skill that tells your AI tool when [asink](https://github.com/stevethetechguy/asink-cli) can help, and how to set it up. asink keeps a project's agents in one file, and writes the copies for Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose and Hermes.
 
 Ask for what you want, such as:
 
@@ -15,7 +15,7 @@ It's one file of instructions, [SKILL.md](https://github.com/stevethetechguy/asi
 By its instructions, your AI tool asks you before it:
 
 - installs or upgrades asink from PyPI, with uv or pipx
-- runs `asink init`, which adds a hook that runs `asink sync` to each tool's settings in the project, but not to those of OpenCode, Kilo Code, Pi, oh-my-pi and Goose
+- runs `asink init`, which adds a hook that runs `asink sync` to each tool's settings in the project, but not to those of OpenCode, Kilo Code, Pi, oh-my-pi, Goose and Hermes
 - changes anything for every project, such as adding an MCP server
 - changes an agent in a package's folder, which can be another project of yours
 

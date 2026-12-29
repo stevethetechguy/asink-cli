@@ -7,7 +7,7 @@ actor "You" as you
 actor "CI" as ci
 actor "A hostile cloned repository" as hostile
 rectangle "asink\none command-line program\n(src/asink/)" as asink
-rectangle "Coding tools\nClaude Code, Codex, Gemini CLI,\nGrok Build (Terminal UI, Agents Window),\nAntigravity, OpenCode, Qwen Code, Kilo Code,\nPi, oh-my-pi, Goose" as tools
+rectangle "Coding tools\nClaude Code, Codex, Gemini CLI,\nGrok Build (Terminal UI, Agents Window),\nAntigravity, OpenCode, Qwen Code, Kilo Code,\nPi, oh-my-pi, Goose, Hermes" as tools
 actor "The AI in a tool" as ai
 database "Project (a git repository)\n.asink/, the copies in each tool's folder,\nthe tools' settings, .gitignore" as project
 database "Home folder (~-~-global)\n<U+007E>/.asink/, and each tool's folders there" as home
@@ -19,7 +19,7 @@ rectangle "Your hook scripts\n<U+007E>/.asink/hooks/" as scripts
 
 you --> asink : init, import, sync, check, watch,\nadd, update, approve, upgrade
 ci --> asink : asink check\n(exit 1 if anything is wrong)
-tools --> asink : asink sync ~-~-hook <event>,\nat a session's start and after an AI's edit\n(not OpenCode, Kilo Code, Pi,\noh-my-pi or Goose)
+tools --> asink : asink sync ~-~-hook <event>,\nat a session's start and after an AI's edit\n(not OpenCode, Kilo Code, Pi,\noh-my-pi, Goose or Hermes)
 asink --> tools : nothing, or the problem as JSON
 tools --> ai : shows the problem,\nwhich the AI can fix
 tools --> asink : asink hook, before a shell command\n(macOS and Linux)

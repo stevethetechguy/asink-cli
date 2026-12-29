@@ -104,7 +104,7 @@ def test_what_the_skill_says_each_tool_can_enforce(tmp_path):
     taken = {tool: [can for can in limits if takes(tmp_path, tool, f"can = {can}") == "yes"] for tool in cli.TOOLS}
     assert taken.pop("claude-code") == taken.pop("qwen-code") == limits  # but Qwen Code takes no limit together with MCP servers
     assert len(limits) / 2 <= len(taken.pop("gemini-cli")) < len(limits) and takes(tmp_path, "qwen-code", "can = ['read']\nmcp = ['github']") != "yes"
-    assert taken.pop("grok-build") == [["read", "web"]] and len(taken) == 7 and not any(taken.values())
+    assert taken.pop("grok-build") == [["read", "web"]] and len(taken) == 8 and not any(taken.values())
 
 
 def test_the_skills_steps_work_in_an_empty_project(home, monkeypatch, capsys):  # noqa: F811, home is a fixture
