@@ -150,7 +150,7 @@ An agent's `can`, `mcp` and `readonly` become settings that the tool enforces. I
 **A link can lead one tool to another's copies,** and it may ignore their limits. So before any change, asink stops in three cases (`_check_links`, `_check_reach`):
 - Two copies that differ would be one file.
 - A tool would read another tool's copy of a limited agent.
-- A tool would read an old copy of a limited agent in a subfolder, or in an older folder that it still reads, such as OpenCode's `.opencode/agent/` (`older` and `tops` in `FORMATS`), or anywhere in `.agents/` but its skills, for Pi (`others`).
+- A tool would read an old copy of a limited agent in a subfolder, or in an older folder that it still reads, such as OpenCode's `.opencode/agent/` (`older` and `tops` in `FORMATS`), or anywhere that Pi's extensions look in `.agents/` (`others`, `_passed_over`).
 
 It follows every link in the tools' folders of agents, up to 10,000 files and folders each. Gemini CLI's and Qwen Code's subfolders are left out, since they don't read them. An agent in an older folder with a copy's name is an error too (`_check_older`), since OpenCode 1 takes either one, by chance, and Kilo Code may take that one, or mix the two. For Pi it's one only at home, for a file in `~/.agents/`, since in a project the copy wins.
 

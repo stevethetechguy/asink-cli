@@ -49,11 +49,13 @@ A model has its provider first, as in `ollama/gpt-oss:20b`. With one that isn't 
 | `.pi/agents/` | Yes, subfolders too | Yes, the top only | Yes, the top only, but only if the AI asks for project agents |
 | `~/.pi/agent/agents/` | Yes, subfolders too | Yes, the top only | Yes, the top only |
 | `.agents/agents/` | Yes, subfolders too | Yes, the top only | No |
-| The rest of `.agents/`, but for `skills/`, `.git/` and `node_modules/` | Yes | No | No |
+| The rest of `.agents/`, but for the folders below | Yes | No | No |
 | `~/.agents/` | The same | No | No |
 | Started in a subfolder of the project | Finds them | Doesn't | Finds them |
 
 All of this is (T). None of them reads `.claude/agents/` or another tool's folder.
+
+**The most used one looks for no agents** in `.agents/skills/`, `.git/` and `node_modules/` (T), or in `.pi/`, `sync-backups/`, or a folder with a `.git`, or with a `.pi/` or `.agents/` folder, in it (S). So it leaves out a repository that you cloned there.
 
 **An agent never shows up twice,** since each name counts once (T). Which file wins:
 
@@ -61,7 +63,7 @@ All of this is (T). None of them reads `.claude/agents/` or another tool's folde
 - **At home, `~/.agents/` wins over `~/.pi/agent/agents/`** in the most used one. So a file there with a copy's name is an error, in `~/.agents/` itself and in `~/.agents/agents/`.
 - **A project wins over your home folder.**
 
-**An agent that goes to Antigravity and not to Pi is in Pi too,** through `.agents/agents/`. It never has limits, since Antigravity takes no agent with one. But a link could bring another tool's copy there, such as `.agents/agents` to `.claude/agents`. So asink looks for copies of limited agents in `.agents/` too, but not in the three folders above that no extension looks in (`others` in `FORMATS`).
+**An agent that goes to Antigravity and not to Pi is in Pi too,** through `.agents/agents/`. It never has limits, since Antigravity takes no agent with one. But a link could bring another tool's copy there, such as `.agents/agents` to `.claude/agents`. So asink looks for copies of limited agents in `.agents/` too, but not where no extension looks (`others` in `FORMATS`, `_passed_over`). `.agents/agents/` is looked at even if it's a repository, since tintinweb's reads it.
 
 **Not checked:** a file with a copy's name in a subfolder, as in the other tools, or the folders that you add in an extension's own settings.
 
@@ -84,7 +86,7 @@ asink: .asink/agents.toml: [agents.reviewer]: Pi can't be sure to keep an agent 
 
 If the AI asks for an agent that isn't there, tintinweb's starts its general one instead, and says so (T).
 
-**Nothing else is refused.** None of them fills in text such as `{env:NAME}`, `$NAME` or `@file` (T). Every name we tried loads whole, but for `claude-code`, `codex-exec` (S) and `cursor-agent` in the most used one, which says that it keeps them.
+**Nothing else is refused.** None of them fills in text such as `{env:NAME}`, `$NAME` or `@file` (T). Every name we tried loads whole, but for `claude-code`, `cursor-agent` and `codex-exec` (S) in the most used one, which says that it keeps them.
 
 **An agent named as one of the extension's own replaces it,** such as `reviewer`, `scout` or `worker` in the most used one, and `general-purpose` in tintinweb's (T). Both are made for that (D), so it's no error.
 

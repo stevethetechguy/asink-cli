@@ -30,7 +30,7 @@ Your originals are in .asink/imported/. Delete it once the new copies work for y
 - **Commit** `.asink/agents.toml` and the copies.
 - **Delete `.asink/imported/`** once the new copies work for you.
 
-asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. For Kilo Code it's `.kilo/agents/`, and it has [more older folders](files.md). For Pi it's `.pi/agents/`. Its extensions also read `.agents/agents/`, so unless you use Antigravity too, move agents from there. The import says so if it finds any. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
+asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. For Kilo Code it's `.kilo/agents/`, and it has [more older folders](files.md). For Pi it's `.pi/agents/`. Its extensions also read `.agents/agents/`, so unless you use Antigravity too, move agents from there. The import says so if it finds any there or in those older folders. `pi-subagents` reads the rest of `.agents/` too, but the import doesn't, and says nothing about agents there. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
 
 If a project isn't yours, read an agent before you import it. Its text then goes to every tool you use.
 

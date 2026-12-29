@@ -236,16 +236,53 @@ def test_an_old_copy_of_a_limited_agent_that_pi_would_find(tmp_path, folder):
     assert cli.sync(root) == cli.check(root) == []
 
 
-@pytest.mark.parametrize("folder", [".agents/skills/one", ".agents/skills/x/agents", ".agents/.git/x", ".agents/node_modules/x"])
-def test_where_pis_extensions_look_for_no_agents_nothing_stops_a_sync(tmp_path, monkeypatch, folder):
-    # However many files are there, such as in a repository of your own skills.
+PASSED_OVER = [  # a folder, and what makes it one where they look for no agents, if not its name
+    (".agents/skills/one", ""), (".agents/skills/x/agents", ""), (".agents/Skills/one", ""), (".agents/.git/x", ""), (".agents/node_modules/x", ""), (".agents/.pi/x", ""),
+    (".agents/team/sync-backups/x", ""), (f"{FOLDER}/sync-backups", ""), (".agents/repo", ".agents/repo/.git/HEAD"), (".agents/repo/deep", ".agents/repo/.git"),
+    (".agents/repo", ".agents/repo/.pi/settings.json"), (".agents/repo/deep", ".agents/repo/.agents/notes.txt"), (f"{FOLDER}/repo", f"{FOLDER}/repo/.git"),
+]
+
+
+@pytest.mark.parametrize("folder, mark", PASSED_OVER)
+def test_where_pis_extensions_look_for_no_agents_nothing_stops_a_sync(tmp_path, monkeypatch, folder, mark):
+    # However many files are there, such as in a repository of your own skills, or another project's copies.
     root = make_project(tmp_path, agent_with("can = ['read']\ntools = ['claude-code']"))
     set_tools(root, "claude-code", "pi")
+    if mark:
+        write(root / mark, "Mine.\n")
     monkeypatch.setattr(cli, "MOST_ENTRIES", 20)
     for number in range(30):
         write(root / folder / f"{number}/notes.txt", "Mine.\n")
     cli.sync(root)
     write(root / folder / "x.md", (root / ".claude/agents/x.md").read_text(encoding="utf-8"))
+    assert cli.sync(root) == cli.check(root) == []
+
+
+@pytest.mark.parametrize("mark", [".pi", ".agents"])
+def test_a_file_named_as_a_folder_of_pis_hides_no_copy(tmp_path, mark):
+    root = make_project(tmp_path, agent_with("can = ['read']\ntools = ['claude-code']"))
+    set_tools(root, "claude-code", "pi")
+    cli.sync(root)
+    write(root / ".agents/team" / mark, "Mine.\n")
+    write(root / ".agents/team/x.md", (root / ".claude/agents/x.md").read_text(encoding="utf-8"))
+    assert error_of(cli.sync, root).startswith("Pi would read .agents/team/x.md, a copy of x that asink wrote but no longer updates")
+
+
+@pytest.mark.parametrize("folder", [".agents/agents", FOLDER])
+def test_a_folder_of_agents_thats_a_repository_hides_no_copy(tmp_path, folder):
+    # One extension reads both even then.
+    root = make_project(tmp_path, agent_with("can = ['read']\ntools = ['claude-code']"))
+    set_tools(root, "claude-code", "pi")
+    write(root / folder / ".git/HEAD", "Mine.\n")
+    symlink(root / ".claude/agents", root / folder)
+    assert error_of(cli.sync, root).startswith(f"Pi would read Claude Code's copy of x, .claude/agents/x.md, as {folder}/x.md, through the link .claude/agents")
+
+
+def test_a_link_to_the_project_itself_is_fine(tmp_path):
+    root = make_project(tmp_path, agent_with("can = ['read']\ntools = ['claude-code']"))
+    set_tools(root, "claude-code", "pi")
+    symlink(root / ".agents/up", root)
+    cli.sync(root)
     assert cli.sync(root) == cli.check(root) == []
 
 

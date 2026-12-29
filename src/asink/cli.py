@@ -56,6 +56,7 @@ STARTER = """\
 """
 # The most files and folders _check_reach looks at in each tool's folder of agents, since it runs in hooks.
 MOST_ENTRIES = 10_000
+PASSED_OVER = {".git", "node_modules", ".pi", "sync-backups"}  # the folders that pi-subagents looks for no agents in, by name
 # A name YAML reads as text without quotes: not one that starts with a digit, as 123 or 2024-01-01 do,
 # or a word YAML 1.1 or 1.2 reads as true, false or null.
 PLAIN_NAME = re.compile(r"(?!(?:y|n|yes|no|on|off|true|false|null)\Z)[a-z][a-z0-9-]*")
@@ -422,16 +423,16 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
         seen, entries, todo = set(), 0, [folder]
         while todo:
             path = todo.pop()  # as the tool reaches it, from root
-            if _passed_over(fmt, path):
-                continue
             try:
+                if _passed_over(root, fmt, folder, path):
+                    continue
                 _check_way(root, path)
                 real = _real(root / path)
                 place = place_of(real)
                 for rel, copy, above in holds.get(place, ()):
                     owner, agent = limited[rel]
                     found = path / copy.relative_to(above)
-                    if owner != tool and (deep or found.parent == folder) and not _passed_over(fmt, found):
+                    if owner != tool and (deep or found.parent == folder) and not any(_passed_over(root, fmt, folder, step) for step in (found, *found.parents)):
                         found = found.as_posix()
                         raise ValueError(
                             f"{TOOLS[tool][0]} would read {TOOLS[owner][0]}'s copy of {agent}, {_named(rel)}, as {_named(found)}{_joined(root, found, rel)}, "
@@ -469,9 +470,16 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                 )
 
 
-def _passed_over(fmt: str, path: Path) -> bool:
-    """Whether path is in a folder where Pi's extensions look for no agents, such as .agents/skills/."""
-    return bool(FORMATS[fmt].others) and (path.is_relative_to(SKILLS) or not {".git", "node_modules"}.isdisjoint(path.parts))
+def _passed_over(root: Path, fmt: str, folder: Path, path: Path) -> bool:
+    """Whether path is a folder below folder where Pi's extensions look for no agents: .agents/skills/, one in PASSED_OVER, or a repository
+    or project of its own. asink looks in none either, since the files there may be someone else's."""
+    if not FORMATS[fmt].others or path == folder or not path.is_relative_to(folder):
+        return False
+    if path.name in PASSED_OVER or path.as_posix().lower() == SKILLS:
+        return True
+    for name in (".git", ".pi", ".agents"):
+        _check_way(root, path / name)
+    return os.path.exists(root / path / ".git") or any(os.path.isdir(root / path / name) for name in (".pi", ".agents"))
 
 
 def _place(path: Path) -> tuple[int, int, str]:

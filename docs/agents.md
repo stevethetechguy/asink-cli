@@ -10,7 +10,7 @@ Each agent is an `[agents.<name>]` section. The name is lowercase letters, digit
 
 In Kilo Code, `code`, `build`, `plan`, `debug`, `ask`, `orchestrator`, `general`, `explore`, `compaction`, `title` and `summary` are agents of its own, and it stops with an error at one named `constructor`. So those names are errors there too. In an agent's instructions, it puts something else in the place of `{env:NAME}` and `{file:path}`, or in a project, may not load the agent at all. In your home folder, that could put a key of yours in a prompt. So such text is an error there: write it with a space after the `{`, as in `{ env:NAME}`, or leave Kilo Code out with `tools`. With a `$` before it, as in `${env:NAME}`, it's an error only in your home folder.
 
-In Pi, an agent with the name of one of your extension's own, such as `reviewer` in `pi-subagents`, takes its place.
+In Pi, an agent with the name of one of your extension's own, such as `reviewer` in `pi-subagents`, takes its place. `pi-subagents` keeps a few names for itself, such as `claude-code` and `cursor-agent`, and says so if you use one.
 
 | Field | | |
 |---|---|---|
