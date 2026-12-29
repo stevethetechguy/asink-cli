@@ -143,7 +143,7 @@ def test_each_tool_gets_the_rules_it_takes(home, capsys):
 
 
 def test_every_tool_but_grok_build_has_a_place_for_rules():
-    assert {*permissions.SETTINGS, *permissions.OWN_FILES, "grok-build"} == {*RULED} == {*cli.TOOLS} - {"opencode", "qwen-code", "kilo-code", "pi"}
+    assert {*permissions.SETTINGS, *permissions.OWN_FILES, "grok-build"} == {*RULED} == {*cli.TOOLS} - {"opencode", "qwen-code", "kilo-code", "pi", "oh-my-pi", "goose"}
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="needs codex, whose execpolicy check only reads a rules file")

@@ -6,7 +6,7 @@ You can run asink's agents on a model on your own computer, with a server such a
 
 | Tool | Works with Ollama |
 |---|---|
-| Claude Code, Codex, Grok Build, OpenCode, Qwen Code, Kilo Code, Pi | Yes, as below |
+| Claude Code, Codex, Grok Build, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose | Yes, as below |
 | Gemini CLI, Antigravity | Their docs show no setting for it. Both can use another address, but only for a server that speaks Gemini's API, which Ollama doesn't. |
 
 ## Before you start
@@ -134,6 +134,34 @@ In `~/.pi/agent/models.json`:
 
 Then choose the model with `/model`. The key can be any word. An agent's own model has the provider first, as in `model = { pi = "ollama/gpt-oss:20b" }`.
 
+## oh-my-pi
+
+In `~/.omp/agent/models.yml`:
+
+```yaml
+providers:
+  ollama:
+    baseUrl: http://localhost:11434/v1
+    api: openai-completions
+    auth: none
+    models:
+      - id: qwen3-coder
+      - id: gpt-oss:20b
+```
+
+Then choose the model with `/model`. An agent's own model has the provider first, as in `model = { oh-my-pi = "ollama/gpt-oss:20b" }`.
+
+## Goose
+
+In `~/.config/goose/config.yaml`:
+
+```yaml
+GOOSE_PROVIDER: ollama
+GOOSE_MODEL: qwen3-coder
+```
+
+An agent's own model is one from the same server, with no provider in front, such as `model = { goose = "gpt-oss:20b" }`.
+
 ## Your agents
 
 Run `asink sync` as usual. An agent with no `model` uses the model you set above. To give one agent its own:
@@ -151,6 +179,6 @@ An agent's limits stay the same, because the tool enforces them, not the model. 
 
 ---
 
-Connection settings checked on 2026-12-25 with Claude Code 2.1.358, Codex 0.180.0 and Grok 2.0.25, and on 2026-12-28 with OpenCode 1.19.6 and 2.6.7, Qwen Code 0.33.1, Kilo Code 7.11.3 and Pi 1.12.0, against a stand-in for Ollama's API. No model was run in Ollama itself.
+Connection settings checked on 2026-12-25 with Claude Code 2.1.358, Codex 0.180.0 and Grok 2.0.25, and on 2026-12-28 with OpenCode 1.19.6 and 2.6.7, Qwen Code 0.33.1, Kilo Code 7.11.3, Pi 1.12.0, oh-my-pi 19.8.15 and Goose 1.64.0, against a stand-in for Ollama's API. No model was run in Ollama itself.
 
 On 2026-12-28, agents that asink wrote also ran on two real open models that OpenCode hosts, and read a file there: DeepSeek V4.1 Flash in both versions, and NVIDIA's Nemotron 3.5 Lightning in 2.6.7, with DeepSeek as the main AI. As the main AI, Nemotron often did the work itself instead of asking the agent.

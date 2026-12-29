@@ -103,7 +103,7 @@ From 1.0.0, some commands say more, or stop sooner. If a script reads what asink
 
 Everyone who works in a project needs 1.0.0 before an agent there has `"agents"` in its `can`: an older asink stops with an error, and updates no copies. [Stability](stability.md) says what stays the same in every 1.x.
 
-Everyone who works in a project needs 1.1.0 before it has a [package](packages.md) from a folder, 1.2.0 before it has one from a link, 1.3.0 before its tools include OpenCode, and 1.4.0 before they include Qwen Code, Kilo Code or Pi: an older asink stops with an error, and updates no copies.
+Everyone who works in a project needs 1.1.0 before it has a [package](packages.md) from a folder, 1.2.0 before it has one from a link, 1.3.0 before its tools include OpenCode, and 1.4.0 before they include Qwen Code, Kilo Code, Pi, oh-my-pi or Goose: an older asink stops with an error, and updates no copies.
 
 Qwen Code asks each of them once to approve asink's hook in the project, the next time they start it there. Until then, it doesn't run the hook.
 

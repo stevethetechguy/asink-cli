@@ -10,10 +10,10 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .paths import FORMATS, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home, read_folders
+from .paths import FORMATS, READS_CLAUDE, TOOLS, _at, _command, _contents, _copy_path, _inside, _is_link, _message, _named, _read, _short, is_home, read_folders
 from .skills import FIELD, MOST_BYTES, MOST_FILES, VALUE, _check_text
 from .source import (
-    ANTIGRAVITY_MODELS, DOES, FILLS, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, OWN_NAME, SERVER, SOURCE, WORDS, Agent, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
+    ANTIGRAVITY_MODELS, DEFAULT, DOES, FILLS, GRANTS, LOCAL_SOURCE, MOST_SOURCE, NAME, OWN_NAME, SERVER, SOURCE, WORDS, Agent, _and, _block, _safe, _string, _unmet, generated, load_agents, load_toml, package_rel, parse_agents,
     problems_in, refusal,
 )
 
@@ -34,12 +34,15 @@ HARMLESS = {
     "qwen": {"color", "mcpServers"},
     "kilo": {"color", "temperature"},
     "pi": {"color", "display_name", "thinking"},
+    "omp": {"color", "thinking", "thinkingLevel"},  # not skills, which hides the others
+    "goose": {"color"},
 }
 LOOSE_SANDBOXES = ("workspace-write", "danger-full-access")  # the sandbox_mode of an agent that nobody meant to limit. Codex ignores the field anyway.
 # Fields that look like limits, but that the tool ignores.
 IGNORED = {
     "claude": {"Tools", "allowedTools", "allowed-tools"},
     "codex": {"sandbox_mode", "mcp_servers", "approval_policy", "web_search"},
+    "goose": {"tools", "disallowedTools", "mcp", "readonly", "permission", "permissions", "permissionMode"},  # it reads only a name, a description and a model
 }
 # The tools of GRANTS that make each word give nothing new: all of any one set. Any one that edits can change every file, but fetching isn't searching.
 ENOUGH = {
@@ -74,7 +77,8 @@ TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.com
 TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"], "qwen": TOOL_NAME["qwen"]}
 OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2, or Kilo Code
 PI_LIMIT = re.compile(r"^(permissions?|tools|excludeTools|disallowed_tools|disallowedTools):", re.MULTILINE)  # or in an extension of Pi's
-LEFT_THERE = {"opencode": OPENCODE_LIMIT, "kilo": OPENCODE_LIMIT, "pi": PI_LIMIT}
+OMP_LIMIT = re.compile(r"^(tools|mcp|spawns):", re.MULTILINE)  # or in oh-my-pi
+LEFT_THERE = {"opencode": OPENCODE_LIMIT, "kilo": OPENCODE_LIMIT, "pi": PI_LIMIT, "omp": OMP_LIMIT}
 NAME_LINE = re.compile(rb"""^[ \t]*["']?name["']?[ \t]*[:=][ \t]*["']?([\w-]+)""", re.MULTILINE)
 
 
@@ -143,7 +147,11 @@ def find_agents(root: Path, tools: list[str]) -> tuple[list[Found], list[str]]:
             taken.setdefault(rel.casefold(), []).append(rel)
         if below:
             left.append(f"{folder}: asink doesn't read the {below} folder{'' if below == 1 else 's'} in it. Move an agent there up to {folder} itself.")
-    for tool, fmt, older in [(tool, fmt, older) for tool in TOOLS if tool in tools for fmt in TOOLS[tool][1] for older in read_folders(root, fmt)[1:] if older != ".agents"]:  # where skills are too
+    said = {".agents", ".claude/agents"}  # not where skills are too, or where Claude Code's own agents are. The others once, even if two tools read them
+    for tool, fmt, older in [(tool, fmt, older) for tool in TOOLS if tool in tools for fmt in TOOLS[tool][1] for older in read_folders(root, fmt)[1:]]:
+        if older in said:
+            continue
+        said.add(older)
         with contextlib.suppress(OSError, ValueError):  # it isn't there, or a link takes it out of the project
             place = _inside(root, older)
             if (place.stat().st_dev, place.stat().st_ino) not in shared and any(place.glob("**/*.md")):  # not a folder read above, through a link
@@ -206,7 +214,7 @@ def _offer(
         # A tool that has another file in the way, or an agent of its own with the name, keeps that, and one that can't enforce the agent's limits, or
         # wouldn't load it, doesn't get it.
         refused = {tool: why for tool in tools if (why := refusal(tool, base))}
-        apart += [tool for tool in tools if tool not in apart and (in_the_way(tool) or refused.get(tool) == OWN_NAME)]
+        apart += [tool for tool in tools if tool not in apart and (in_the_way(tool) or refused.get(tool) in (OWN_NAME, DEFAULT))]
         weak = [tool for tool in tools if tool not in apart and _unmet(tool, base)]
         refused = {tool: why for tool, why in refused.items() if tool not in (*apart, *weak)}
         goes = tuple(tool for tool in tools if tool not in (*apart, *weak, *refused))
@@ -215,11 +223,12 @@ def _offer(
         limits += [f"not in {_tools(apart)}, which {'keeps its' if len(apart) == 1 else 'keep their'} own"] if apart else []
         limits += [f"not in {TOOLS[tool][0]}, which {why}" for tool, why in refused.items()]
     goes = agent.tools or tools
-    if agent.limited and "claude-code" in goes and "grok-build" in tools and "grok-build" not in goes:
-        if own or any(file.tool == "claude-code" for file in kept):  # so Grok Build reads it there today, or will at the next sync
-            limits.append("Grok Build also reads Claude Code's copy, without all its limits")
+    if agent.limited and "claude-code" in goes and (loose := [tool for tool in READS_CLAUDE if tool in tools and tool not in goes]):
+        they, lost = _and([TOOLS[tool][0] for tool in loose]), "without any of its limits" if loose == ["goose"] else "without all its limits"
+        if own or any(file.tool == "claude-code" for file in kept):  # so they read it there today, or will at the next sync
+            limits.append(f"{they} also read{'s' if len(loose) == 1 else ''} Claude Code's copy, {lost}")
         else:
-            changes.append("Grok Build would also read Claude Code's copy, without all its limits")
+            changes.append(f"{they} would also read Claude Code's copy, {lost}")
     notes = [*changes, *limits, *([f"without {', '.join(without)}"] if without else []), f"from {', '.join(_named(file.rel) for file in kept)}"]
     if len("; ".join(notes[:-1])) > MOST_NOTES:  # all but its files, so nothing it would get or lose is ever cut
         left += [f"{_named(file.rel)}: has more fields, tools and MCP servers than its line has room for. Take out those it doesn't need." for file in kept]
@@ -270,6 +279,8 @@ def _convert(tool: str, fmt: str, stem: str, where: str, data: bytes, tools: lis
     name = said["name"]
     if not NAME.fullmatch(name):
         better = re.sub(r"[^a-z0-9]+", "-", name[:100].lower()).strip("-")
+        if better in FORMATS[fmt].own_names or any(re.fullmatch(names, better) for names, _ in FORMATS[fmt].refuses):
+            better = ""
         raise ValueError(f"a name is lowercase letters, digits and hyphens. Change its name{f' to {_safe(better)}' if better else ''} there, then run asink import.")
     if len(name) > MOST_NAME:
         raise ValueError(f"its name has more than {MOST_NAME} characters. Give it a shorter one there, then run asink import.")

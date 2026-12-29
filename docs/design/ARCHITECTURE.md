@@ -6,7 +6,7 @@ This is the short version. The long one, with how each decision was reached, the
 
 ## Overview
 
-You write your agents once, in `.asink/agents.toml`. asink writes a copy of each into the folder and format of every coding tool you use: Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code and Pi. A hook in each tool but OpenCode, Kilo Code and Pi runs `asink sync` when a session starts and after the AI edits a file. You commit the copies, so a fresh clone works with no asink installed.
+You write your agents once, in `.asink/agents.toml`. asink writes a copy of each into the folder and format of every coding tool you use: Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi and Goose. A hook in each of the first five, and in Qwen Code, runs `asink sync` when a session starts and after the AI edits a file. You commit the copies, so a fresh clone works with no asink installed.
 
 In your home folder, `~/.asink/` does the same for every project. MCP servers, hooks and permissions can be defined only there.
 
@@ -17,7 +17,7 @@ asink is a small command-line program. It runs once per command, with no backgro
 
 **What it's built for** is an assumption, not a measurement: tens of agents, one person or a small team, one project per run. A sync runs at every session start and after every edit by an AI, so it should stay well under 100 ms. `asink hook` runs before every shell command, and adds about 29 ms to a script's own time.
 
-**What lost:** a watcher that's always on. It has to be installed and supervised on three systems, and it can't tell the AI about an error, which a hook can. A plugin for each tool lost too: it's nine programs for one change of format.
+**What lost:** a watcher that's always on. It has to be installed and supervised on three systems, and it can't tell the AI about an error, which a hook can. A plugin for each tool lost too: it's 11 programs for one change of format.
 
 | Diagram | Shows |
 |---|---|
@@ -74,7 +74,7 @@ They're in `src/asink/`. Each imports only from those above it, so no import goe
 - **An unknown field or section is an error,** so an older asink stops at what it doesn't know, and never writes a weaker copy. There's no version number for the format. The error says that a newer asink may know the name (`NEWER`).
 - **A copy is a pure function** of the agents files, `config.toml`, the packages' text and whether the root is your home folder.
 - **A copy path is unique whatever its case,** since macOS and Windows see `Reviewer.md` and `reviewer.md` as one file.
-- **A copy lives as long as its agent and tool do.** Take out either, and the next sync removes it. In the folder of a tool after the first five, that's only an unchanged copy with exactly the lines that this tool's copies have, by `fields` in `FORMATS`: OpenCode's have `mode: subagent`, Qwen Code's `# For Qwen Code`, Kilo Code's `mode: subagent` and `# For Kilo Code`, and Pi's `# For Pi`. Files that you put there yourself stay. asink's hooks go from such a tool's settings only if they run after that tool's own edits, by its matcher in `HOOK_FILES`.
+- **A copy lives as long as its agent and tool do.** Take out either, and the next sync removes it. In the folder of a tool after the first five, that's only an unchanged copy with exactly the lines that this tool's copies have, by `fields` in `FORMATS`: OpenCode's have `mode: subagent`, Qwen Code's `# For Qwen Code`, Kilo Code's `mode: subagent` and `# For Kilo Code`, Pi's `# For Pi`, oh-my-pi's `# For oh-my-pi`, and Goose's `# For Goose`. Files that you put there yourself stay. asink's hooks go from such a tool's settings only if they run after that tool's own edits, by its matcher in `HOOK_FILES`.
 - **Everything asink reads has a limit:** 1 MiB for an agents file, 50 parts in a TOML key, 1,000 files and 16 MiB for skills or hook scripts. `load_toml` is the only caller of `tomllib`, whose time grows with the square of a key's parts.
 
 ## Rules that every change keeps
@@ -129,7 +129,7 @@ Where each goes is in [docs/files.md](../files.md).
 - **The header** says which file the copy comes from, and has a fingerprint: the first 12 hex digits of the copy's SHA-256, taken with that place left blank. Without a header, the file is yours. With one that doesn't match, someone edited it, and both are errors.
 - **Values are JSON strings,** which YAML and TOML read back exactly. So no library is needed, and no value can add a field.
 - **The instructions** get `\n` line ends, and lose spaces at line ends, since whitespace fixers would take those out of a copy.
-- **A model** goes in as you wrote it. A tool with none gets `model: inherit`, or no line in Codex, OpenCode, Kilo Code and Pi.
+- **A model** goes in as you wrote it. A tool with none gets `model: inherit`, or no line in Codex, OpenCode, Kilo Code, Pi, oh-my-pi and Goose. Claude Code's `inherit` stays, though Goose takes it for a model's name, and the agent fails there: without it, a limited agent would run in Goose, with no limits.
 
 ### Limits
 
@@ -141,6 +141,8 @@ An agent's `can`, `mcp` and `readonly` become settings that the tool enforces. I
 - **OpenCode takes no agent with a limit** (OS3). An agent's own permissions come after yours there, and the last match wins, so a limit would loosen your own rules. A name of one of its own agents (`own_names`) is an error too, since a copy would replace it. Kilo Code, which is made from OpenCode, is the same in both.
 - **Kilo Code fills in `{env:NAME}` and `{file:path}`** in an agent's instructions, or doesn't load the agent. So such text is an error there (`fills` in `FORMATS`), and no other (OS11).
 - **Pi takes no agent with a limit** (OS12). An extension runs its agents, and asink can't see which one. One of the two tested keeps an exact list of tools, and the other adds every MCP server's.
+- **oh-my-pi and Goose take no agent with a limit either** (OS13). In oh-my-pi, every tool that an extension adds stays on. Goose ignores every limit.
+- **Grok Build and Goose read Claude Code's copies too** (`READS_CLAUDE`), so an agent that goes to Claude Code and not to them turns up there without all its limits (`loose_in`). A package's agent needs your yes, or your `tools`, for that. For your own, a note names them if you use Goose. For Grok Build alone, only the docs say it.
 - **Qwen Code keeps an exact list, but takes no `mcp` with it** (OS8). It gives an agent a server's tool only by its full name, which asink can't know. A name or instructions it loads no agent with (`refuses` and `shortest` in `FORMATS`) are an error, since it says nothing itself.
 - **An empty list is never written,** since in Qwen Code and Grok Build it means every tool.
 - **`can = ["agents"]`** lets an agent start others, in Claude Code and Qwen Code only. A started agent has its own limits, not its parent's. The docs and the threat model say so.
@@ -150,13 +152,13 @@ An agent's `can`, `mcp` and `readonly` become settings that the tool enforces. I
 **A link can lead one tool to another's copies,** and it may ignore their limits. So before any change, asink stops in three cases (`_check_links`, `_check_reach`):
 - Two copies that differ would be one file.
 - A tool would read another tool's copy of a limited agent.
-- A tool would read an old copy of a limited agent in a subfolder, or in an older folder that it still reads, such as OpenCode's `.opencode/agent/` (`older` and `tops` in `FORMATS`), or anywhere that Pi's extensions look in `.agents/` (`others`, `_passed_over`).
+- A tool would read an old copy of a limited agent in a subfolder, or in an older folder that it still reads, such as OpenCode's `.opencode/agent/` (`older` and `tops` in `FORMATS`), or anywhere that Pi's extensions look in `.agents/` (`others`, `_passed_over`), or in Goose's other folders. Claude Code's own copies are no error for Grok Build and Goose, which read them anyway: that's what the note and the yes are for.
 
-It follows every link in the tools' folders of agents, up to 10,000 files and folders each. Gemini CLI's and Qwen Code's subfolders are left out, since they don't read them. An agent in an older folder with a copy's name is an error too (`_check_older`), since OpenCode 1 takes either one, by chance, and Kilo Code may take that one, or mix the two. For Pi it's one only at home, for a file in `~/.agents/`, since in a project the copy wins.
+It follows every link in the tools' folders of agents, up to 10,000 files and folders each. Gemini CLI's, Qwen Code's, oh-my-pi's and Goose's subfolders are left out, since they don't read them. An agent in an older folder with a copy's name is an error too (`_check_older`), since OpenCode 1 takes either one, by chance, and Kilo Code may take that one, or mix the two. For Pi it's one only at home, for a file in `~/.agents/`, since in a project the copy wins. In Goose it always does.
 
 ### Sync hooks
 
-`asink init` adds an entry to each tool's settings, from `HOOK_FILES`. It runs `asink sync --hook <event>`. OpenCode, Kilo Code and Pi get none (OS4), and `init` says so. It also says that Pi needs an extension for agents. In a project, `init` also says that Qwen Code asks you to approve the hook (OS9).
+`asink init` adds an entry to each tool's settings, from `HOOK_FILES`. It runs `asink sync --hook <event>`. OpenCode, Kilo Code, Pi, oh-my-pi and Goose get none (OS4, OS13), and `init` says so. It also says that Pi needs an extension for agents. In a project, `init` also says that Qwen Code asks you to approve the hook (OS9).
 
 - **Only `init` adds or removes these entries.** `asink sync --global`, run by hand, rewrites those that are out of date. A hook never changes an entry, since the asink in a session could be a project's own.
 - **In a file, only entries with asink's exact command are asink's.** In one of those, asink owns the command and the matcher, and a field you add stays.
@@ -171,7 +173,7 @@ It follows every link in the tools' folders of agents, up to 10,000 files and fo
 
 ### Hooks
 
-What a script gets, and what it can answer, is in [docs/hooks.md](../hooks.md). There's one kind: at home, before a shell command, block or say nothing. It works in Claude Code, Codex, Grok Build's Terminal UI and Antigravity, on macOS and Linux. Gemini CLI is an error until a real run there (H4), and so are OpenCode, Kilo Code and Pi, which run only plugins in JavaScript or TypeScript, and Qwen Code, which could run one but isn't designed yet. The rest is designed in [more-hooks.md](more-hooks.md).
+What a script gets, and what it can answer, is in [docs/hooks.md](../hooks.md). There's one kind: at home, before a shell command, block or say nothing. It works in Claude Code, Codex, Grok Build's Terminal UI and Antigravity, on macOS and Linux. Gemini CLI is an error until a real run there (H4), and so are OpenCode, Kilo Code, Pi and oh-my-pi, which run only plugins in JavaScript or TypeScript, and Qwen Code and Goose, which could run one but aren't designed yet. The rest is designed in [more-hooks.md](more-hooks.md).
 
 A hook catches mistakes, such as an AI running `git push --force`. It isn't a security boundary. A project's own settings can switch your hooks off in Claude Code, Codex and Antigravity, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the tool's own permissions and sandbox.
 
@@ -253,7 +255,7 @@ What you write, where it goes and the gaps are in [docs/permissions.md](../permi
 
 ### Skills
 
-What a skill may hold is in [docs/skills.md](../skills.md). All nine tools read one format. Only Claude Code doesn't read `.agents/skills/`, so asink copies each skill to `.claude/skills/<name>/`, once `[skills]` has `copy = true` (S1, S3).
+What a skill may hold is in [docs/skills.md](../skills.md). All 11 tools read one format. Only Claude Code doesn't read `.agents/skills/`, so asink copies each skill to `.claude/skills/<name>/`, once `[skills]` has `copy = true` (S1, S3).
 
 - **The copy is the whole folder.** The header goes inside the `---` block of its `SKILL.md`, and the fingerprint covers every file.
 - **Only `name`, `description`, `license`, `compatibility` and `metadata`,** each on a plain line (S2). `allowed-tools`, `hooks` and a line that Claude Code would run are errors, since a project's file never gives power. So is `.claude-plugin`, which makes Claude Code load the folder as a plugin.
@@ -355,22 +357,22 @@ git and what it starts are one group of processes, apart from your terminal. A s
 
 ## How the tools differ
 
-Where asink has to care. As of December 2026, in Claude Code 2.1.357, Codex 0.180.0, Gemini CLI 0.71.1, Grok Build 2.0.25, Antigravity CLI 1.6.3, OpenCode 1.19.6 and 2.6.7, Qwen Code 0.33.1, Kilo Code CLI 7.11.3, and Pi 1.12.0 with `pi-subagents` 0.91.0 and `@tintinweb/pi-subagents` 0.27.0. Most of it was tested there. Gemini CLI's column is mostly from its source, and the row on Windows from docs and source.
+Where asink has to care. As of December 2026, in Claude Code 2.1.357, Codex 0.180.0, Gemini CLI 0.71.1, Grok Build 2.0.25, Antigravity CLI 1.6.3, OpenCode 1.19.6 and 2.6.7, Qwen Code 0.33.1, Kilo Code CLI 7.11.3, Pi 1.12.0 with `pi-subagents` 0.91.0 and `@tintinweb/pi-subagents` 0.27.0, oh-my-pi 19.8.15, and Goose 1.64.0. Most of it was tested there. Gemini CLI's column is mostly from its source, and the row on Windows from docs and source.
 
-| | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity | OpenCode | Qwen Code | Kilo Code | Pi |
-|---|---|---|---|---|---|---|---|---|---|
-| Limits on an agent | An exact list of tools | None that asink can use | An exact list. It reads `mcp_a_b_*` as the server `a`, so no `_` in a server's name. | `readonly` | Its `tools` doesn't withhold MCP servers | None that asink can use: they override your own rules | An exact list. A server's tool only by its full name. An empty list means every tool. | As OpenCode | None that asink can use: they're up to the extension |
-| Folders of agents it reads | Its own, subfolders too | Its own | Its own, the top only | Its own two, and `.claude/agents/` | Its own. At home, `~/.gemini/config/agents/`. | Its own, subfolders too, and the older `.opencode/agent/`. At home, `~/.config/opencode/agents/`. | Its own, the top only | Its own, subfolders too, and `agent/`, `modes/` and `mode/` beside it, and all four in `.kilocode/`. At home, `~/.config/kilo/agents/`, and the same in `~/.kilo/` and `~/.kilocode/`. | With an extension: its own, subfolders too in `pi-subagents`, and `.agents/agents/`. `pi-subagents` reads the rest of `.agents/` too, but for the skills. At home, `~/.pi/agent/agents/` and `~/.agents/`. |
-| A project's hooks run | Once you trust the folder. `claude -p` trusts every folder. | Once you trust the project and review each hook | Once you trust the folder | Once you trust them. In the Agents Window, trust is off by default (from its code). | Once you trust the folder | No hooks that run a command | Once you approve them, which it asks at the next start, or trust the folder | No hooks that run a command | No hooks that run a command |
-| Your home hooks run | In every session, unless the project sets `disableAllHooks` | Also in projects you don't trust | Only in folders you trust | In every session | In every session | None | In every session | None | None |
-| If a hook can't run | Blocked with `onFailure`, by its docs from 2.1.295 | Blocked with `onFailure`, from 0.173.0. Its docs don't describe it. An unknown value drops every hook in the file. | No setting for it | Blocked with `failClosed` | The command goes ahead, silently | None | Not used yet | None | None |
-| How a hook blocks | Exit 2, or JSON | Exit 2, if stderr isn't empty | Not used yet | Exit 2, or JSON | JSON and exit 0. Exit 2 lets it through. | None | Not used yet | None | None |
-| Windows runs hooks in | Git Bash, or PowerShell | PowerShell, or cmd.exe | PowerShell | PowerShell. The Terminal UI goes by `GROK_SHELL`. | cmd.exe | None | The shell it was started from: cmd.exe, PowerShell or Git Bash | None | None |
+| | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity | OpenCode | Qwen Code | Kilo Code | Pi | oh-my-pi | Goose |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Limits on an agent | An exact list of tools | None that asink can use | An exact list. It reads `mcp_a_b_*` as the server `a`, so no `_` in a server's name. | `readonly` | Its `tools` doesn't withhold MCP servers | None that asink can use: they override your own rules | An exact list. A server's tool only by its full name. An empty list means every tool. | As OpenCode | None that asink can use: they're up to the extension | None that asink can use: every tool that an extension adds stays on | None: it ignores them all |
+| Folders of agents it reads | Its own, subfolders too | Its own | Its own, the top only | Its own two, and `.claude/agents/` | Its own. At home, `~/.gemini/config/agents/`. | Its own, subfolders too, and the older `.opencode/agent/`. At home, `~/.config/opencode/agents/`. | Its own, the top only | Its own, subfolders too, and `agent/`, `modes/` and `mode/` beside it, and all four in `.kilocode/`. At home, `~/.config/kilo/agents/`, and the same in `~/.kilo/` and `~/.kilocode/`. | With an extension: its own, subfolders too in `pi-subagents`, and `.agents/agents/`. `pi-subagents` reads the rest of `.agents/` too, but for the skills. At home, `~/.pi/agent/agents/` and `~/.agents/`. | Its own, the top only. At home, `~/.omp/agent/agents/`. | Its own, `.claude/agents/`, `.agents/agents/` and, at home, `~/.config/goose/agents/`, the top only. Its own wins. |
+| A project's hooks run | Once you trust the folder. `claude -p` trusts every folder. | Once you trust the project and review each hook | Once you trust the folder | Once you trust them. In the Agents Window, trust is off by default (from its code). | Once you trust the folder | No hooks that run a command | Once you approve them, which it asks at the next start, or trust the folder | No hooks that run a command | No hooks that run a command | No hooks that run a command | Always: it never asks. asink adds none. |
+| Your home hooks run | In every session, unless the project sets `disableAllHooks` | Also in projects you don't trust | Only in folders you trust | In every session | In every session | None | In every session | None | None | None | In every session. asink adds none. |
+| If a hook can't run | Blocked with `onFailure`, by its docs from 2.1.295 | Blocked with `onFailure`, from 0.173.0. Its docs don't describe it. An unknown value drops every hook in the file. | No setting for it | Blocked with `failClosed` | The command goes ahead, silently | None | Not used yet | None | None | None | Not used yet |
+| How a hook blocks | Exit 2, or JSON | Exit 2, if stderr isn't empty | Not used yet | Exit 2, or JSON | JSON and exit 0. Exit 2 lets it through. | None | Not used yet | None | None | None | Not used yet |
+| Windows runs hooks in | Git Bash, or PowerShell | PowerShell, or cmd.exe | PowerShell | PowerShell. The Terminal UI goes by `GROK_SHELL`. | cmd.exe | None | The shell it was started from: cmd.exe, PowerShell or Git Bash | None | None | None | Not used yet |
 
 - **Grok Build is two programs.** The Terminal UI reads `.grok/` and `.cursor/hooks.json`, and runs a command it finds in both once. The Agents Window reads `.cursor/`, and hasn't been tested with hooks.
 - **Text sent to a shell that's already running** fires no hook in Codex, nor in Antigravity by its docs.
 - **Two gaps in Grok Build:** a read-only agent can send a message to one without limits, and an agent that goes only to Claude Code is loaded from there without all its limits. With a copy of its own, that copy's limits apply.
-- **Goose reads `.claude/agents/` and ignores every limit there** (tested in 1.64.0). asink can't stop it, and the docs say so.
+- **Goose reads `.claude/agents/` and ignores every limit there** (tested in 1.64.0). Most of asink's agents fail there, since it has no model named `inherit`, but one with a model that Goose has does run. asink can't stop that, so `init` and `check` name the agents if you use Goose.
 
 ## Decisions
 
@@ -457,22 +459,24 @@ Those that still hold. The tests and the other pages here use these numbers. The
 | LK6 | A moved tag says `MOVED`, shows the change and asks | Authors do fix tags |
 | LK7 | macOS and Linux first | [Windows needs six tests](windows-links.md#the-six-tests) |
 | | **Other tools** | |
-| OS1 | [OpenCode](opencode.md) is the first new tool, then [Qwen Code](qwen-code.md), then [Kilo Code](kilo-code.md), then [Pi](pi.md) | The most people reached for the least work |
+| OS1 | [OpenCode](opencode.md) is the first new tool, then [Qwen Code](qwen-code.md), then [Kilo Code](kilo-code.md), then [Pi](pi.md), then [oh-my-pi and Goose](omp-goose-mecatl.md) | The most people reached for the least work |
 | OS2 | New tools come one in each release | A tool only adds |
 | OS3 | OpenCode and Kilo Code take no agent with limits | asink shouldn't loosen a rule you set |
 | OS4 | OpenCode, Kilo Code and Pi get no hook, and `init` says so | It would be a plugin in JavaScript or TypeScript, in every project |
 | OS5 | A first `init` with no terminal takes the first five (`FIRST_TOOLS`) | Nobody gets a folder for a tool they never heard of |
-| OS6 | The docs say that Goose drops limits | asink can't know who runs it |
+| OS6 | The docs say that Goose drops limits, and `init` and `check` do if you use it | asink can't know who else runs it |
 | OS7 | Open models get a page, and no code | Which server a model's name leads to is the tool's own setting |
 | OS8 | Qwen Code takes agents with limits, but not with `mcp` | Its lists hold, but a server's name in one gives nothing |
 | OS9 | Qwen Code's hook waits for your yes there, and `init` says so | It asks by itself, once |
 | OS10 | At home on Windows, a path to asink's Python that cmd.exe, PowerShell and Git Bash don't all run is an error for Qwen Code | Its entries can ask for PowerShell, but it starts that by name, and a project could hold a `powershell.exe` |
 | OS11 | For Kilo Code, only the text that it would fill in is an error, so `${env:NAME}` is one at home and not in a project | A key could end up in a prompt. But an error for text that's left as it is would stop someone who did nothing wrong. |
 | OS12 | Pi takes no agent with limits | An extension runs its agents, and asink can't see which one. One of the two tested gives a limited agent every MCP server. |
+| OS13 | [oh-my-pi and Goose](omp-goose-mecatl.md) take no agent with limits, and get no hook. In Goose, your own agents that lose their limits through Claude Code's copy get a note, and a package's needs your yes. | Limits don't hold in either. As an error, it would keep Goose from everyone with a read-only agent in Claude Code. |
+| OS14 | `mecatl` and `openclaw` aren't tools, but asink says why (`NOT_TOOLS`) | [Mecatl](omp-goose-mecatl.md#mecatl) uses Claude Code's copies, and [OpenClaw](openclaw.md) reads no agent files. "Unknown tool" would send you to an upgrade. |
 
 ## Known limits
 
-- **asink's tables can fall behind the tools.** Nine tools ship often, and this breaks first. A release can change a tool's name, a hook's form or what a limit means, with no error. That's what [the checks below](#on-each-release) are for.
+- **asink's tables can fall behind the tools.** Eleven tools ship often, and this breaks first. A release can change a tool's name, a hook's form or what a limit means, with no error. That's what [the checks below](#on-each-release) are for.
 - **The first thing to get slow is `plan()`,** which reads every file in all the copies' folders at each sync, yours too.
 - **An error in a hook reaches only those the tool shows it to.** `asink check` in CI finds the rest. asink has no log and no telemetry.
 - **Teammates with an older asink** stop at a field they don't know, and nothing is written. An asink without `asink hook` blocks every command in most tools.
@@ -497,6 +501,9 @@ asink depends on how each tool behaves today. Run these again in the tools' curr
 | Qwen Code | Does `mcp__github__*` in an agent's list give that server's tools now? Then it can take `mcp`. Does it load the names and instructions it didn't? Does it still ignore a comment, and an unknown tool, in an agent's file? |
 | Kilo Code | The questions for OpenCode. Which folders does it read? Does it still ignore a comment in an agent's file? What does it fill in, in a project and at home? Does it still stop at the name `constructor`? |
 | Pi | In its most used extensions: do they still read `.pi/agents/` alike, and which other folders? Does each still ignore a comment? Does a limited agent get an MCP server's tools? If none gives it any, Pi can take limits. |
+| oh-my-pi | Does an agent with `tools` still get an extension's tools? If not, it can take limits. Does it still keep `main` and `sub`, and start `task` when the AI names none? Does it still ignore a comment, and read only its own folder? |
+| Goose | Does it still ignore `tools` in an agent's file, and take `inherit` for a model's name? Which folders does it read, and does its own still win? Does it still ignore a comment? |
+| Mecatl | Does it still read Claude Code's copies, and keep their limits? If not, `NOT_TOOLS` and the docs are wrong. |
 | Any | Does it now pass a project's variables to hooks before you trust the project? Then F1 has to be looked at again. |
 
 Some questions were never answered, and nothing waits for them:
@@ -509,7 +516,7 @@ Some questions were never answered, and nothing waits for them:
 
 | Plan | Page |
 |---|---|
-| One more tool, oh-my-pi | [tools.md](tools.md) |
+| Other tools | [tools.md](tools.md), [openclaw.md](openclaw.md) |
 | Open models | [open-models.md](open-models.md) |
 | Starter agents, permissions in projects, other ideas | [after-that.md](after-that.md) |
 | More kinds of hooks, and hooks in projects | [more-hooks.md](more-hooks.md) |

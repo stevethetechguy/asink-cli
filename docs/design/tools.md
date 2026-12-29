@@ -1,6 +1,6 @@
 # The next five tools
 
-A design. [OpenCode](opencode.md), [Qwen Code](qwen-code.md), [Kilo Code](kilo-code.md) and [Pi](pi.md) are built, with what to change first, and oh-my-pi isn't: see [omp-goose-mecatl.md](omp-goose-mecatl.md), which has Goose and Mecatl too. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
+A design. [OpenCode](opencode.md), [Qwen Code](qwen-code.md), [Kilo Code](kilo-code.md), [Pi](pi.md) and [oh-my-pi](omp-goose-mecatl.md#oh-my-pi) are built, with what to change first. So is [Goose](omp-goose-mecatl.md#goose), which wasn't one of the five. Checked on 2026-12-28. **(T)** is tested, **(S)** read in the source, **(D)** from the docs.
 
 asink writes agents for five tools today. These are the next five: the most used open-source ones that read agent files.
 
@@ -22,11 +22,11 @@ All five read `.agents/skills/` (D), so skills need no code. Sizes are estimates
 
 | Tool | Why |
 |---|---|
-| OpenClaw | The most starred of all, 397,000. It reads no agent files, but it has agents, as entries in its settings at home, each with a folder for its instructions. asink could write those, and limits would hold (T). But it would change how a person's own assistant is set up, its main agent isn't told what a helper is for, and a project can't have any (T). So not now: see [openclaw.md](openclaw.md). |
+| OpenClaw | The most starred of all, 397,000. It reads no agent files, but it has agents, as entries in its settings at home, each with a folder for its instructions. asink could write those, and limits would hold (T). But it would change how a person's own assistant is set up, its main agent isn't told what a helper is for, and a project can't have any (T). So not now, and `--tools openclaw` says why: see [openclaw.md](openclaw.md). |
 | Hermes, DeepSeek Harness | Among the most used, but they read no agent files. Hermes starts a helper from a goal, not a file. DeepSeek Harness has presets in a plugin's settings, and is a preview. (D, S) |
 | Crush, Aider, Zed | No agent files (D) |
-| Goose | The next one after oh-my-pi, about 45 lines. It reads `.claude/agents/`, but most of asink's agents fail there, since Goose takes `inherit` and `sonnet` for a model's name. Those that run have no limits (T). See [omp-goose-mecatl.md](omp-goose-mecatl.md#goose). |
-| Mecatl | It needs no entry: it reads Claude Code's copies, and keeps their limits (T). See [omp-goose-mecatl.md](omp-goose-mecatl.md#mecatl). |
+| Goose | Built after the five. It reads `.claude/agents/`, but most of asink's agents fail there, since Goose takes `inherit` and `sonnet` for a model's name. Those that run have no limits (T). See [omp-goose-mecatl.md](omp-goose-mecatl.md#goose). |
+| Mecatl | It needs no entry: it reads Claude Code's copies, and keeps their limits (T). `--tools mecatl` says so. See [omp-goose-mecatl.md](omp-goose-mecatl.md#mecatl). |
 | OpenHands | It already gets copies: it reads `.agents/agents/` (D). |
 | Kimi Code | The sixth. It already reads `.agents/agents/`, Antigravity's copies, and could keep limits exactly (D). |
 | Cline | 6.4 million installs, but its VS Code extension doesn't use agent files (D), and GitHub's search finds 10. |
@@ -42,7 +42,7 @@ Today, what's special about a tool is in `if` lines in `paths.py`, `cli.py`, `so
 
 1. **One row for each form of a copy** in `paths.py`, `FORMATS`, with its folder, folder at home, extra lines, what `model` says when you give none, whether the tool reads subfolders, and names it can't take. `TOOLS` stays as it is: a tool's name, its forms, since Grok Build has two, and its settings files.
 2. **`FIRST_TOOLS`,** today's five. A first `asink init` with no terminal chooses these. Later tools start unchecked.
-3. **A later tool is looked at only if you chose it.** That's for its `.gitignore` line and its check for network links. If you drop it, asink still removes its old copies, but skips a folder that leads to a network, or to another project with asink. It must know them from another tool's copies, which people may have put there themselves. OpenCode's have the line `mode: subagent`. Qwen Code's have the comment `# For Qwen Code`. Kilo Code's have OpenCode's line and `# For Kilo Code`, and Pi's have `# For Pi`, so asink goes by exactly the lines that a tool's copies have. **Each later tool needs such a line too:** oh-my-pi's would have `# For oh-my-pi`. A comment does where a tool ignores one. A test asks for the line, and another for a matcher of its own in each later settings file, which is how asink knows its hooks there.
+3. **A later tool is looked at only if you chose it.** That's for its `.gitignore` line and its check for network links. If you drop it, asink still removes its old copies, but skips a folder that leads to a network, or to another project with asink. It must know them from another tool's copies, which people may have put there themselves. OpenCode's have the line `mode: subagent`. Qwen Code's have the comment `# For Qwen Code`. Kilo Code's have OpenCode's line and `# For Kilo Code`, and Pi's have `# For Pi`, so asink goes by exactly the lines that a tool's copies have. **Each later tool needs such a line too:** oh-my-pi's have `# For oh-my-pi`, and Goose's `# For Goose`. A comment does where a tool ignores one. A test asks for the line, and another for a matcher of its own in each later settings file, which is how asink knows its hooks there.
 4. **One answer for "not in this tool yet".** A hook, or an `ask` or `deny` rule, that would reach a later tool is an error that names the tool, since both are limits. An `allow` rule or an MCP server is a `note`.
 
 **Size:** about 80 lines, and 40 of tests. The present tests should pass unchanged.
@@ -72,7 +72,7 @@ Built, and tested in 1.12.0 with three extensions: see [pi.md](pi.md), which cor
 
 ## oh-my-pi
 
-Tested in 19.8.15, and not built: see [omp-goose-mecatl.md](omp-goose-mecatl.md#oh-my-pi).
+Built, and tested in 19.8.15: see [omp-goose-mecatl.md](omp-goose-mecatl.md#oh-my-pi).
 
 **What asink writes:** `.omp/agents/<name>.md`, or `~/.omp/agent/agents/` at home, with `name`, `description`, `model` and the line `# For oh-my-pi` (T).
 

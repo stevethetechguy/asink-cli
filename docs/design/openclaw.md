@@ -22,13 +22,13 @@ Their skills, with no change (T):
 
 ## What to do now
 
-Say so when someone names it. Today asink says `unknown tool 'openclaw'`, and to try an upgrade. Better, for `--tools` and `config.toml`, in a project and at home:
+Built: asink says so when someone names it, in `--tools`, in `config.toml` or for an agent, in a project and at home, where it said `unknown tool 'openclaw'`, and to try an upgrade:
 
 ```text
 asink: --tools: asink writes no agents for OpenClaw, since it reads no agent files. It already uses your skills in ~/.agents/skills/.
 ```
 
-Nothing is written, as for any unknown tool. The checkboxes don't offer it. That's about 10 lines and a test, and a line in [Skills](../skills.md).
+Nothing is written, as for any unknown tool. The checkboxes don't offer it. It's an entry in `NOT_TOOLS`, in `source.py`, so building OpenClaw takes it out again.
 
 ## How its agents work
 

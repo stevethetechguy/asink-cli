@@ -24,17 +24,17 @@ from .importer import IMPORTED, Found, Original, added_text, check_same, find_ag
 from .mcp import report_servers, server_notice, sync_servers
 from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
-    FORMATS, PACKAGES, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
+    FORMATS, PACKAGES, READS_CLAUDE, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
     _from_home, _inside, _is_link, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
     find_root, formats_for, hook_files_for, is_home, leads_away, read_folders, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
 from .skills import SKILLS, make_changes, plan_skills, report_skills, watched_skills
 from .source import (
-    ASKS, CONFIG, FILLS, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, OWN_NAME, SOURCE, Agent, Problems, Unenforced,
-    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, grok_problem, left_out, load_about, load_agents,
-    load_config, lock_text, loose_in_grok, package_rel, package_text, parse_sections, problems_in, read_agents, read_by_grok, read_lock, read_packages,
-    refusal, refuse, text_sum, unless_used, watched_packages,
+    ASKS, CONFIG, DEFAULT, FILLS, FINGERPRINT_SLOT, GRANTS, LOCAL, LOCAL_SOURCE, LOCK, MARKER, MCP_ASKS, MOST_PROBLEMS, MOST_SAID, MOST_SOURCE, OWN_AGENT, OWN_NAME, SOURCE, Agent, Problems, Unenforced,
+    _and, _block, _count, _header_in, _read_source, _string, _unmet, check_tools, generated, goes_to, left_out, load_about, load_agents,
+    load_config, lock_text, loose_in, loose_lines, loose_problem, package_rel, package_text, parse_sections, problems_in, read_agents, read_lock, read_packages,
+    refusal, refuse, text_sum, unless_used, unsettled, watched_packages,
 )
 
 GITIGNORE_HEADER = "# asink: local agents and their copies"
@@ -187,7 +187,7 @@ def plan(
                 wanted[rel] = _fingerprinted(render_codex(agent) if fmt == "codex" else render_markdown(fmt, agent))
                 if agent.limited:
                     limited[rel] = tool, agent.name
-                older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:] if home or folder not in FORMATS[fmt].others]
+                older += [(tool, f"{folder}/{agent.name}.md", rel) for folder in read_folders(root, fmt)[1:] if folder not in FORMATS[fmt].others or home and FORMATS[fmt].others_win]
     current, used = {}, _copy_folders(root, tools)
 
     def skipped(folder: str, rel: str) -> bool:
@@ -333,10 +333,10 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
     """A problem for each agent that goes to a tool that can't enforce its limits, since its copy there would look
     limited but not be, and for each tool that can't have it (refusal). It names every such tool, and how to fix it. chosen is
     whether asink init gave the tools."""
-    unsettled = read_by_grok(agents, tools)
+    needs_yes = unsettled(agents, tools)
     for agent in agents:
-        if agent.name in unsettled:
-            yield grok_problem(root, agent, unsettled[agent.name], chosen)
+        if agent.name in needs_yes:
+            yield loose_problem(root, agent, loose_in(agent, tools), needs_yes[agent.name], chosen)
             continue
         # Each tool in config.toml the agent goes to, with what it asks that the tool can't do.
         unmet = {tool: asks for tool in dict.fromkeys(tools) if goes_to(agent, tool) and (asks := _unmet(tool, agent))}
@@ -366,8 +366,9 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
             keep = f"to keep {' and '.join(TOOLS[tool][0] for tool in only)}, " if len(only) < len(unmet) else ""
             fixes.append(f'{keep}take "agents" out of can')
         fix = ", or ".join([*fixes, drop]) if len(fixes) < 2 else f"{fixes[0]}. Or {fixes[1]}. Or {drop}"  # last, as it keeps no limit
-        if "grok-build" in unmet and "claude-code" in rest and "claude-code" in tools:  # it reads .claude/agents/ too
-            fix += f". Without its own copy, Grok Build can still load {agent.name}'s Claude Code copy, without all its limits"
+        if (readers := [tool for tool in READS_CLAUDE if tool in unmet]) and "claude-code" in rest and "claude-code" in tools:
+            without = "their own copies" if len(readers) > 1 else "its own copy"
+            fix += f". Without {without}, {_and([TOOLS[tool][0] for tool in readers])} can still load {agent.name}'s Claude Code copy, without {'any of' if readers == ['goose'] else 'all'} its limits"
         yield f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {reason}, so {agent.name} can't {limit} there. {fix[0].upper()}{fix[1:]}."
 
 
@@ -375,7 +376,7 @@ def _refused(agent: Agent, tool: str, why: str, rest: list[str]) -> str:
     """What's wrong with an agent that a tool can't have, from refusal, and how to fix it. rest is the tools that can have it."""
     name = TOOLS[tool][0]
     loads = f"get {agent.name}'s instructions as they are" if why == FILLS else f"load {agent.name}"
-    problem = f"{agent.name} is the name of an agent of {name}'s own" if why == OWN_NAME else f"{name} {why}, so it wouldn't {loads}"
+    problem = f"{agent.name} is the name of an agent of {name}'s own" if why == OWN_NAME else f"{name} {why}, so {'yours would take its place' if why == DEFAULT else f"it wouldn't {loads}"}"
     change = "write that with a space after the {, as in { env:NAME}" if why == FILLS else "give it longer instructions" if "instructions" in why else "rename it"
     fixes = [] if agent.package else [change]  # you can't change a package's, only choose where it goes
     fixes += [f"leave {name} out with tools = {json.dumps(rest)}"] if rest else []
@@ -432,6 +433,8 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                 for rel, copy, above in holds.get(place, ()):
                     owner, agent = limited[rel]
                     found = path / copy.relative_to(above)
+                    if owner == "claude-code" and tool in READS_CLAUDE and folder != written:  # which it reads anyway, as loose_in says
+                        continue
                     if owner != tool and (deep or found.parent == folder) and not any(_passed_over(root, fmt, folder, step) for step in (found, *found.parents)):
                         found = found.as_posix()
                         raise ValueError(
@@ -439,10 +442,13 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                             f"and may ignore its limits. Remove the link, then run {_command(root, 'sync')}."
                         )
                 agent = names.get(real.name.casefold())
-                if agent and deep and path.parent != written and place not in known and generated(_read(real)):
-                    # The first link below the tool's folder. Never one above it, such as ~/.claude to your dotfiles, which holds far more.
+                if agent and (deep or path.parent == folder) and path.parent != written and place not in known and generated(_read(real)):
+                    # The first link below the tool's folder. Never one above it, such as ~/.claude to your dotfiles, which holds far more, unless
+                    # it leads to another project, whose copy this is.
                     below = [step for step in (*reversed(path.parents), path) if step != written and step.is_relative_to(folder)]
                     link = next((step for step in below if (root / step).is_symlink() or (root / step).is_junction()), None)
+                    if not link and leads_away(root, path.as_posix()):
+                        link = next((Path(step) for step in _links_on(root, path.as_posix())), None)
                     # Through a link, it may be another project's, which still updates it, so it's not for you to delete.
                     origin = f"elsewhere, through the link {_named(link.as_posix())}" if link else "but no longer updates"
                     raise ValueError(
@@ -473,7 +479,7 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
 def _passed_over(root: Path, fmt: str, folder: Path, path: Path) -> bool:
     """Whether path is a folder below folder where Pi's extensions look for no agents: .agents/skills/, one in PASSED_OVER, or a repository
     or project of its own. asink looks in none either, since the files there may be someone else's."""
-    if not FORMATS[fmt].others or path == folder or not path.is_relative_to(folder):
+    if not (FORMATS[fmt].others and FORMATS[fmt].subfolders) or path == folder or not path.is_relative_to(folder):
         return False
     if path.name in PASSED_OVER or path.as_posix().lower() == SKILLS:
         return True
@@ -630,15 +636,14 @@ def report(root: Path) -> tuple[list[str], bool]:
     if any(line.startswith("error") for line in lines):
         return ready([*lines, "       The copies are checked once the errors above are fixed."]), False
     try:
-        problems, agents = check(root), [agent for agent in load_agents(root) if agent.package]
+        problems, every = check(root), load_agents(root)
     except (OSError, ValueError) as error:
         return ready([*lines, *errors(error)]), False
+    agents = [agent for agent in every if agent.package]
     for name in dict.fromkeys(agent.package for agent in agents):
         lines.append(f"ok     {package_rel(name)}: {_count([agent for agent in agents if agent.package == name], 'agent')}")
     lines += [f"note   {line}" for line in left_out(agents, load_config(root))]
-    if loose := sorted(agent.name for agent in agents if loose_in_grok(agent, load_config(root))):
-        copies = "copy" if len(loose) == 1 else "copies"
-        lines.append(f"note   {_and(loose, len(loose))} may have no limits in Grok Build, which also reads Claude Code's {copies}. {unless_used(root)}")
+    lines += [f"note   {line} {unless_used(root, loose)}" for loose, line in loose_lines(every, load_config(root)).items()]
     lines += [f"note   {agent.name} can use {', '.join(agent.servers)}, since {SOURCE} says so. {agent.package} doesn't." for agent in agents if agent.servers]
     hooks = _hook_problems(root) if is_home(root) else []
     servers, servers_ok = report_servers(root) if is_home(root) else ([], True)
@@ -759,8 +764,8 @@ def init(root: Path, tools: list[str] | None = None) -> list[str]:
 
 
 def tool_notes(root: Path, before: list[str]) -> list[str]:
-    """For each tool you've just chosen that can't run asink in a hook, when its copies update, for Pi, that it needs an extension, and for Qwen Code in
-    a project, that it asks you about the hook first. before is the tools you had."""
+    """For each tool you've just chosen that can't run asink in a hook, when its copies update, for Pi, that it needs an extension, for Qwen Code in a
+    project, that it asks you about the hook first, and for Goose, the agents whose limits it may ignore. before is the tools you had."""
     tools = load_config(root)
     others = "when another of your tools does, or " if any(TOOLS[tool][2] for tool in tools) else ""
     notes = [
@@ -771,6 +776,8 @@ def tool_notes(root: Path, before: list[str]) -> list[str]:
         notes.append("note: Pi has no agents of its own. It uses asink's copies only with an extension that adds agents, such as pi-subagents.")
     if "qwen-code" in tools and "qwen-code" not in before and not is_home(root):
         notes.append("note: Qwen Code asks you to approve asink's hook the next time you start it in this project.")
+    if "goose" in tools and {"claude-code", *READS_CLAUDE} & {*tools} - {*before}:
+        notes += [f"note: {line}" for line in loose_lines(load_agents(root), tools).values()]
     return notes
 
 

@@ -17,8 +17,8 @@ from asink.source import parse_agents
 
 ALL = tuple(cli.TOOLS)
 SAVED = ".asink/imported"
-CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN, KILO, PI = (
-    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen", "kilo", "pi")
+CLAUDE, GEMINI, CURSOR, GROK, ANTIGRAVITY, OPENCODE, QWEN, KILO, PI, OMP, GOOSE = (
+    f".{folder}/agents/reviewer.md" for folder in ("claude", "gemini", "cursor", "grok", "agents", "opencode", "qwen", "kilo", "pi", "omp", "goose")
 )
 
 
@@ -239,17 +239,18 @@ def test_import_asks_one_agent_at_a_time(tmp_path, monkeypatch, capsys, asked):
 
 
 GROK_READS = "read Claude Code's copy, without all its limits"
+GROK_ALONE = tuple(tool for tool in ALL if tool != "goose")  # which reads them too: see below
 
 
 @pytest.mark.parametrize("files, tools, checked, says", [
-    ({GEMINI: "tools: [read_file, run_shell_command]"}, ALL, False, f"reviewer  Grok Build would also {GROK_READS}; can read and run commands, so not in"),
-    ({CLAUDE: "tools: Read, Bash"}, ALL, True, f"Grok Build also {GROK_READS.replace('read', 'reads', 1)}; from "),
-    ({CLAUDE: "tools: Read", GEMINI: "tools: [read_file]"}, ALL, True, f"Grok Build also {GROK_READS.replace('read', 'reads', 1)}; from "),
+    ({GEMINI: "tools: [read_file, run_shell_command]"}, GROK_ALONE, False, f"reviewer  Grok Build would also {GROK_READS}; can read and run commands, so not in"),
+    ({CLAUDE: "tools: Read, Bash"}, GROK_ALONE, True, f"Grok Build also {GROK_READS.replace('read', 'reads', 1)}; from "),
+    ({CLAUDE: "tools: Read", GEMINI: "tools: [read_file]"}, GROK_ALONE, True, f"Grok Build also {GROK_READS.replace('read', 'reads', 1)}; from "),
     ({GEMINI: "tools: [read_file]"}, ("claude-code", "gemini-cli"), True, None),  # who doesn't use Grok Build
     ({GEMINI: "tools: [read_file]"}, ("gemini-cli", "grok-build"), True, None),  # no copy for Claude Code
-    ({GEMINI: "color: red"}, ALL, False, None),  # which loses color, a field asink doesn't know there, but has no limits
-    ({CLAUDE: "color: red", GROK: "readonly: true"}, ALL, True, None),  # no limits, and Grok Build keeps its own
-    ({CURSOR: "readonly: true"}, ALL, True, None),  # Grok Build has a copy of its own
+    ({GEMINI: "color: red"}, GROK_ALONE, False, None),  # which loses color, a field asink doesn't know there, but has no limits
+    ({CLAUDE: "color: red", GROK: "readonly: true"}, GROK_ALONE, True, None),  # no limits, and Grok Build keeps its own
+    ({CURSOR: "readonly: true"}, GROK_ALONE, True, None),  # Grok Build has a copy of its own
 ])
 def test_an_agent_grok_build_would_read_without_its_limits(tmp_path, files, tools, checked, says):
     [found], left = find_agents(project(tmp_path, {rel: md(fields=fields) for rel, fields in files.items()}, tools), [*tools])
@@ -508,9 +509,9 @@ def test_every_tool_has_its_own_list_of_fields():
 
 @pytest.mark.parametrize("rel", [CURSOR, GROK])
 def test_readonly_in_grok_build(tmp_path, rel):
-    agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"))
+    agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"), GROK_ALONE)
     assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build", "qwen-code")
-    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code, Pi; " in line
+    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code, Pi, oh-my-pi; " in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
         assert one(tmp_path, rel, md(fields=f"readonly: {unclear}"))[0] is None
@@ -758,6 +759,95 @@ def test_agents_in_the_other_folder_that_pi_reads_get_a_line_unless_its_antigrav
         assert find_agents(root, ["claude-code"]) == ([], [])
     found, left = find_agents(tmp_path / "project", ["antigravity", "pi"])
     assert [one.agent.name for one in found] == ["reviewer"] and left == []
+
+
+# oh-my-pi's and Goose's.
+
+
+@pytest.mark.parametrize("rel, tool, comment, more", [(OMP, "oh-my-pi", "# For oh-my-pi", "thinkingLevel"), (GOOSE, "goose", "# For Goose", "color")])
+def test_an_oh_my_pi_or_goose_agent_is_imported_with_its_model(tmp_path, monkeypatch, asked, rel, tool, comment, more):
+    original = md(fields=f"model: ollama/gpt-oss:20b\n{more}: high")
+    root = project(tmp_path, {rel: original}, ("claude-code", tool))
+    monkeypatch.chdir(root)
+    assert cli.main(["import"]) == 0
+    assert asked["checked"] == ["reviewer"] and asked["lines"] == {"reviewer": f"reviewer  without {more}; from {rel}"}
+    [agent] = parse_agents((root / ".asink/agents.toml").read_text())
+    assert (agent.model, agent.tools, agent.instructions) == ({tool: "ollama/gpt-oss:20b"}, (), "Review it.\n")
+    assert (root / SAVED / rel).read_text() == original and f'\n{comment}\nmodel: "ollama/gpt-oss:20b"\n---\n' in (root / rel).read_text()
+    assert "\nmodel: inherit\n" in (root / CLAUDE).read_text() and check(root) == []
+
+
+@pytest.mark.parametrize("field", ["tools", "mcp", "spawns"])
+@pytest.mark.parametrize("limit", [": read, grep", ": [read, grep]", ":", ":\n  - read", ": none", ": false"])
+def test_an_oh_my_pi_agent_with_limits_is_left_out(tmp_path, field, limit):
+    assert one(tmp_path, OMP, md(fields=f"{field}{limit}")) == (None, False, f"{OMP}: sets {field}, a limit that asink can't keep in oh-my-pi, so asink leaves it there.")
+
+
+@pytest.mark.parametrize("field", ["skills: [one]", "output: x", "advisor: true", "disallowedTools: Edit"])
+def test_an_oh_my_pi_agent_with_another_field_isnt_checked(tmp_path, field):
+    # skills there is a list of all that it may use.
+    agent, checked, line = one(tmp_path, OMP, md(fields=field))
+    assert agent.name == "reviewer" and not checked and line == f"would lose {field.partition(':')[0]}; from {OMP}"
+
+
+@pytest.mark.parametrize("name, why", [
+    ("task", "changes oh-my-pi's own agent task, so asink leaves it there."),
+    *((name, f"isn't loaded by oh-my-pi, which keeps the name {name} for itself. Change that there, then run asink import.") for name in ("main", "sub")),
+    *((name, "a name is lowercase letters, digits and hyphens. Change its name there, then run asink import.") for name in ("Main", "SUB", "Task")),  # not to one that's no better
+    ("Tasks", "a name is lowercase letters, digits and hyphens. Change its name to tasks there, then run asink import."),
+])
+def test_an_oh_my_pi_agent_with_a_name_it_cant_take_is_left_there(tmp_path, name, why):
+    assert one(tmp_path, OMP, md(name)) == (None, False, f"{OMP}: {why}")
+
+
+@pytest.mark.parametrize("name, says", [("task", "not in oh-my-pi, which keeps its own; "), ("main", "not in oh-my-pi, which keeps the name main for itself; ")])
+def test_an_agent_with_such_a_name_isnt_offered_to_oh_my_pi(tmp_path, name, says):
+    agent, checked, line = one(tmp_path, CLAUDE, md(name), ("claude-code", "oh-my-pi", "goose"))
+    assert agent.tools == ("claude-code", "goose") and checked and says in line
+
+
+@pytest.mark.parametrize("field", ["tools: Read, Grep", "tools: [read]", "disallowedTools: Edit", "readonly: true", "mcp: none", "permission: ask", "permissions: ask", "permissionMode: plan"])
+def test_a_limit_that_goose_ignores_is_said_and_isnt_checked(tmp_path, field):
+    # It reads only a name, a description and a model.
+    agent, checked, line = one(tmp_path, GOOSE, md(fields=field))
+    assert not agent.limited and not checked and line == f"{field.partition(':')[0]} does nothing in Goose today, and would go; from {GOOSE}"
+    agent, checked, line = one(tmp_path / "other", GOOSE, md(fields="max_turns: 5"))
+    assert not checked and line == f"would lose max_turns; from {GOOSE}"
+
+
+@pytest.mark.parametrize("rel", [OMP, GOOSE])
+def test_an_oh_my_pi_or_goose_agent_without_a_name_is_left_out(tmp_path, rel):
+    # Neither loads one.
+    assert one(tmp_path, rel, "---\ndescription: Reviews.\n---\nReview it.\n") == (None, False, f"{rel}: needs name, as text on one line, for asink to take it.")
+
+
+def test_agents_in_the_other_folders_that_goose_reads_get_one_line_each(home, tmp_path):  # noqa: F811
+    config = ".config/goose/agents/other.md"
+    for root, end in ((tmp_path / "project", ""), (home, " --global")):
+        project(root, {ANTIGRAVITY: md(), config: md("other"), CLAUDE: md("mine")}, ["goose"])
+        line = f"{{}}: Goose's other folder of agents. Move them to .goose/agents/, then run asink import{end}."
+        assert find_agents(root, ["goose"]) == ([], [line.format(".agents/agents/"), line.format(".config/goose/agents/")])  # Claude Code's are Claude Code's
+        assert find_agents(root, ["codex"]) == ([], [])
+        # Pi reads the first too. One line is enough, since asink then writes a copy for each.
+        to = ".pi/agent/agents" if end else ".pi/agents"
+        assert find_agents(root, ["pi", "goose"])[1] == [f".agents/agents/: Pi's other folder of agents. Move them to {to}/, then run asink import{end}.", line.format(".config/goose/agents/")]
+
+
+GOOSE_READS = "read Claude Code's copy, without"
+
+
+@pytest.mark.parametrize("files, tools, checked, says", [
+    ({CLAUDE: "tools: Read"}, ("claude-code", "goose"), True, f"Goose also reads Claude Code's copy, without any of its limits; from {CLAUDE}"),
+    ({GEMINI: "tools: [read_file]"}, ("claude-code", "gemini-cli", "goose"), False, f"Goose would also {GOOSE_READS} any of its limits; can only read"),
+    ({CLAUDE: "tools: Read"}, ("claude-code", "grok-build", "goose"), True, f"Grok Build and Goose also {GOOSE_READS} all its limits; from {CLAUDE}"),
+    ({GEMINI: "tools: [read_file]"}, ("claude-code", "gemini-cli", "grok-build", "goose"), False, f"Grok Build and Goose would also {GOOSE_READS} all its limits; can only read"),
+    ({CLAUDE: "tools: Read, WebFetch, WebSearch"}, ("claude-code", "grok-build", "goose"), True, "Goose also reads Claude Code's copy, without any of its limits; from"),
+    ({GEMINI: "tools: [read_file]"}, ("gemini-cli", "goose"), True, "reviewer  can only read, so not in Goose; from"),
+    ({CLAUDE: ""}, ("claude-code", "goose"), True, f"reviewer  from {CLAUDE}"),
+])
+def test_an_agent_goose_would_read_without_its_limits(tmp_path, files, tools, checked, says):
+    [found], left = find_agents(project(tmp_path, {rel: md(fields=fields) for rel, fields in files.items()}, tools), [*tools])
+    assert left == [] and found.checked == checked and says in f"{found.agent.name}  {found.line}"
 
 
 # Qwen Code's.

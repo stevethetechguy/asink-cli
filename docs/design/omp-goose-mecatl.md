@@ -1,14 +1,14 @@
 # oh-my-pi, Goose and Mecatl
 
-A design, not built. Checked on 2026-12-28 in oh-my-pi 19.8.15, Goose 1.64.0 and Mecatl 0.0.62, on asink's real output for Claude Code, Antigravity, Pi and OpenCode side by side. **(T)** is tested on macOS with a stand-in for a model, which refuses a model it doesn't know, **(S)** read in the source, **(D)** from the docs.
+The entries for oh-my-pi and Goose, and the answer for Mecatl, are built: see [What's different from the design](#whats-different-from-the-design). Checked on 2026-12-28 in oh-my-pi 19.8.15, Goose 1.64.0 and Mecatl 0.0.62, on asink's real output for Claude Code, Antigravity, Pi and OpenCode side by side. **(T)** is tested on macOS with a stand-in for a model, which refuses a model it doesn't know, **(S)** read in the source, **(D)** from the docs.
 
 | | Answer | In `--tools` | Source lines |
 |---|---|---|---|
-| **oh-my-pi** | A small entry, next | `oh-my-pi` | 20 |
-| **Goose** | A small entry, after it, with a warning | `goose` | 45 |
+| **oh-my-pi** | A small entry | `oh-my-pi` | 20 |
+| **Goose** | A small entry, with a warning | `goose` | 45 |
 | **Mecatl** | It works with Claude Code's copies. The docs need a line. | none | 0 |
 
-What isn't said here is as for [Pi](pi.md), whose copies we used for both entries, with the comment changed. Neither takes an agent with limits, or gets a hook at first.
+What isn't said here is as for [Pi](pi.md), whose copies we used at first for both entries, with the comment changed. Neither takes an agent with limits, or gets a hook at first.
 
 ## oh-my-pi
 
@@ -110,7 +110,7 @@ Without its own copy, Goose can still load reviewer's Claude Code copy, without 
 **An agent that you then leave out of Goose is still in Goose,** through Claude Code's copy. asink can't stop that, but it can see it:
 
 - **Yours:** `asink init`, when you choose Goose, and `asink check` name each one: `note: reviewer may have no limits in Goose, which also reads Claude Code's copy.`
-- **A package's:** it needs your yes, as for Grok Build (`loose_in_grok`).
+- **A package's:** it needs your yes, as for Grok Build (`loose_in`, `unsettled`).
 
 For yours it's no error, or nobody with a read-only agent in Claude Code could choose Goose.
 
@@ -122,7 +122,7 @@ For yours it's no error, or nobody with a read-only agent in Claude Code could c
 
 **Size:** 15 lines for the rows, and about 30 to make what's written for Grok Build work for both.
 
-**The docs today:** [What each tool can enforce](../agents.md#what-each-tool-can-enforce) says that Goose drops the limits. It should add that most agents fail there.
+**The docs today:** [What each tool can enforce](../agents.md#what-each-tool-can-enforce) said that Goose drops the limits. Now it adds that most agents fail there.
 
 ### Other ways that lost
 
@@ -158,11 +158,19 @@ So a limit is kept, or is stricter.
 
 **Why no entry:** it would add only a model for Mecatl alone, for a tool with 321 stars. If people ask, it's a row like the others.
 
-**What the docs should say,** next to Goose:
+**What the docs say,** next to Goose:
 
 > Mecatl reads `.claude/agents/` too, and keeps the limits there. So choose Claude Code, and trust the project in Mecatl. An agent there has no MCP servers, whatever `mcp` says.
 
-If the message for [OpenClaw](openclaw.md#what-to-do-now) is built, `--tools mecatl` should say the same.
+`--tools mecatl` says to choose `claude-code`, as the message for [OpenClaw](openclaw.md#what-to-do-now) says why there's nothing to choose.
+
+## What's different from the design
+
+- **With both Grok Build and Goose,** one line names both: `x may have no limits in Grok Build or Goose, which also read Claude Code's copy.` For Grok Build alone, every text is as before, so asink still says nothing there of your own agents.
+- **Goose's other folders** count for [links between folders](ARCHITECTURE.md#limits), as Pi's do. Claude Code's own copies in `.claude/agents/` are no error there, since the note and the yes are about those.
+- **`task`** gets a reason of its own in the error, since it's more than an agent of oh-my-pi's.
+- **An import** says that `tools` and the like do nothing in Goose today and would go, and leaves the box empty. The file isn't left there, as one with limits in oh-my-pi is, since nothing there is lost.
+- **A recipe** with a copy's name isn't looked for. Only [Files](../files.md) says that it wins.
 
 ## Not known
 
