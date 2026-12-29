@@ -30,7 +30,7 @@ Your originals are in .asink/imported/. Delete it once the new copies work for y
 - **Commit** `.asink/agents.toml` and the copies.
 - **Delete `.asink/imported/`** once the new copies work for you.
 
-asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. For Kilo Code it's `.kilo/agents/`, and it has [more older folders](files.md). The import says so if it finds any. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
+asink reads the folders of the tools in `.asink/config.toml`. For OpenCode that's `.opencode/agents/`, so first move any agents in its older folder, `.opencode/agent/`, there. For Kilo Code it's `.kilo/agents/`, and it has [more older folders](files.md). For Pi it's `.pi/agents/`. Its extensions also read `.agents/agents/`, so unless you use Antigravity too, move agents from there. The import says so if it finds any there or in those older folders. `pi-subagents` reads the rest of `.agents/` too, but the import doesn't, and says nothing about agents there. For oh-my-pi it's `.omp/agents/`, and for Goose `.goose/agents/`. Goose also reads `.agents/agents/` and, in your home folder, `~/.config/goose/agents/`, so the same goes for those. `asink import --global` does the same for your home folder. An import never takes agents from one to the other.
 
 If a project isn't yours, read an agent before you import it. Its text then goes to every tool you use.
 
@@ -47,7 +47,8 @@ An agent is checked already if it would keep every limit it has. Read the line o
 | `in Grok Build it gives no shell today, and would` | The `grok` command line reads `.claude/agents/` too, and there `Bash(git *)` gives no commands at all. asink writes `Bash`, which gives all of them. |
 | `in Grok Build it starts no agents today, and would` | The `grok` command line lets an agent with `Agent(worker)` start none. asink writes `Agent`, which lets it start any. |
 | `sandbox_mode = "read-only" does nothing in Codex today, and would go` | The same, in Codex. The line says how to get that limit from asink. |
-| `Grok Build would also read Claude Code's copy, without all its limits` | Grok Build reads `.claude/agents/` too, and this agent wasn't there before. |
+| `tools does nothing in Goose today, and would go` | The same, in Goose, which ignores every limit in an agent's file. |
+| `Grok Build would also read Claude Code's copy, without all its limits` | Grok Build reads `.claude/agents/` too, and this agent wasn't there before. Goose does too, and gets a line like this one: `Goose would also read Claude Code's copy, without any of its limits`. |
 | `would be a subagent only, not a main agent too` | In OpenCode and Kilo Code, `mode: all` lets you pick the agent for a whole session too. asink writes only subagents. |
 
 Other notes don't uncheck a box:
@@ -55,13 +56,13 @@ Other notes don't uncheck a box:
 | The line says | Meaning |
 |---|---|
 | `can read and run commands, so not in Codex` | What the agent may do, as [a limit](agents.md#limiting-an-agent), and which of your tools can't enforce it. The agent doesn't go to those. |
-| `Grok Build also reads Claude Code's copy, without all its limits` | It reads your original there today, so this alone is nothing new. |
+| `Grok Build also reads Claude Code's copy, without all its limits` | It reads your original there today, so this alone is nothing new. The same goes for Goose. |
 | `not in Codex, which keeps its own` | Codex has another agent with that name, or a file where the copy would go. asink leaves that file alone. |
 | `not in Qwen Code, which takes only instructions of 10 characters or more` | Qwen Code wouldn't load the agent, because of its name or its instructions, and wouldn't tell you. The line says why, and the agent doesn't go there. |
 | `without color` | asink can't write that field, and the agent can do no more without it. In Codex, this includes a `sandbox_mode` of `workspace-write` or `danger-full-access`, which does nothing there. |
 | `already in .asink/agents.toml` | An earlier import stopped before its end. This one finishes it. |
 
-If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
+If the same agent is in several tools, asink makes one agent of them, with each tool's model. If they differ, it takes the first, in the order Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose, and the other tools keep theirs. To join them later, delete the other file and edit the agent's `tools`.
 
 ## Agents that are left out
 
@@ -72,6 +73,9 @@ asink leaves out an agent it can't read for sure, rather than guess and miss a l
 - **Its `tools` is empty,** which means no tools in Claude Code and every tool in Grok Build and Qwen Code.
 - **It's a main agent in OpenCode or Kilo Code,** which is any without `mode: subagent` or `mode: all`, or it changes one of the tool's own, such as `plan`.
 - **It sets a limit in OpenCode or Kilo Code,** with `permission`, `permissions` or `tools`. asink can't keep limits there.
+- **It sets a limit in Pi,** with one of those, `excludeTools`, `disallowed_tools` or `disallowedTools`. asink can't be sure that your extension keeps it.
+- **It sets a limit in oh-my-pi,** with `tools`, `mcp` or `spawns`. An extension's tools get past it.
+- **It has a name that oh-my-pi keeps:** `main`, `sub` or `task`.
 - **It lists an MCP server's tools in Qwen Code.** asink can't keep an agent to those there.
 - **Qwen Code doesn't load it,** for its name, or for instructions that are too short: see [Agents](agents.md#asinkagentstoml).
 - **Kilo Code fills in some of its text,** such as `{env:NAME}` or `{file:path}`. asink can't, so the agent works only there.

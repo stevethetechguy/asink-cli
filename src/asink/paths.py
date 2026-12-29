@@ -28,8 +28,11 @@ class Format:
     model: str | None = "inherit"  # what a copy says if you give no model, or None for no such line
     subfolders: bool = True  # whether the tool finds agents in folders below this one too
     own_names: tuple[str, ...] = ()  # agents of the tool's own, which one of yours with the name would replace
+    default: str = ""  # which of those it starts if the AI names none
     older: tuple[str, ...] = ()  # older names of the folder, which the tool still reads too, and may take an agent there over a copy
     tops: tuple[str, ...] = ()  # the same for the folder that one is in
+    others: tuple[str, ...] = ()  # folders of another name that it reads agents in too. A copy wins over an agent there in a project
+    others_win: bool = False  # whether an agent there wins over a copy in your home folder
     refuses: tuple[tuple[str, str], ...] = ()  # the names it loads no agent with, and doesn't say so: a pattern for the whole name, and why, after the tool's name
     shortest: int = 0  # the fewest characters of instructions it loads an agent with, as JavaScript counts them. It doesn't say so either
     fills: bool = False  # whether it puts something else in the place of {env:NAME} and {file:path} in an agent's instructions
@@ -61,6 +64,18 @@ FORMATS = {
         own_names=("code", "build", "plan", "debug", "ask", "orchestrator", "general", "explore", "compaction", "title", "summary"),
         older=("agent", "modes", "mode"), tops=(".kilo", ".kilocode"), refuses=(("constructor", "stops with an error at the name {}"),), fills=True,
     ),
+    # Pi has no agents of its own, so this is what the extensions that add them read alike. One takes inherit for a model's name. pi-subagents reads all of
+    # .agents/ but its skills, and in your home folder it takes an agent there over a copy.
+    "pi": Format(".pi/agents", home=".pi/agent/agents", fields=("# For Pi",), model=None, others=(".agents/agents", ".agents"), others_win=True),
+    # Made from Pi, with agents of its own. It says only in its log that it doesn't load main or sub.
+    "omp": Format(
+        ".omp/agents", home=".omp/agent/agents", fields=("# For oh-my-pi",), model=None, subfolders=False,
+        own_names=("task",), default="task", refuses=(("main|sub", "keeps the name {} for itself"),),
+    ),
+    # It takes inherit for a model's name.
+    "goose": Format(
+        ".goose/agents", fields=("# For Goose",), model=None, subfolders=False, others=(".claude/agents", ".agents/agents", ".config/goose/agents"),
+    ),
 }
 SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .agents/skills/ itself
 # The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
@@ -78,7 +93,11 @@ TOOLS = {
     "opencode": ("OpenCode", ["opencode"], []),  # it runs only plugins, in JavaScript, so no command of asink's
     "qwen-code": ("Qwen Code", ["qwen"], [".qwen/settings.json"]),
     "kilo-code": ("Kilo Code", ["kilo"], []),  # as OpenCode
+    "pi": ("Pi", ["pi"], []),  # it runs only extensions, in TypeScript
+    "oh-my-pi": ("oh-my-pi", ["omp"], []),  # as Pi
+    "goose": ("Goose", ["goose"], []),  # it runs commands, from .agents/plugins/, where asink writes nothing yet
 }
+READS_CLAUDE = ("grok-build", "goose")  # the tools that read Claude Code's copies too, and may ignore their limits
 # Those a first asink init chooses if it can't ask, and that every project has the .gitignore lines of. A tool added since is looked at only once
 # you choose it, so an upgrade changes nothing for a project that doesn't use it. Each of its forms needs lines in fields that together no other form
 # has, and its settings file in HOOK_FILES a matcher that no other has, since you may have put another tool's copies or hooks there yourself, and
@@ -212,9 +231,10 @@ def _copy_folders(root: Path, tools: Collection[str] | None = None) -> tuple[str
 
 
 def read_folders(root: Path, fmt: str) -> list[str]:
-    """Where a tool reads its agents in a format: the folder of its copies, then its older names, if the tool still reads those."""
+    """Where a tool reads its agents in a format: the folder of its copies, then its older names, if the tool still reads those, then any others."""
     form, (top, _, name) = FORMATS[fmt], _at(root, FORMATS[fmt].folder).rpartition("/")
-    return [*dict.fromkeys(f"{above}/{folder}" for above in (top, *form.tops) for folder in (name, *form.older))]
+    others = [folder for folder in form.others if is_home(root) or not folder.startswith(".config/")]  # which it reads only in your home folder
+    return [*dict.fromkeys(f"{above}/{folder}" for above in (top, *form.tops) for folder in (name, *form.older)), *others]
 
 
 def _copy_path(root: Path, fmt: str, stem: str) -> str:

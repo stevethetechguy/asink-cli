@@ -35,6 +35,7 @@ enum Tool {
   opencode
   qwen-code
   kilo-code
+  pi
 }
 enum Word {
   read
@@ -91,8 +92,8 @@ Agents "1" *-- "0..100" Pkg
 Agents "1" *-- "0..*" Server
 Agents "1" *-- "0..*" Permissions
 Agents "1" *-- "0..*" Hook
-Config "1" o-- "1..8" Tool
-Agent "1" -- "0..9" Copy : one for each tool,\ntwo for Grok Build
+Config "1" o-- "1..9" Tool
+Agent "1" -- "0..10" Copy : one for each tool,\ntwo for Grok Build
 Agent "1" o-- "0..5" Word
 Pkg "1" -- "1" Text
 Pkg "1" -- "1" Lock : an entry

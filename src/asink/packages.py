@@ -22,15 +22,15 @@ from typing import TextIO
 from .hooks import ai_mark, by_hand, own_terminal
 from .importer import _may, _section, with_sections
 from .paths import (
-    PACKAGES, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _same, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home,
+    PACKAGES, READS_CLAUDE, TOOLS, _command, _contents, _from_home, _inside, _named, _real, _same, _short, _whole, _write, check_links_outside, escaped, folder_outside, is_home,
     shown,
 )
 from .skills import make_changes
 from .source import (
     COMMIT, CONFIG, DOES, FILES, HAS_LOGIN, LOCAL_SOURCE, LOCK, MOST_NAME, MOST_PROBLEMS, MOST_REV, MOST_SOURCE, NEWER, NOT_SHOWN, OWN_AGENT, REV, SOURCE, Agent, Locked, Origin, Package, Problems, _and,
-    _count, _safe, _string, _unmet, changed_agents, check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in_grok, own_agents,
-    package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_address, read_by_grok, read_lock, read_packages,
-    refusal, refuse, text_sum, unless_used,
+    _count, _either, _safe, _string, _unmet, changed_agents, check_tools, decoded, gains, goes_to, has_key, is_address, left_out, load_agents, load_config, lock_text, loose_in, own_agents,
+    package_name_problem, package_rel, package_text, parse_agents, parse_config, parse_sections, problems_in, read_address, read_lock, read_packages,
+    refusal, refuse, text_sum, unless_used, unsettled,
 )
 
 LONG, AROUND = 300, 60  # characters in a line that's shown only where it changed, and how many are shown on each side of that
@@ -40,7 +40,7 @@ MOST_ROWS = 20  # in the summary
 FIELD_NAMES = {"instructions": "instructions", "description": "description", "model": "model", "tools": "tools", "mcp": "MCP servers", "readonly": "limits", "can": "limits"}
 LIMITS = attrgetter("readonly", "can", "mcp", "tools")  # what decides which tools an agent goes to
 NO_LIMITS = "NO LIMITS"
-LOOSE, NOWHERE = f"; may have {NO_LIMITS} in Grok Build", "; in none of your tools"  # how a row can end
+NOWHERE = "; in none of your tools"  # how a row can end, as _loose does
 HAS_KEY = "has what may be a key, which asink won't show or copy. Take it out."  # so all that's copied is on the screen
 KINDS = ("CHANGED", "GONE", "NEW", "CAN DO MORE")  # the summary's rows for agents, in this order, so what matters most is last
 TO_PASTE = re.compile(r"[A-Za-z0-9_./~:-]+")  # a folder that every shell takes as it is
@@ -91,7 +91,7 @@ class Row:
     name: str  # the agent's, or for one that isn't in KINDS, the package's
     says: str = ""
     free: bool = False  # whether the agent has no limits now
-    loose: bool = False  # whether it may have none in Grok Build
+    loose: Collection[str] = ()  # the tools where it may have none
 
 
 @dataclass
@@ -364,8 +364,8 @@ def _row(old: Agent | None, new: Agent | None, was: Agent | None, now: Agent | N
     """An agent's row in the summary. old and new are as the package has it, and was and now as it is here, with your changes."""
     if not new:
         return Row("GONE", old.name)
-    loose = loose_in_grok(now, tools)
-    end = LOOSE if loose else "" if any(goes_to(now, tool) for tool in tools) else NOWHERE
+    loose = loose_in(now, tools)
+    end = _loose(loose) if loose else "" if any(goes_to(now, tool) for tool in tools) else NOWHERE
     if not old:
         return Row("NEW", new.name, f"{_limits(now)}{end}", not now.limited, loose)
     changed = [*dict.fromkeys(label for key, label in FIELD_NAMES.items() if getattr(old, key) != getattr(new, key))]
@@ -376,7 +376,7 @@ def _row(old: Agent | None, new: Agent | None, was: Agent | None, now: Agent | N
         before, after = was.mcp or (), now.mcp or ()
         more += [f"use MCP: {_and(added)}"] if (added := [server for server in after if server not in before]) else []
         less += [server for server in before if server not in after]
-    if not more and not (loose and was.limited and not loose_in_grok(was, tools)):
+    if not more and not (was.limited and {*loose} - {*loose_in(was, tools)}):
         return Row("CHANGED", new.name, f"{', '.join(changed)}{end}", not now.limited, loose)
     can = f"can also {_and(more)}" if more and now.limited and not less else _limits(now)
     rest = [label for label in changed if label not in ("limits", "MCP servers")]
@@ -388,7 +388,7 @@ def _summary(rows: list[Row], notes: list[str]) -> None:
     print("== Summary")
     for note in notes:
         _say(note)
-    agents = sorted((row for row in rows if row.kind in KINDS), key=lambda row: (KINDS.index(row.kind), row.free or row.loose))
+    agents = sorted((row for row in rows if row.kind in KINDS), key=lambda row: (KINDS.index(row.kind), row.free or bool(row.loose)))
     more, rows = agents[:-MOST_ROWS], [row for row in rows if row.kind not in KINDS] + agents[-MOST_ROWS:]
     if more:
         print("1 more isn't listed. Its text is above." if len(more) == 1 else f"{len(more)} more aren't listed. Their text is above.")
@@ -401,8 +401,8 @@ def _question(root: Path, rows: list[Row]) -> str:
     """What you say yes to, with the counts."""
     count = {kind: sum(row.kind == kind for row in rows) for kind in KINDS}
     free, more, changed = sum(row.kind == "NEW" and row.free for row in rows), count["CAN DO MORE"], count["CHANGED"] + count["CAN DO MORE"]
-    loose = sum(row.loose for row in rows)
-    first, copied = f"{_count(loose, 'agent')} may have no limits in Grok Build. " if loose else "", []
+    loose = [row for row in rows if row.loose]
+    first, copied = f"{_count(loose, 'agent')} may have no limits in {_either(_loose_tools(row.loose for row in loose))}. " if loose else "", []
     if count["NEW"]:
         copied.append(f"{_count(count['NEW'], 'new agent')}{_of_which(free, count['NEW'], 'has no limits', 'have no limits')}")
     if changed:
@@ -560,11 +560,11 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
             _say(f"left out  {agent.name}, since none of your tools can keep its limits")
     if not offered:
         raise ValueError("there's nothing to add: every agent is left out.")
-    grok, about_grok = read_by_grok(offered, tools), shown(f"Grok Build also reads Claude Code's copies, and may ignore their limits. {unless_used(root)}", root)
-    if grok:
-        print(about_grok)
+    needs_yes = unsettled(offered, tools)
+    if loose := _loose_tools(loose_in(agent, tools) for agent in offered):
+        print(shown(f"{_names(loose)} also read{'s' if len(loose) == 1 else ''} Claude Code's copies, and may ignore their limits. {unless_used(root, loose)}", root))
     width = min(max(len(agent.name) for agent in offered), 30)
-    choices = [(f"{agent.name:<{width}}  {_limits(agent)}{LOOSE if agent.name in grok else ''}", agent, True) for agent in offered]
+    choices = [(f"{agent.name:<{width}}  {_limits(agent)}{_loose(loose_in(agent, tools))}", agent, True) for agent in offered]
     if mark or not by_hand():
         for line, _, _ in choices:
             _say(f"[x] {line}")
@@ -574,7 +574,7 @@ def add_package(root: Path, folder: str, given: str | None, plan: Callable, choo
         print("Nothing changed.")
         return
     theirs = [agent for agent in offer.agents if agent.name in names]
-    changes = _settled(name, [agent.name for agent in theirs], grok)
+    changes = _settled(name, [agent.name for agent in theirs], needs_yes)
     package = Package(name, origin, None if len(theirs) == len(offer.agents) else tuple(agent.name for agent in theirs), changes)
     files = {SOURCE: _with_package((before[SOURCE] or b"").decode("utf-8", "surrogateescape"), package), package_rel(name): _text(theirs)}
     files[LOCK] = lock_text(lock | {name: Locked(replace(origin, rev=offer.rev), offer.version, text_sum(files[package_rel(name)]), offer.commit)})
@@ -602,9 +602,20 @@ def _names(tools: Iterable[str]) -> str:
     return _and([TOOLS[tool][0] for tool in tools])
 
 
-def _settled(package: str, names: Iterable[str], grok: dict[str, list[str]]) -> dict[str, dict]:
-    """The section asink writes, once you say yes, for each of these agents that needs your own tools beside Grok Build."""
-    return {name: {"from": package, "tools": grok[name]} for name in names if name in grok}
+def _loose(tools: Collection[str]) -> str:
+    """How the row ends of an agent that these tools may ignore the limits of, if any do."""
+    return f"; may have {NO_LIMITS} in {_either(tools)}" if tools else ""
+
+
+def _loose_tools(several: Iterable[Collection[str]]) -> list[str]:
+    """The tools that may ignore the limits of any of several agents, from those of each."""
+    found = {tool for tools in several for tool in tools}
+    return [tool for tool in READS_CLAUDE if tool in found]
+
+
+def _settled(package: str, names: Iterable[str], needs_yes: dict[str, list[str]]) -> dict[str, dict]:
+    """The section asink writes, once you say yes, for each of these agents that needs your own tools, from unsettled."""
+    return {name: {"from": package, "tools": needs_yes[name]} for name in names if name in needs_yes}
 
 
 def _will_say(changes: dict[str, dict]) -> list[str]:
@@ -665,8 +676,8 @@ def update_packages(root: Path, name: str | None, plan: Callable) -> int:
         plan(root, files=so_far.files, skip=so_far.unread)  # with every other package, so a problem in one that was left as it is counts too
     except (OSError, ValueError) as error:
         raise Unchanged([problem for problem in problems_in(error) if problem not in so_far.said]) from None
-    if any(row.loose for row in so_far.rows):
-        so_far.notes.insert(0, f"Grok Build may ignore some agents' limits. {unless_used(root)}")  # short, since there's more on the screen than in add
+    if loose := _loose_tools(row.loose for row in so_far.rows):
+        so_far.notes.insert(0, f"{_names(loose)} may ignore some agents' limits. {unless_used(root, loose)}")  # short, since there's more on the screen than in add
     if so_far.rows or so_far.notes:
         _summary(so_far.rows, [shown(note, root) for note in so_far.notes])
     if not so_far.visits:
@@ -699,8 +710,8 @@ def _update_one(root: Path, package: Package, so_far: Update, plan: Callable) ->
         new = [agent for agent in offer.agents if package.agents is None or agent.name in package.agents]
         entries = so_far.lock | {package.name: Locked(replace(package.origin, rev=offer.rev), offer.version, text_sum(_text(new)), offer.commit)}
         planned = so_far.files | {LOCK: lock_text(entries)} | ({rel: _text(new)} if text != _text(new) else {})
-        grok, then = read_by_grok(here, so_far.tools), _by_name(old or [])
-        changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], grok)
+        then = _by_name(old or [])
+        changes = _settled(package.name, [agent.name for agent in new if agent.name not in package.changes and then.get(agent.name) != agent], unsettled(here, so_far.tools))
         if changes:
             planned[SOURCE] = _with_changes(so_far.files.get(SOURCE) or so_far.before[SOURCE].decode("utf-8", "surrogateescape"), changes)
             here = changed_agents(replace(package, changes=package.changes | changes), offer.agents, "")

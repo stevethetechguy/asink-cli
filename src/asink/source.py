@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path
 
-from .paths import FIRST_TOOLS, FORMATS, PACKAGES, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
+from .paths import FIRST_TOOLS, FORMATS, PACKAGES, READS_CLAUDE, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
 
 SOURCE = ".asink/agents.toml"
 # Agents in .asink/agents.local.toml are synced like the others, with .local in each
@@ -44,6 +44,11 @@ WORDS = ("edit", "shell", "web", "agents")
 DOES = {"edit": "edit files", "shell": "run commands", "web": "use the web", "agents": "start other agents"}  # what each lets an agent do, in words
 ANTIGRAVITY_MODELS = ("inherit", "flash", "pro")
 NEWER = "If it's from a newer asink, run asink upgrade."  # ends an error for a name asink doesn't know, if it has no better hint
+# What to say of a tool that asink has no entry for, and why it needs none.
+NOT_TOOLS = {
+    "mecatl": "asink writes no agents for Mecatl, since it reads Claude Code's copies, and keeps their limits. Choose claude-code instead.",
+    "openclaw": "asink writes no agents for OpenClaw, since it reads no agent files. It already uses your skills in ~/.agents/skills/.",
+}
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")  # the whole name, with fullmatch: $ would let a final newline through
 # Names Windows keeps for devices, with an extension after them too, so con.md is the console there, not a file.
@@ -544,7 +549,7 @@ def _check_model(model: object, where: str) -> Iterator[str]:
         return
     for tool, name in model.items():
         if tool not in TOOLS:
-            yield f"{where}: model has unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"
+            yield f"{where}: {NOT_TOOLS.get(tool) or f"model has unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"}"
         elif tool == "antigravity":
             if name not in ANTIGRAVITY_MODELS:
                 yield f"{where}: model for antigravity must be inherit, flash or pro"
@@ -560,7 +565,7 @@ def _check_tools(tools: object, where: str) -> Iterator[str]:
         return
     for tool in dict.fromkeys(tools):
         if tool not in TOOLS:
-            yield f"{where}: unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"
+            yield f"{where}: {NOT_TOOLS.get(tool) or f"unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"}"
     if not tools:
         yield f"{where}: choose at least one tool"
 
@@ -840,15 +845,16 @@ def goes_to(agent: Agent, tool: str) -> bool:
 
 
 OWN_NAME, SHORT = "has an agent of its own with that name", "takes only instructions of {} characters or more"
+DEFAULT = "starts its own agent of that name when the AI names none"
 FILLS = "fills in text such as {env:NAME} and {file:path}"
 
 
 def refusal(tool: str, agent: Agent) -> str:
-    """Why a tool can't have an agent, whatever its limits, in words that go after the tool's name: a copy would replace the tool's own (OWN_NAME),
-    or the tool wouldn't load it, and wouldn't say so, or would change what it says (FILLS). Empty if it can."""
+    """Why a tool can't have an agent, whatever its limits, in words that go after the tool's name: a copy would replace the tool's own (OWN_NAME
+    or DEFAULT), or the tool wouldn't load it, and wouldn't say so, or would change what it says (FILLS). Empty if it can."""
     for form in (FORMATS[fmt] for fmt in TOOLS[tool][1]):
         if agent.name in form.own_names:
-            return OWN_NAME
+            return DEFAULT if agent.name == form.default else OWN_NAME
         if why := next((why for names, why in form.refuses if re.fullmatch(names, agent.name)), ""):
             return why.format(agent.name)
         if len(agent.instructions.strip().encode("utf-16-le")) < 2 * form.shortest:
@@ -882,30 +888,51 @@ def left_out(agents: list[Agent], tools: list[str]) -> list[str]:
 
 def not_yet(tools: Collection[str], what: str) -> str:
     """The start of an error or a note, for tools that asink doesn't do something in so far, such as "add hooks to"."""
-    return f"asink doesn't {what} {' or '.join(TOOLS[tool][0] for tool in tools)} yet"
+    return f"asink doesn't {what} {_either(tools)} yet"
 
 
-def loose_in_grok(agent: Agent, tools: list[str]) -> bool:
-    """Whether an agent from a package has limits that Grok Build may ignore: it has no copy of its own there, but reads Claude Code's."""
-    return bool(agent.package) and agent.limited and {"claude-code", "grok-build"} <= {*tools} and goes_to(agent, "claude-code") and not goes_to(agent, "grok-build")
+def _either(tools: Collection[str]) -> str:
+    """The names of these tools, such as Grok Build or Goose."""
+    return " or ".join(TOOLS[tool][0] for tool in tools)
 
 
-def read_by_grok(agents: list[Agent], tools: list[str]) -> dict[str, list[str]]:
-    """The agents of which loose_in_grok is true only because of the package, or asink. Only you can say that's fine, with the tools given here
+def loose_in(agent: Agent, tools: list[str]) -> list[str]:
+    """Those of READS_CLAUDE that may ignore an agent's limits: it has no copy of its own there, but they read Claude Code's."""
+    if not agent.limited or "claude-code" not in tools or not goes_to(agent, "claude-code"):
+        return []
+    return [tool for tool in READS_CLAUDE if tool in tools and not goes_to(agent, tool)]
+
+
+def unsettled(agents: list[Agent], tools: list[str]) -> dict[str, list[str]]:
+    """The packages' agents that are loose_in a tool only because of the package, or asink. Only you can say that's fine, with the tools given here
     in a section of your own."""
-    return {agent.name: [tool for tool in tools if goes_to(agent, tool)] for agent in agents if not agent.placed and loose_in_grok(agent, tools)}
+    return {agent.name: [tool for tool in tools if goes_to(agent, tool)] for agent in agents if agent.package and not agent.placed and loose_in(agent, tools)}
 
 
-def unless_used(root: Path, tool: str = "it") -> str:
-    """What to do about Grok Build, if it's only there because asink init starts with every tool."""
-    return f"If {"you don't use" if is_home(root) else 'nobody on this project uses'} {tool}, take it out with {_command(root, 'init')}."
+def loose_lines(agents: list[Agent], tools: list[str]) -> dict[tuple[str, ...], str]:
+    """A line for the agents that may have no limits in the same tools (loose_in), by those tools. Of your own, only those that Goose reads."""
+    found: dict[tuple[str, ...], list[str]] = {}
+    for agent in sorted(agents, key=lambda agent: agent.name):
+        if (loose := loose_in(agent, tools)) and (agent.package or "goose" in loose):
+            found.setdefault(tuple(loose), []).append(agent.name)
+    return {
+        loose: f"{_and(names, len(names))} may have no limits in {_either(loose)}, which also read{'s' if len(loose) == 1 else ''} Claude Code's {'copy' if len(names) == 1 else 'copies'}."
+        for loose, names in found.items()
+    }
 
 
-def grok_problem(root: Path, agent: Agent, tools: list[str], chosen: bool) -> str:
-    """What to do about an agent that read_by_grok gives. chosen is for asink init, where you've just chosen Grok Build."""
-    fine = "If that's fine" if chosen else f"{unless_used(root, 'Grok Build')} If somebody does, and that's fine"
+def unless_used(root: Path, loose: Collection[str], named: bool = False) -> str:
+    """What to do about these tools, if one is only there because asink init starts with it. named is for a sentence that names none yet."""
+    unused = "you don't use" if is_home(root) else "nobody on this project uses"
+    which = f"there's one that {unused}" if len(loose) > 1 else f"{unused} {_either(loose) if named else 'it'}"
+    return f"If {which}, take it out with {_command(root, 'init')}."
+
+
+def loose_problem(root: Path, agent: Agent, loose: list[str], tools: list[str], chosen: bool) -> str:
+    """What to do about an agent that unsettled gives. chosen is for asink init, where you've just chosen the tools."""
+    fine = "If that's fine" if chosen else f"{unless_used(root, loose, named=True)} If somebody does, and that's fine"
     return (
-        f"{SOURCE}: Grok Build would read Claude Code's copy of {agent.name}, from {agent.package}, and may ignore its limits. {fine}, put tools = {json.dumps(tools)} in [agents.{agent.name}], with from = \"{agent.package}\". "
+        f"{SOURCE}: {_and([TOOLS[tool][0] for tool in loose])} would read Claude Code's copy of {agent.name}, from {agent.package}, and may ignore its limits. {fine}, put tools = {json.dumps(tools)} in [agents.{agent.name}], with from = \"{agent.package}\". "
         f"If it isn't, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}."
     )
 
@@ -1043,6 +1070,9 @@ ASKS: dict[str, tuple[Callable[[Agent], bool], str]] = {
     "MCP with _": (lambda agent: any("_" in server for server in agent.mcp or ()), "keep {one} to an MCP server with _ in its name"),
     "agents": (lambda agent: "agents" in (agent.can or ()), "let {one} with limits start other agents"),
     "your rules": (lambda agent: agent.limited, "limit {one} without overriding your own permission rules"),
+    "any limit": (lambda agent: agent.limited, "be sure to keep {one} to its limits, since that's up to the extension that runs it"),
+    "no extensions": (lambda agent: agent.limited, "keep {one} off the tools that extensions add"),
+    "no limits": (lambda agent: agent.limited, "keep {one} to any limits"),
 }
 MCP_ASKS = ("some MCP", "MCP with _")
 # What each tool can't enforce, so an agent that asks it is an error there. A wrong gap here writes a copy that
@@ -1064,6 +1094,12 @@ LIMITS = {
     "qwen-code": ("some MCP",),
     # As in OpenCode, which it's made from.
     "kilo-code": ("your rules",),
+    # asink can't see which extension you have. pi-subagents keeps an exact list of tools, but @tintinweb/pi-subagents gives such an agent every MCP server too.
+    "pi": ("any limit",),
+    # Its lists are exact but for the tools that extensions add, and its read opens web addresses.
+    "oh-my-pi": ("no extensions",),
+    # It reads only a name, a description and a model.
+    "goose": ("no limits",),
 }
 
 

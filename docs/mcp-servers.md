@@ -50,6 +50,9 @@ A server's name is letters, digits, hyphens and single underscores between them,
 | OpenCode | None yet | It doesn't, and prints a note that says so. Add the server in OpenCode's own settings. |
 | Qwen Code | None yet | The same. Add the server in Qwen Code's own settings. |
 | Kilo Code | None yet | The same. Add the server in Kilo Code's own settings. |
+| Pi | None yet | The same. Add the server with `pi mcp add`. |
+| oh-my-pi | None yet | The same. Add the server in oh-my-pi's own settings. |
+| Goose | None yet | The same. Add the server in Goose's own settings. |
 
 These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 

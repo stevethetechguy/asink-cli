@@ -60,7 +60,7 @@ Grok Build also reads Claude Code's copies, and may ignore their limits. If nobo
    [x] tester    can read, edit files and run commands; may have NO LIMITS in Grok Build
 ```
 
-These screens are with the five tools that `asink init` starts with, so without OpenCode, Qwen Code and Kilo Code. With fewer, you see fewer of the lines about them.
+These screens are with the five tools that `asink init` starts with: Claude Code, Codex, Gemini CLI, Grok Build and Antigravity. With fewer, you see fewer of the lines about them.
 
 `3f9c2ab04d1c` is the start of the commit's id, git's name for exactly this text.
 
@@ -234,7 +234,7 @@ git = "https://github.com/you/my-agents"
 
 For a folder, the last line is its path: `path = "../my-agents"`.
 
-For an agent that may have no limits in Grok Build, asink also adds a section with `from`. It keeps the agent out of the tools that can't hold it to its limits:
+For an agent that may have no limits in Grok Build or Goose, asink also adds a section with `from`. It keeps the agent out of the tools that can't hold it to its limits:
 
 ```toml
 [agents.tester]
@@ -298,7 +298,7 @@ The agents you copied before still work, whatever happens to the repository. `as
 
 - **A name is used once.** If you have an agent with the same name, `asink add` leaves the package's out and says so.
 - **Some tools can't hold an agent to its limits.** asink leaves a package's agent out of those, and says so. If that's all of your tools, `asink add` doesn't offer it.
-- **Grok Build is different.** It also reads Claude Code's copies, and may ignore their limits. So asink tells you which agents that's true for, before you say yes and in `asink check`. If nobody on the project uses Grok Build, run `asink init` and uncheck it.
+- **Grok Build is different.** It also reads Claude Code's copies, and may ignore their limits. So asink tells you which agents that's true for, before you say yes and in `asink check`. The same goes for Goose, if you use it. If nobody on the project uses Grok Build, run `asink init` and uncheck it.
 - **A copy says which package it's from.** If you own the package, change the agent there. If not, [make the agent your own](#make-an-agent-your-own).
 - **A package brings only agents.** asink leaves out its skills, and agents it has from another package. If it has MCP servers, hooks or permissions, asink takes nothing from it.
 - **A package can't have what looks like a key,** in an agent or in what it says of itself. asink takes nothing from it until it's out. A short example, such as `ghp_...`, is fine.
