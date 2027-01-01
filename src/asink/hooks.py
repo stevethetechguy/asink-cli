@@ -46,27 +46,47 @@ GATES = {
     ".cursor/hooks.json": ("grok-build", "preToolUse", {"failClosed": True}),
     ".agents/hooks.json": ("antigravity", "PreToolUse", {}),
     ".qwen/settings.json": ("qwen-code", "PreToolUse", {"onFailure": "block"}),
+    # A plugin of asink's own. The * is a random part of its name, or a project could switch it off (plugins.py).
+    ".agents/plugins/asink-hooks-*/hooks/hooks.json": ("goose", "PreToolUse", {"on_failure": "block"}),
 }
-# What each tool calls its shell tools. Gemini CLI isn't here, so a hook that goes to it is an error, until hooks are tested there.
+# The tools that run a hook only from a plugin in JavaScript: where asink's goes, its tool, and its template in js/.
+PLUGINS = {
+    ".opencode/plugins/asink-hooks.js": ("opencode", "opencode-hooks.js"),  # version 1, which reads this folder last
+    ".config/opencode/plugins/asink-hooks.js": ("opencode", "opencode-2-hooks.js"),  # version 2, which doesn't read the other
+    ".kilo/plugins/asink-hooks.js": ("kilo-code", "opencode-hooks.js"),
+    ".omp/asink/asink-hooks-*/index.js": ("oh-my-pi", "oh-my-pi.js"),
+}
+# What each tool calls its shell tools. Gemini CLI, Pi and Hermes aren't here, so a hook that goes to one is an error, until hooks are tested there.
 SHELL_TOOLS = {
     "claude-code": ("Bash", "PowerShell"),
     "codex": ("Bash", "exec_command"),
     "grok-build": ("Shell", "Bash", "run_terminal_command"),  # in the Agents Window, then in the Terminal UI
     "antigravity": ("run_command",),
     "qwen-code": ("run_shell_command", "monitor"),
+    "opencode": ("bash", "shell", "automation_create", "automation_update"),  # bash in version 1, and the others in 2
+    "kilo-code": ("bash", "background_process"),
+    "oh-my-pi": ("bash",),
+    "goose": ("shell",),
 }
+# A tool's other tools that run commands no hook sees, which asink's hook refuses. oh-my-pi's are in its plugin.
+SCRIPT_TOOLS = {"goose": ("execute_javascript",)}
+SCRIPT = "asink blocked this: it can run commands that your hooks never see. Run the command with the {} tool. For a script, write it to a file and run that with {}."
 # What asink check says about each tool a hook goes to.
 GATE_NOTES = {
     "codex": "Codex before 0.173.0 may let a command through if asink can't run. The last version tested is 0.180.0. In any version, no hook sees text sent to a shell that's already running. After you update Codex, open /hooks. It can skip a hook you reviewed before, without telling you.",
     "grok-build": "hooks haven't been tested in Grok Build's Agents Window, only in its Terminal UI.",
     "antigravity": "Antigravity lets a command through, and says nothing, if asink can't run. By its docs, no hook sees text sent to a shell that's already running.",
     "qwen-code": "Qwen Code before 0.30.0 may let a command through if asink can't run. The last version tested is 0.36.0. By its source, no hook sees the command that decides if a scheduled task runs, its gate.",
+    "opencode": "OpenCode runs your hooks from asink's plugins, which it loads as it starts, so restart it after a sync. If it doesn't load them, it lets every command through, and says nothing. --pure does that in version 1. The last versions tested are 1.19.6 and 2.7.0.",
+    "kilo-code": "Kilo Code runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. If it doesn't load it, as with --pure, it lets every command through, and says nothing. The last version tested is 7.11.3.",
+    "oh-my-pi": "oh-my-pi runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. All your hooks together get 25 seconds there, whatever their timeouts, and then the command is blocked. asink's plugin also refuses eval and debug, and text sent to a program that's running, since no hook sees what those run. So you lose its quick Python and JavaScript, and its browser, desktop and image helpers. If the plugin doesn't load, as with --no-extensions, commands go through. The last version tested is 19.9.1.",
+    "goose": "Goose runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. asink also refuses execute_javascript, in its Code Mode, since no hook sees the commands that runs. The last version tested is 1.64.0.",
 }
 
 # What asink approve and check say about every hook, as docs/hooks.md does.
 LIMITS = (
     "A hook catches mistakes, such as an AI running git push --force. It isn't a security boundary. A project's own settings can switch your hooks off "
-    "in Claude Code, Codex, Antigravity and Qwen Code, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the "
+    "in Claude Code, Codex, Antigravity and Qwen Code, and its .env file in oh-my-pi, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the "
     "tool's own permissions and sandbox."
 )
 APPROVED = "These hooks catch mistakes. A project's settings can switch them off in some tools: see https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md"
@@ -80,7 +100,7 @@ PUT_BACK = f"Put the file back, or take the hook's section out and run {SYNC}, t
 # Variables that AI tools set for the commands they run. One only ever makes asink approve refuse.
 AI_MARKS = (
     "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_MANAGED_BY_NPM", "CODEX_SANDBOX", "CODEX_THREAD_ID", "GROK_AGENT", "GROK_SESSION_ID",
-    "CURSOR_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "GEMINI_CLI", "QWEN_CODE", "AI_AGENT",
+    "CURSOR_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "GEMINI_CLI", "QWEN_CODE", "OPENCODE", "KILO", "OMPCODE", "GOOSE_TERMINAL", "AI_AGENT",
 )
 
 Files = dict[str, str]  # each file in SCRIPTS, by its path there, and the SHA-256 of what's in it
@@ -556,6 +576,8 @@ class Runner:
         # Grok Build runs Claude Code's hooks as well as its own. Only its input has one of these, as text, at the top. Its own entries run the hooks.
         if self.tool == "claude-code" and any(isinstance(given.get(mark), str) for mark in ("cursor_version", "hookEventName")):
             return None
+        if given.get("tool_name") in SCRIPT_TOOLS.get(self.tool, ()):
+            return SCRIPT.format(*[SHELL_TOOLS[self.tool][0]] * 2)
         home = account_home()
         hooks, files = load_hooks(home), read_scripts(home)
         # The whole set first, so a hook that's gone, or no longer goes to this tool, never reads as nothing to say.
@@ -670,7 +692,7 @@ def _call(tool: str, given: dict) -> tuple[str, str | None]:
     if not commands or not all(isinstance(command, str) and command and command == commands[0] for command in commands):
         raise ValueError(f"{TOOLS[tool][0]}'s input has no shell command where asink looks for it")
     only = folders[0] if isinstance(folders, list) and len(folders) == 1 else None
-    places = [given.get("cwd"), *([given.get("workspaceRoot")] if tool == "grok-build" else []), *([only] if tool in ("grok-build", "antigravity") else [])]
+    places = [given.get("cwd"), *([given.get("working_dir")] if tool == "goose" else []), *([given.get("workspaceRoot")] if tool == "grok-build" else []), *([only] if tool in ("grok-build", "antigravity") else [])]
     folder = next((place for place in places if place), None)
     return commands[0], folder if isinstance(folder, str) and os.path.isabs(folder) else None
 

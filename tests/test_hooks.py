@@ -54,6 +54,13 @@ INPUTS = {
         "permission_mode": "yolo", "prompt_id": "s########0", "tool_name": "run_shell_command", "tool_input": {"command": command, "description": "d"},
         "tool_use_id": "u", "tool_call_id": "c",
     },
+    # What asink's own plugins send (js/), and Goose 1.64.0 itself.
+    "opencode": lambda command: {"tool_name": "bash", "tool_input": {"command": command}, "cwd": "/work/app"},
+    "kilo-code": lambda command: {"tool_name": "bash", "tool_input": {"command": command}, "cwd": "/work/app"},
+    "oh-my-pi": lambda command: {"tool_name": "bash", "tool_input": {"command": command}, "cwd": "/work/app"},
+    "goose": lambda command: {
+        "event": "PreToolUse", "session_id": "s", "matcher_context": "shell", "tool_call_id": "c", "tool_name": "shell", "tool_input": {"command": command, "description": "d"}, "working_dir": "/work/app",
+    },
 }
 # The same from Grok Build's .cursor entries, as its Terminal UI ran them.
 CURSOR_INPUT = {
@@ -222,7 +229,7 @@ def test_on_windows_hooks_are_an_error_and_the_rest_still_works(home, monkeypatc
 
 
 @on_windows
-@pytest.mark.parametrize("tool", HOOKED)
+@pytest.mark.parametrize("tool", INPUTS)
 def test_a_hook_run_on_windows_blocks(home, tool):
     ran = subprocess.run([sys.executable, "-m", "asink", "hook", "--global", tool, "before-tool"], input=json.dumps(INPUTS[tool]("ls")).encode(), capture_output=True)
     assert _blocks(tool, ran.returncode, ran.stdout, ran.stderr) and b"asink can't run hooks on Windows yet" in ran.stdout + ran.stderr
@@ -583,7 +590,7 @@ def test_home_comes_from_the_account_not_from_home(tmp_path, monkeypatch):
 
 
 @not_on_windows
-@pytest.mark.parametrize("tool", HOOKED)
+@pytest.mark.parametrize("tool", INPUTS)
 def test_each_tool_gets_its_own_form_of_a_block(approved, tool):
     reason = "Don't force-push. (asink hook no-force-push)"
     claude = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
@@ -591,8 +598,9 @@ def test_each_tool_gets_its_own_form_of_a_block(approved, tool):
     expected = {
         "claude-code": (2, claude, reason), "codex": (2, claude, reason), "grok-build": (2, grok, reason),
         "antigravity": (0, {"decision": "deny", "reason": reason}, ""),  # where exit 2 lets the command through
-        "qwen-code": (2, claude, reason),
+        **dict.fromkeys(("qwen-code", "opencode", "kilo-code", "oh-my-pi", "goose"), (2, claude, reason)),
     }
+    define(approved, tools=INPUTS)
     assert hook(approved, INPUTS[tool]("git push --force"), tool) == expected[tool]
     assert hook(approved, INPUTS[tool]("git push"), tool) == (0, {}, "")
 
@@ -1192,7 +1200,7 @@ def _blocks(tool, code, out, err):
 
 
 @not_on_windows
-@pytest.mark.parametrize("tool", HOOKED)
+@pytest.mark.parametrize("tool", INPUTS)
 def test_a_system_without_sighup_runs_hooks_the_same(approved, tool):
     # As on Windows, where naming it would be an error.
     without = "del hooks.signal.SIGHUP"
@@ -1202,14 +1210,14 @@ def test_a_system_without_sighup_runs_hooks_the_same(approved, tool):
 
 
 @not_on_windows
-@pytest.mark.parametrize("tool", HOOKED)
+@pytest.mark.parametrize("tool", INPUTS)
 @pytest.mark.parametrize("fails", ["hooks.signal.signal", "hooks.threading.Timer", "hooks.check_version", "hooks._read_input"])
 def test_a_failure_while_asink_sets_up_blocks(approved, tool, fails):
     code, answer, err = hook(approved, INPUTS[tool]("ls"), tool, patch=f"def fail(*given): raise AttributeError('no such thing')\n{fails} = fail")
     assert _blocks(tool, code, json.dumps(answer), err) and "AttributeError: no such thing" in json.dumps(answer)
 
 
-@pytest.mark.parametrize("tool", HOOKED)
+@pytest.mark.parametrize("tool", INPUTS)
 @pytest.mark.parametrize("broken", [
     "sys.modules['asink.hooks'] = None",  # it can't be loaded
     "import signal; del signal.signal; import asink.hooks as hooks; hooks.Runner.answer = None",  # it can't give its answer
