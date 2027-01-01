@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .entries import _read_settings, _settings, _settings_text
-from .paths import FIRST_TOOLS, TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
+from .paths import FIRST_TOOLS, GOOSE_PLUGIN, TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
 from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 # Where each tool in config.toml keeps your MCP servers, in your home folder. Both of Grok Build's forms read .cursor/mcp.json.
@@ -24,12 +24,17 @@ SERVER_FILES = {
     "grok-build": ".cursor/mcp.json",
     "antigravity": ".gemini/config/mcp_config.json",
     "qwen-code": ".qwen/settings.json",
+    "pi": ".pi/agent/mcp.json",
+    "oh-my-pi": ".omp/agent/mcp.json",
+    "goose": f"{GOOSE_PLUGIN}/.mcp.json",  # a plugin of asink's own, since Goose's settings are YAML, which Python can't read
 }
+LOCAL_ONLY = ("goose",)  # its plugins take only servers with command, and one with url there stops them all
 # How each tool's settings name a variable. Codex has fields that hold only names. None: the tool reads none, and would send the
-# text as it is, so a server with bearer or headers is an error there. One with env still goes, without it, since a program
-# Antigravity starts gets the variables Antigravity was started with. Tested in its CLI 1.6.3. If that changes, change this line.
+# text as it is, so a server with bearer or headers is an error there. One with env still goes, without it, since a program it
+# starts gets the variables it was started with. Tested in Antigravity's CLI 1.6.3 and Goose 1.64.0. If that changes, change this line.
 VARIABLES = {
     "claude-code": "${{{}}}", "codex": "{}", "gemini-cli": "${{{}}}", "grok-build": "${{env:{}}}", "antigravity": None, "qwen-code": "${{{}}}",
+    "pi": "${{{}}}", "oh-my-pi": "${{{}}}", "goose": None,
 }
 # The field for a remote server's address, if it isn't url. In Qwen Code, url is for the older SSE.
 ADDRESS = {"antigravity": "serverUrl", "qwen-code": "httpUrl"}
@@ -51,6 +56,8 @@ EITHER_KIND = {
     "grok-build": ("disabled",),
     "antigravity": ("disabled", "disabledTools"),
     "qwen-code": ("timeout", "discoveryTimeoutMs", "includeTools", "excludeTools", "description"),
+    "pi": ("enabled", "timeout", "protocol", "exposure", "toolExposure", "description"),
+    "oh-my-pi": ("enabled", "timeout", "requestIdFormat", "instructions", "platforms"),
 }
 # What Codex 0.180.0 refuses on a server with command, and on one with url, besides the fields asink writes. It then doesn't start.
 CODEX_REFUSES = {
@@ -59,6 +66,8 @@ CODEX_REFUSES = {
 }
 # Names Claude Code keeps for its own servers, and refuses.
 CLAUDE_RESERVED = ("workspace", "claude-in-chrome", "computer-use")
+# What each of these makes of a server's name for its tools. Of two servers with the same one, it uses only the first.
+NAMED_AS = {"pi": lambda name: name.replace("-", "_"), "oh-my-pi": lambda name: name.replace("-", "_").lower()}
 CLAUDE_TIMEOUT = 60  # seconds for each claude mcp command
 
 # What asink wrote in each file, by server. During a sync it holds the old and the new, so one that stops halfway can be
@@ -234,7 +243,7 @@ def check_servers(servers: list[Server], tools: list[str]) -> None:
         gaps = {tool: gap for tool in _tools_of(server, tools) if (gap := _gap(tool, server))}
         if not gaps:
             continue
-        rest = [tool for tool in dict.fromkeys(server.tools or tools) if tool in SERVER_FILES and not _gap(tool, server)]
+        rest = [tool for tool in dict.fromkeys(server.tools or tools) if _takes(tool, server) and not _gap(tool, server)]
         fix = f"Leave {'it' if len(gaps) == 1 else 'them'} out with tools = {json.dumps(rest)}" if rest else ""
         if any(VARIABLES[tool] is not None for tool in gaps):  # a name is what's wrong
             fix += ", or rename the server" if fix else "Rename the server"
@@ -243,9 +252,14 @@ def check_servers(servers: list[Server], tools: list[str]) -> None:
         raise ValueError(" ".join(problems))
 
 
+def _takes(tool: str, server: Server) -> bool:
+    """Whether asink can add this kind of server to a tool. If it can't, that's a note."""
+    return tool in SERVER_FILES and not (server.url and tool in LOCAL_ONLY)
+
+
 def _tools_of(server: Server, tools: list[str]) -> list[str]:
     """The tools in config.toml that a server goes to."""
-    return [tool for tool in dict.fromkeys(tools) if tool in SERVER_FILES and (not server.tools or tool in server.tools)]
+    return [tool for tool in dict.fromkeys(tools) if _takes(tool, server) and (not server.tools or tool in server.tools)]
 
 
 def _gap(tool: str, server: Server) -> str | None:
@@ -276,7 +290,7 @@ def render_server(tool: str, server: Server) -> dict:
     else:
         headers = {"Authorization": f"Bearer {variable(server.bearer)}"} if server.bearer else {}
         entry = {
-            "type": "http" if tool in ("claude-code", "gemini-cli") else "", ADDRESS.get(tool, "url"): server.url,
+            "type": "http" if tool in ("claude-code", "gemini-cli", "oh-my-pi") else "", ADDRESS.get(tool, "url"): server.url,
             "headers": headers | {header: variable(name) for header, name in server.headers.items()},
         }
     return {key: value for key, value in entry.items() if value}
@@ -294,7 +308,7 @@ class FilePlan:
     record: dict[str, list[dict]]  # what the record holds for the file once they're made
     problems: list[str]
     taken: dict[str, list[str]]  # the names of the settings asink takes out of each server, since they don't fit it
-    text: str | None = None  # the file's new text, or None for Claude Code's, which its own commands change
+    text: str | None = None  # the file's new text, or None to remove it, and for Claude Code's, which its own commands change
 
 
 def _wanted(servers: list[Server], tools: list[str]) -> dict[str, dict[str, dict]]:
@@ -349,7 +363,7 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
     rel, again = SERVER_FILES[tool], f"then run {_command(root, 'sync')}"
     raw = _read_file(root, tool)
     servers = _servers_in(raw, tool)
-    plan = FilePlan({}, set(), set(), {}, [], {})
+    plan = FilePlan({}, set(), set(), {}, _taken_for_one(tool, wanted, [name for name in servers if name not in recorded]), {})
     for name in dict.fromkeys([*wanted, *recorded]):
         new, there, ours = wanted.get(name), servers.get(name), recorded.get(name, [])
         if name not in servers:
@@ -386,6 +400,16 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
     if plan.entries and not plan.problems and tool != "claude-code":
         plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, tool)
     return plan
+
+
+def _taken_for_one(tool: str, wanted: dict[str, dict], yours: list[str]) -> list[str]:
+    """A problem for each of asink's servers that a tool would take for the same one as another, asink's or yours, by NAMED_AS."""
+    problems, first = [], {}
+    for name in dict.fromkeys([*wanted, *yours] if tool in NAMED_AS else []):
+        other = first.setdefault(NAMED_AS[tool](name), name)
+        if other != name and other in wanted:
+            problems.append(f"{TOOLS[tool][0]} takes the MCP servers {other} and {name} for one, and would use only one of them. Rename one, or leave {TOOLS[tool][0]} out of one's tools.")
+    return problems
 
 
 def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str, dict[str, list[dict]]]) -> tuple[dict[str, FilePlan], list[str]]:
@@ -438,7 +462,7 @@ def _json(raw: str, rel: str) -> dict:
     return _settings(raw if raw.strip() else "{}", rel)  # an empty file, as Antigravity leaves one, has no settings yet
 
 
-def _json_text(raw: str, entries: dict[str, dict | None], tool: str) -> str:
+def _json_text(raw: str, entries: dict[str, dict | None], tool: str) -> str | None:
     settings = _json(raw, SERVER_FILES[tool])
     servers = settings.setdefault("mcpServers", {})
     for name, entry in entries.items():
@@ -448,7 +472,7 @@ def _json_text(raw: str, entries: dict[str, dict | None], tool: str) -> str:
             servers[name] = entry
     if not servers and tool not in FIRST_TOOLS:
         del settings["mcpServers"]  # which it may not have had before asink's
-    return _settings_text(settings, raw)
+    return None if tool == "goose" and not settings else _settings_text(settings, raw)
 
 
 # Changing Codex's config.toml as text, since Python reads TOML but can't write it.
@@ -673,7 +697,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
                 planned.taken |= {name: names for name, names in first.taken.items() if names}  # the record no longer has them
                 if planned.problems:
                     raise ValueError(" ".join(planned.problems))
-                if planned.text is not None:
+                if planned.entries and tool != "claude-code":  # none, if the tool has just made the change itself
                     _apply(root, {rel: planned.text})
                 failed = len(problems)
                 for name, entry in planned.entries.items():
@@ -687,7 +711,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
                     else:
                         notes += _taken_note(root, tool, name, planned)
                     lines.append(_said(root, rel, name, entry, name in planned.added))
-                notes += _env_notes([server for server in servers if tool == "antigravity" and planned.entries.get(server.name)], ["antigravity"])
+                notes += _env_notes([server for server in servers if planned.entries.get(server.name)], [tool])
                 if len(problems) > failed:
                     continue  # the record keeps the old and the new, for the next sync
             done[rel] = planned.record
@@ -712,21 +736,22 @@ def _taken_out(name: str, plan: FilePlan) -> str:
 
 
 def _env_notes(servers: list[Server], tools: list[str]) -> list[str]:
-    """For each server with env that goes to Antigravity: what it needs there."""
+    """For each server with env that goes to a tool that reads no variables in its settings: what it needs there."""
     return [
-        f"note: Antigravity passes on only the variables it was started with, so {server.name} works there only if {', '.join(server.env)} "
+        f"note: {TOOLS[tool][0]} passes on only the variables it was started with, so {server.name} works there only if {', '.join(server.env)} "
         f"{'is' if len(server.env) == 1 else 'are'} set where you start it."
-        for server in servers if server.env and "antigravity" in _tools_of(server, tools)
+        for server in servers if server.env for tool in _tools_of(server, tools) if VARIABLES[tool] is None
     ]
 
 
 def _missing_notes(servers: list[Server], tools: list[str]) -> list[str]:
-    """For each tool in config.toml that asink can't add servers to yet: those that would go there."""
+    """For each tool in config.toml that asink can't add servers to yet, or not this kind: those that would go there."""
     notes = []
     for tool in dict.fromkeys(tools):
-        if tool not in SERVER_FILES and (names := [server.name for server in servers if not server.tools or tool in server.tools]):
+        if names := [server.name for server in servers if (not server.tools or tool in server.tools) and not _takes(tool, server)]:
             be, them = ("isn't", "it") if len(names) == 1 else ("aren't", "them")
-            notes.append(f"note: {not_yet([tool], 'add MCP servers to')}, so {_and(names)} {be} there. If you want {them} there, add {them} in {TOOLS[tool][0]}'s own settings.")
+            why = f"asink can add only MCP servers with command to {TOOLS[tool][0]}" if tool in SERVER_FILES else not_yet([tool], "add MCP servers to")
+            notes.append(f"note: {why}, so {_and(names)} {be} there. If you want {them} there, add {them} in {TOOLS[tool][0]}'s own settings.")
     return notes
 
 

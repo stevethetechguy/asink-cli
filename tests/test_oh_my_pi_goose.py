@@ -155,7 +155,7 @@ def test_other_names_are_fine(tmp_path, tool, name):
 
 
 @each
-def test_a_hook_a_rule_and_a_server_that_would_reach_the_tool(home, tool):  # noqa: F811
+def test_a_hook_and_a_rule_that_would_reach_the_tool(tool):
     name, hook = NAMES[tool], hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
     assert error_of(lambda _: hooks.check_hooks(hook, ["codex", tool]), None) == (
         f'.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to {name} yet. Leave it out with tools = ["codex"].'
@@ -165,9 +165,12 @@ def test_a_hook_a_rule_and_a_server_that_would_reach_the_tool(home, tool):  # no
         assert error_of(lambda _: permissions.check_permissions(rules, ["codex", tool]), None) == (
             f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for {name} yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
         )
-    write(home / ".asink/agents.toml", f"[mcp.one]\ncommand = '/bin/one'\ntools = ['{tool}']\n")
-    set_tools(home, "codex", tool)
-    assert mcp.sync_servers(home) == ([f"note: asink doesn't add MCP servers to {name} yet, so one isn't there. If you want it there, add it in {name}'s own settings."], [])
+
+
+def test_a_server_that_would_reach_hermes_is_a_note(home):  # noqa: F811
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['hermes']\n")
+    set_tools(home, "codex", "hermes")
+    assert mcp.sync_servers(home) == (["note: asink doesn't add MCP servers to Hermes yet, so one isn't there. If you want it there, add it in Hermes's own settings."], [])
 
 
 @each

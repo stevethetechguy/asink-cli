@@ -10,7 +10,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 )
 from test_packages import asked, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
-from asink import cli, hooks, mcp, paths, permissions
+from asink import cli, hooks, paths, permissions
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 FOLDER, HOME_FOLDER = ".pi/agents", ".pi/agent/agents"
@@ -118,7 +118,7 @@ def test_the_name_of_an_extensions_own_agent_is_fine(tmp_path, name):
     assert cli.sync(root) == [f"wrote {FOLDER}/{name}.md"]
 
 
-def test_a_hook_a_rule_and_a_server_that_would_reach_pi(home):  # noqa: F811
+def test_a_hook_and_a_rule_that_would_reach_pi():
     hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
     assert error_of(lambda _: hooks.check_hooks(hook, ["codex", "pi"]), None) == (
         '.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to Pi yet. Leave it out with tools = ["codex"].'
@@ -128,9 +128,6 @@ def test_a_hook_a_rule_and_a_server_that_would_reach_pi(home):  # noqa: F811
         assert error_of(lambda _: permissions.check_permissions(rules, ["codex", "pi"]), None) == (
             "~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Pi yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
         )
-    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['pi']\n")
-    set_tools(home, "codex", "pi")
-    assert mcp.sync_servers(home) == (["note: asink doesn't add MCP servers to Pi yet, so one isn't there. If you want it there, add it in Pi's own settings."], [])
 
 
 @pytest.mark.parametrize("given", [False, True])

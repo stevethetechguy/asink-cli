@@ -83,6 +83,7 @@ SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .ag
 # The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
 # files leave out, so that git takes all of it.
 PACKAGES = ".asink/agent-packages"
+GOOSE_PLUGIN = ".agents/plugins/asink"  # asink's own, in your home folder, for what Goose reads only from a plugin
 # Each tool, as named in config.toml: its name on screen, the formats it reads agents in
 # (keys of FORMATS), and the settings files that hold its hooks. Grok Build
 # comes as a Terminal UI, which reads .grok/, and an Agents Window, the former Cursor, which reads .cursor/.
@@ -593,10 +594,10 @@ def tighten(root: Path, rel: str) -> None:
 def _remove(root: Path, rel: str) -> None:
     """Remove a file from the folder it's really in, and if it's a symlink, the link itself, not
     the file it leads to, which would leave a link to nothing in the way of a new copy. A skill's copy is
-    a folder, as is a package's text, so its folders go too, once they're empty."""
+    a folder, as are a package's text and asink's plugin for Goose, so its folders go too, once they're empty."""
     folder, _, name = rel.rpartition("/")
     (_inside(root, folder) / name).unlink(missing_ok=True)  # missing_ok: a hook running at the same time may have removed it
-    while folder.startswith((f"{SKILL_COPIES}/", PACKAGES)):
+    while folder.startswith((f"{SKILL_COPIES}/", PACKAGES, GOOSE_PLUGIN)):
         try:
             _inside(root, folder).rmdir()
         except OSError:  # not empty, or a hook running at the same time has removed it
