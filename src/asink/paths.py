@@ -99,7 +99,7 @@ TOOLS = {
     "kilo-code": ("Kilo Code", ["kilo"], []),  # as OpenCode
     "pi": ("Pi", ["pi"], []),  # it runs only extensions, in TypeScript
     "oh-my-pi": ("oh-my-pi", ["omp"], []),  # as Pi
-    "goose": ("Goose", ["goose"], []),  # it runs commands, from .agents/plugins/, where asink adds no hook yet
+    "goose": ("Goose", ["goose"], []),  # it runs commands, from .agents/plugins/, where asink puts only your own hooks
     "hermes": ("Hermes", ["hermes"], []),  # it runs commands, from its own settings at home, where asink writes nothing yet
 }
 READS_CLAUDE = ("grok-build", "goose")  # the tools that read Claude Code's copies too, and may ignore their limits

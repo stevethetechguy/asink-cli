@@ -433,8 +433,7 @@ def _plan_ordered(root: Path, tool: str, rel: str, wanted: dict[str, str], recor
     form = {json.dumps(_entry(tool, kind, rule)): (kind, command) for kind, command in (now if recorded else _in_form(tool, rest)) for rule in settings_rules(tool, kind, command)[:1]}
     plan.yours = [what for entry, what in form.items() if json.loads(entry) in rest]
     new = [*rest, *ours] if tool == "opencode" else [*ours, *rest]
-    counts = lambda policies: [policy for policy in policies if not isinstance(policy, dict) or policy.get("action") != "plugin.use"]  # the hook's goes last too
-    if counts(new) != counts(entries):
+    if new != entries:
         plan.changed = True
         plan.text = policies_text(*read_policies(root, rel)[:2], rel, new) if tool == "opencode" else json.dumps(new)
     return plan
@@ -544,6 +543,8 @@ def _plan(root: Path, loosen: bool = True, run: bool = True) -> tuple[list[Permi
         try:
             if rel in POLICY_FILES and wanted and rel != policy_file(root):
                 wanted = {}  # so asink's in the other file go
+            if rel == OWN_FILES.get(tool) and not wanted and plugins.shared(root, rel, [own for other, own in OWN_FILES.items() if every[other] or own in places.values()]):
+                continue  # it's the other tool's
             if rel != OWN_FILES.get(tool) and not wanted and not record.get(rel):
                 continue
             wanted, held = (wanted, []) if loosen else _held_back(root, tool, rel, wanted, record)

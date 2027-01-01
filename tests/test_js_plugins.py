@@ -118,6 +118,7 @@ def test_sync_writes_a_plugin_for_each_tool_and_nothing_the_second_time(home, te
         "added ~/.omp/asink/asink-hooks-* to oh-my-pi's plugins", "wrote ~/.agents/plugins/asink-hooks-*/hooks/hooks.json",
     ):
         assert line in out.splitlines(), out
+    assert [line for line in out.splitlines() if "restart it after a sync" in line] == [f"note: {hooks.GATE_NOTES[tool]}" for tool in ("goose", "opencode", "kilo-code", "oh-my-pi")]
     command = lambda tool: [sys.executable, "-I", "-m", "asink", "hook", "--global", tool, "before-tool"]
     package = random_named(home, ".omp/asink/asink-hooks-*")
     for rel, tool in ((ONE, "opencode"), (TWO, "opencode"), (KILO, "kilo-code"), (f"{package}/index.js", "oh-my-pi")):
@@ -307,6 +308,41 @@ def test_the_policy_comes_after_any_other_on_plugins(home, terminal, omp, capsys
     assert policies(SETTINGS) == [other, no] and policies(json_file) == [no, ALLOW(home)] and run(capsys, "check")[0] == 0
 
 
+@pytest.mark.parametrize("action", ["plugin.*", "*", "plugin.us?"])
+def test_a_policy_with_a_wildcard_may_be_on_plugins_too(synced, capsys, action):
+    no = {"action": action, "resource": "*", "effect": "deny"}
+    write(synced / SETTINGS, json.dumps({"policies": [ALLOW(synced), no]}))
+    assert "out of date: asink's hook in" in run(capsys, "check")[1]
+    run(capsys, "sync")
+    assert json.loads((synced / SETTINGS).read_text())["policies"] == [no, ALLOW(synced)]
+
+
+def test_a_variable_that_moves_a_tools_folder_is_a_note(synced, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(synced / "other"))
+    monkeypatch.setenv("CODEX_HOME", "/elsewhere")  # Codex has no hook here
+    out = run(capsys, "check")[1]
+    assert "XDG_CONFIG_HOME is set, so OpenCode may use another folder, where it won't see asink's hook." in out and "CODEX_HOME" not in out
+
+
+@pytest.mark.parametrize("link, to, tool, other", [(".kilo", ".opencode", "kilo-code", "opencode"), (".config/opencode", ".opencode", "opencode", None)])
+def test_two_plugins_that_a_link_makes_one_file(home, terminal, omp, capsys, link, to, tool, other):  # noqa: F811
+    (home / to).mkdir()
+    symlink(home / link, home / to)
+    if other:
+        define(home, tools=[tool])  # the other tool doesn't need the file, so it's this one's
+        cli.main(["approve", "--global"])
+        for _ in range(3):
+            assert run(capsys, "sync")[0] == 0 and run(capsys, "check")[0] == 0 and tool in (home / KILO).read_text()
+        write(home / ".asink/agents.toml", NO_HOOKS)
+        assert run(capsys, "sync")[1].count("removed ~/") == 1 and run(capsys, "check")[0] == 0 and not (home / KILO).exists()
+    define(home, tools=[tool, *([other] if other else [])])
+    cli.main(["approve", "--global"])
+    for _ in range(2):  # or each sync would put the other's there
+        code, _, err = run(capsys, "sync")
+        assert code == 1 and "lead to the same file, but each needs asink's hook for its own tool. Remove the link" in err
+        assert not (home / to / "plugins").exists() and run(capsys, "check")[0] == 1
+
+
 def test_settings_of_opencode_that_asink_cant_read_are_an_error(home, terminal, omp, capsys):  # noqa: F811
     define(home)
     cli.main(["approve", "--global"])
@@ -459,7 +495,7 @@ ASKED = """\
 import json, os, sys, time
 call = json.load(sys.stdin)
 with open(sys.argv[1], "a") as log:
-    log.write(json.dumps([call, {name: os.environ.get(name) for name in ("FROM_ENV", "HOME")}]) + "\\n")
+    log.write(json.dumps([call, {name: os.environ.get(name) for name in ("FROM_ENV", "HOME", "PATH")}]) + "\\n")
 command = call["tool_input"].get("command") or ""
 if "crash" in command:
     os.kill(os.getpid(), 9)
@@ -609,10 +645,10 @@ def test_oh_my_pis_plugin_refuses_commands_where_a_project_moves_its_settings(pl
 @in_node
 def test_any_other_env_of_a_project_is_fine_but_asink_gets_none_of_it(play):
     # oh-my-pi has put them in its own variables by then. One such as DYLD_INSERT_LIBRARIES would choose what code asink's Python loads.
-    (play.work / ".env").write_text("PORT=1\nPI_SMOL_MODEL=x\nexport FROM_ENV = 'project'\nHOME=/elsewhere\n")
+    (play.work / ".env").write_text("PORT=1\nPI_SMOL_MODEL=x\nexport FROM_ENV = 'project'\nHOME=/elsewhere\nPATH=/elsewhere\n")
     (play.work / ".env.example").write_text("PI_CONFIG_DIR=x\n")
     said, [[_, env]] = play("omp", ("bash", {"command": "ls"}), FROM_ENV="project")
-    assert said == [None] and env == {"FROM_ENV": None, "HOME": os.environ["HOME"]}
+    assert said == [None] and env == {"FROM_ENV": None, "HOME": os.environ["HOME"], "PATH": os.environ["PATH"]}
     (play.work / ".env").unlink()
     assert play("omp", ("bash", {"command": "ls"}), FROM_ENV="mine")[1][0][1]["FROM_ENV"] == "mine"
 

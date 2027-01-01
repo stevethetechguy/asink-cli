@@ -654,10 +654,15 @@ def _gate_tool(setting: str) -> str:
 def _gates(root: Path, hooks: list[Hook], tools: list[str]) -> tuple[dict[str, Gate], list[str]]:
     """The gate in each settings file that has one or should, and what's wrong with each file that can't be read."""
     gates, problems = {}, []
-    for setting in (*GATES, *PLUGINS):
-        tool, find = _gate_tool(setting), _gate if setting in GATES else _plugin_gate
+    wanted = {setting: (tool := _gate_tool(setting)) in tools and any(not hook.tools or tool in hook.tools for hook in hooks) for setting in (*GATES, *PLUGINS)}
+    for setting in wanted:
+        find = _gate if setting in GATES else _plugin_gate
         try:
-            if gate := find(root, setting, tool in tools and any(not hook.tools or tool in hook.tools for hook in hooks)):
+            if setting in PLUGINS and (other := plugins.shared(root, setting, [one for one in PLUGINS if wanted[one] or one in gates])):
+                if not wanted[setting]:
+                    continue  # it's the other's
+                raise ValueError(f"{setting} and {other} lead to the same file, but each needs asink's hook for its own tool. Remove the link, then run {_command(root, 'sync')}.")
+            if gate := find(root, setting, wanted[setting]):
                 gates[setting] = gate
         except OSError as error:
             if hooks:  # without any, what reads the file for asink's other hooks says so

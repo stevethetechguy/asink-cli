@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import pytest
+from test_asink import symlink
 from test_hooks import home, run, terminal, write  # noqa: F401, home and terminal are fixtures
 from test_js_plugins import NODE, NO_HOOKS, TWO, files, in_node, omp, random_named  # noqa: F401, omp is a fixture
 
@@ -152,6 +153,27 @@ def test_rules_and_hooks_each_have_their_own_plugin(rules, terminal, omp, capsys
     assert run(capsys, "sync")[0] == 0 and run(capsys, "check")[0] == 0
     assert policies(rules) == [{"action": "plugin.use", "resource": str(rules / TWO), "effect": "allow"}] and not (rules / ONE).exists()
     assert [path.name.startswith("asink-hooks-") for path in (rules / ".omp/asink").iterdir()] == [True]
+
+
+def test_hooks_added_after_the_rules_settle_in_one_sync(synced, terminal, capsys):
+    write(synced / ".asink/hooks/guard.py", "print('{}')\n")
+    define(synced, '[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["python3", ".asink/hooks/guard.py"]\n' + RULES)
+    cli.main(["approve", "--global"])
+    assert run(capsys, "sync")[0] == 0 and run(capsys, "check")[0] == 0
+    assert policies(synced) == [{"action": "plugin.use", "resource": str(synced / TWO), "effect": "allow"}, *POLICIES]
+
+
+def test_two_tools_whose_folders_are_one(rules, capsys):
+    (rules / ".opencode").mkdir()
+    symlink(rules / ".kilo", rules / ".opencode")
+    define(rules, RULES, tools=["kilo-code"])  # OpenCode has no rules to put there, so the file is Kilo Code's
+    for _ in range(2):
+        assert run(capsys, "sync")[0] == 0 and run(capsys, "check")[0] == 0 and (rules / KILO).exists()
+    define(rules, NO_HOOKS, tools=["kilo-code"])
+    assert run(capsys, "sync")[0] == 0 and run(capsys, "check")[0] == 0 and not (rules / KILO).exists()
+    define(rules, RULES, tools=["kilo-code", "opencode"])
+    code, _, err = run(capsys, "sync")
+    assert code == 1 and "lead to the same file, but each needs rules of its own" in err
 
 
 # Loosening.
@@ -435,7 +457,8 @@ console.log(JSON.stringify(said))"""
     asked = "permission.asked"
     assert in_js(tmp_path, script, [
         [asked, "bash", ["git push *"]], [asked, "bash", ["ls *", "git *"]], [asked, "bash", ["npm *"]], [asked, "bash", ["ls *"]], [asked, "edit", ["*"]],
-    ], asks=["git push"]) == [0, 0, 0, 1, 1]
+        [asked, "bash", ["git push origin *"]],  # part of what the rule covers
+    ], asks=["git push"]) == [0, 0, 0, 1, 1, 0]
 
 
 @in_node

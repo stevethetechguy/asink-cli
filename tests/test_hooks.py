@@ -629,6 +629,7 @@ def test_grok_builds_other_form_is_read_too(approved):
     ("grok-build", {"cwd": "", "workspaceRoot": "", "workspace_roots": ["/one", "/two"]}, None),
     ("antigravity", {"cwd": "", "workspacePaths": ["/one"]}, "/one"),
     ("antigravity", {"cwd": "", "workspacePaths": ["/one", "/two"]}, None),
+    ("goose", {}, "/work/app"),  # working_dir
 ])
 def test_a_script_gets_the_same_json_in_every_tool(home, capsys, terminal, tmp_path, tool, change, cwd):
     seen = tmp_path / "seen.json"
