@@ -506,7 +506,7 @@ def _gate(root: Path, setting: str, wanted: bool) -> Gate | None:
     tool, event, closed = GATES[setting]
     rel, grouped, flat = _at(root, setting), setting == GROUPED_HOOK_FILE, setting == FLAT_HOOK_FILE
     _check_way(root, rel)
-    if not wanted and (not (root / rel).exists() or GATE_COMMAND.encode() not in (root / rel).read_bytes()):
+    if not wanted and (not (root / rel).is_file() or f"{GATE_COMMAND} --global {tool} ".encode() not in (root / rel).read_bytes()):
         return None  # before it's read as text, so a file that's broken, but not asink's to change, isn't an error here
     raw = _read_settings(root / rel, rel) if (root / rel).exists() else "{}"
     settings, before = _settings(raw, rel), _settings(raw, rel)
@@ -624,7 +624,7 @@ def review_codex(root: Path) -> None:
 
 
 # The first version of each tool that blocks a command if asink can't run, with onFailure, and the program that gives its version.
-FIRST_CLOSED = {"claude-code": ("claude", (2, 1, 295), ""), "codex": ("codex", (0, 173, 0), ", then open /hooks there")}
+FIRST_CLOSED = {"claude-code": ("claude", (2, 1, 295), ""), "codex": ("codex", (0, 173, 0), ", then open /hooks there"), "qwen-code": ("qwen", (0, 30, 0), "")}
 
 
 def _old_tools(root: Path, gates: dict[str, Gate]) -> list[str]:
@@ -733,7 +733,7 @@ def gate_notice(root: Path) -> str | None:
 
 # What switches your hooks off in the folder you're in.
 
-CLAUDE_LOCAL, CLAUDE_SHARED, CODEX_CONFIG = ".claude/settings.local.json", ".claude/settings.json", ".codex/config.toml"
+CLAUDE_LOCAL, CLAUDE_SHARED, CODEX_CONFIG, QWEN = ".claude/settings.local.json", ".claude/settings.json", ".codex/config.toml", ".qwen/settings.json"
 
 
 def switched_off() -> list[str]:
@@ -741,7 +741,7 @@ def switched_off() -> list[str]:
     hand. Only for a tool with a hook of asink's there. It never says that hooks are on, and where asink can't tell, or can't read a
     file safely, it says nothing: these are a project's files, so nothing in them may stop a command."""
     notes = []
-    for setting, find in ((CLAUDE_SHARED, _claude_switch), (".codex/hooks.json", _codex_switch)):
+    for setting, find in ((CLAUDE_SHARED, _claude_switch), (".codex/hooks.json", _codex_switch), (QWEN, _qwen_switch)):
         try:
             folder, home = Path.cwd().resolve(), Path.home().resolve()
             settings = _settings(_setting_text(home, home, setting) or "{}", setting)
@@ -777,6 +777,12 @@ def _claude_switch(folder: Path, top: Path, home: Path, settings: dict, windows:
         if isinstance(value, bool):
             return place / rel if value else None
     return None
+
+
+def _qwen_switch(folder: Path, top: Path, home: Path, settings: dict) -> Path | None:
+    """The file that switches your hooks off in Qwen Code, or None, as Qwen Code 0.36.0 did: only the one in the folder you start it in."""
+    project = _settings(_setting_text(top, folder, QWEN) or "{}", QWEN)
+    return folder / QWEN if project.get("disableAllHooks") is True and settings.get("disableAllHooks") is not True else None
 
 
 def _codex_switch(folder: Path, top: Path, home: Path, settings: dict) -> Path | None:

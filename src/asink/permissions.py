@@ -14,18 +14,18 @@ from pathlib import Path
 from .entries import _read_settings, _settings, _settings_text
 from .hooks import ai_mark, by_hand, own_terminal
 from .mcp import _has_secret, _secret_name
-from .paths import TOOLS, _apply, _check_way, _command, _inside, _message, _named, _read, _short, escaped, shown, tighten
+from .paths import FIRST_TOOLS, TOOLS, _apply, _check_way, _command, _inside, _message, _named, _read, _short, escaped, shown, tighten
 from .source import NAME, NEWER, NOT_SHOWN, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 STRICTNESS = {"allow": 0, None: 1, "ask": 2, "deny": 3}  # None: no rule, so the tool decides
 KINDS = ("deny", "ask", "allow")  # the strictest first, which wins in every tool when rules overlap
 FIELDS = ("allow", "ask", "deny", "tools", "partial")
-# Where each tool's rules go, in your home folder. In the first two, among your own settings, so a record says which are asink's.
+# Where each tool's rules go, in your home folder. In SETTINGS, among your own settings, so a record says which are asink's.
 # The others are asink's own files, with a header. Grok Build has none, since its Terminal UI reads Claude Code's.
-SETTINGS = {"claude-code": ".claude/settings.json", "antigravity": ".gemini/antigravity-cli/settings.json"}
+SETTINGS = {"claude-code": ".claude/settings.json", "antigravity": ".gemini/antigravity-cli/settings.json", "qwen-code": ".qwen/settings.json"}
 OWN_FILES = {"codex": ".codex/rules/asink.rules", "gemini-cli": ".gemini/policies/asink.toml"}
 # The tools that get allow. In Codex and Antigravity, it would also let the command run outside the sandbox.
-ALLOWS = ("claude-code", "gemini-cli")
+ALLOWS = ("claude-code", "gemini-cli", "qwen-code")
 # The part of a tool that can't be given ask or deny, which you accept with partial.
 GAPS = {"grok-build": "Grok Build's Agents Window", "antigravity": "the Antigravity App"}
 RULED = {*SETTINGS, *OWN_FILES, *GAPS}  # the tools that follow these rules, at least in part
@@ -225,9 +225,11 @@ def _listed(names: list[str]) -> str:
 def settings_rules(tool: str, kind: str, command: str, windows: bool = os.name == "nt") -> list[str]:
     """A command as the rules asink adds to a settings file. Claude Code has a second tool for commands, PowerShell, which Bash
     rules don't cover. It's on in Windows, and can be turned on elsewhere, so ask and deny always cover it. In Windows, Antigravity matches a plain
-    rule only against the whole command, so it gets a regular expression."""
+    rule only against the whole command, so it gets a regular expression. Qwen Code's Bash rules cover both of its tools for commands, and " *" a command with nothing after it too."""
     if tool == "claude-code":
         return [CLAUDE_FORMS[kind].format(shell, command) for shell in (("Bash",) if kind == "allow" and not windows else ("Bash", "PowerShell"))]
+    if tool == "qwen-code":
+        return [f"Bash({command} *)"]
     return [f"command(regex:{re.sub(r'[.+]', r'\\\g<0>', command)}( .*)?)" if windows else f"command({command})"]
 
 
@@ -570,7 +572,7 @@ def _yours_notes(root: Path, plans: dict[str, FilePlan], defined: bool, record: 
     notes = []
     for tool, rel in SETTINGS.items():
         found = list(plans[tool].yours) if tool in plans else []
-        if defined and not record:
+        if defined and not record and (tool in plans or tool in FIRST_TOOLS):
             try:
                 lists = _read_json(root, rel)[1].get("permissions", {})
             except (OSError, ValueError):  # which is an error above, if asink has rules to put there
@@ -597,7 +599,7 @@ def _folder_notes(permissions: list[Permissions], tools: list[str]) -> list[str]
     wanted = _wanted(permissions, tools)
     return [
         f"{name} is set, so {TOOLS[tool][0]} may use another folder, where it won't see asink's rules in ~/{SETTINGS.get(tool) or OWN_FILES[tool]}."
-        for name, tool in (("CLAUDE_CONFIG_DIR", "claude-code"), ("CODEX_HOME", "codex")) if os.environ.get(name) and wanted[tool]
+        for name, tool in (("CLAUDE_CONFIG_DIR", "claude-code"), ("CODEX_HOME", "codex"), ("QWEN_HOME", "qwen-code")) if os.environ.get(name) and wanted[tool]
     ]
 
 

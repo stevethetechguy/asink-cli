@@ -45,6 +45,7 @@ GATES = {
     ".grok/hooks/asink.json": ("grok-build", "preToolUse", {"failClosed": True}),
     ".cursor/hooks.json": ("grok-build", "preToolUse", {"failClosed": True}),
     ".agents/hooks.json": ("antigravity", "PreToolUse", {}),
+    ".qwen/settings.json": ("qwen-code", "PreToolUse", {"onFailure": "block"}),
 }
 # What each tool calls its shell tools. Gemini CLI isn't here, so a hook that goes to it is an error, until hooks are tested there.
 SHELL_TOOLS = {
@@ -52,18 +53,20 @@ SHELL_TOOLS = {
     "codex": ("Bash", "exec_command"),
     "grok-build": ("Shell", "Bash", "run_terminal_command"),  # in the Agents Window, then in the Terminal UI
     "antigravity": ("run_command",),
+    "qwen-code": ("run_shell_command", "monitor"),
 }
 # What asink check says about each tool a hook goes to.
 GATE_NOTES = {
     "codex": "Codex before 0.173.0 may let a command through if asink can't run. The last version tested is 0.180.0. In any version, no hook sees text sent to a shell that's already running. After you update Codex, open /hooks. It can skip a hook you reviewed before, without telling you.",
     "grok-build": "hooks haven't been tested in Grok Build's Agents Window, only in its Terminal UI.",
     "antigravity": "Antigravity lets a command through, and says nothing, if asink can't run. By its docs, no hook sees text sent to a shell that's already running.",
+    "qwen-code": "Qwen Code before 0.30.0 may let a command through if asink can't run. The last version tested is 0.36.0. By its source, no hook sees the command that decides if a scheduled task runs, its gate.",
 }
 
 # What asink approve and check say about every hook, as docs/hooks.md does.
 LIMITS = (
     "A hook catches mistakes, such as an AI running git push --force. It isn't a security boundary. A project's own settings can switch your hooks off "
-    "in Claude Code, Codex and Antigravity, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the "
+    "in Claude Code, Codex, Antigravity and Qwen Code, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the "
     "tool's own permissions and sandbox."
 )
 APPROVED = "These hooks catch mistakes. A project's settings can switch them off in some tools: see https://github.com/stevethetechguy/asink-cli/blob/main/docs/hooks.md"
@@ -77,7 +80,7 @@ PUT_BACK = f"Put the file back, or take the hook's section out and run {SYNC}, t
 # Variables that AI tools set for the commands they run. One only ever makes asink approve refuse.
 AI_MARKS = (
     "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_MANAGED_BY_NPM", "CODEX_SANDBOX", "CODEX_THREAD_ID", "GROK_AGENT", "GROK_SESSION_ID",
-    "CURSOR_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "GEMINI_CLI", "AI_AGENT",
+    "CURSOR_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID", "GEMINI_CLI", "QWEN_CODE", "AI_AGENT",
 )
 
 Files = dict[str, str]  # each file in SCRIPTS, by its path there, and the SHA-256 of what's in it

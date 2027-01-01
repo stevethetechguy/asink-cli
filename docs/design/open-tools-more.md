@@ -1,6 +1,6 @@
 # MCP servers, permissions and hooks in the seven open-source tools
 
-A plan, not built. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
+A plan. Step 1, Qwen Code, is built. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
 
 | Tool | Tested here | asink 1.5.0 was tested on |
 |---|---|---|
@@ -124,7 +124,7 @@ Lines are estimates, without tests and docs.
 
 | Release | What | Lines |
 |---|---|---|
-| 1 | **Qwen Code, all three.** Its forms are nearly Claude Code's, so it's mostly rows in tables. A file with comments stays an error until release 3. | 70 |
+| 1, built | **Qwen Code, all three.** Its forms are nearly Claude Code's, so it's mostly rows in tables. A file with comments stays an error until release 3. | 70 |
 | 2 | **MCP servers in oh-my-pi, Pi and Goose.** Files in plain JSON. | 80 |
 | 3 | **MCP servers in OpenCode and Kilo Code,** with the editor for JSON with comments, which Qwen Code then uses too | 150 |
 | 4 | **Hooks in Goose, OpenCode, Kilo Code and oh-my-pi,** with the plugin | 130 |

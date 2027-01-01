@@ -12,7 +12,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 )
 from test_packages import asked, changed, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
-from asink import cli, entries, hooks, mcp, paths, permissions
+from asink import cli, entries, paths
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 FOLDER, SETTINGS = ".qwen/agents", ".qwen/settings.json"
@@ -219,27 +219,23 @@ def test_asink_add_says_why_it_leaves_out_an_agent_that_goes_nowhere(dev, asked,
     ) in out
 
 
-# What asink doesn't do there.
+# Servers, rules and hooks. test_mcp.py, test_permissions.py and test_hooks.py try them with every tool that takes them.
 
 
-def test_a_hook_and_a_limit_on_commands_that_would_reach_qwen_code_are_errors():
-    hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
-    assert error_of(functools.partial(hooks.check_hooks, hook), ["codex", "qwen-code"]) == (
-        '.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to Qwen Code yet. Leave it out with tools = ["codex"].'
-    )
-    for word in ("ask", "deny"):
-        rules = permissions.parse_permissions(f'[permissions.x]\n{word} = ["git push"]\n')
-        assert error_of(functools.partial(permissions.check_permissions, rules), ["claude-code", "qwen-code"]) == (
-            "~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Qwen Code yet, so git push isn't limited there. "
-            'Leave it out with tools = ["claude-code"].'
-        )
-
-
-def test_an_mcp_server_that_would_reach_qwen_code_is_a_note(home):  # noqa: F811
-    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['qwen-code']\n")
-    set_tools(home, "codex", "qwen-code")
-    note = "note: asink doesn't add MCP servers to Qwen Code yet, so one isn't there. If you want it there, add it in Qwen Code's own settings."
-    assert mcp.sync_servers(home) == ([note], []) and not (home / SETTINGS).exists()
+@pytest.mark.parametrize("text", [
+    '{"mcpServers": {"one": {"command": "mine"}}, "permissions": {"deny": ["Bash(git push *)"]}, "hooks": {"PreToolUse": [{"hooks": [{"command": "asink hook --global x"}]}]}}',
+    "{ broken", "",
+])
+def test_servers_rules_and_hooks_change_and_say_nothing_about_qwen_code_until_you_choose_it(home, monkeypatch, capsys, text):  # noqa: F811
+    skip_python_check(monkeypatch)
+    hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n"
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\ndeny = ['git push']\n" + hook * (os.name != "nt"))
+    set_tools(home, "codex")
+    write(home / SETTINGS, text)
+    for command in ("init", "sync", "check"):
+        cli.main([command, "--global", *(["--tools", "codex"] if command == "init" else [])])
+        said = capsys.readouterr()
+        assert SETTINGS not in said.out + said.err and (home / SETTINGS).read_text(encoding="utf-8") == text
 
 
 # asink's own hooks.

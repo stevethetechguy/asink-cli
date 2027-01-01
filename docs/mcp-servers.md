@@ -48,14 +48,14 @@ A server's name is letters, digits, hyphens and single underscores between them,
 | Grok Build | `~/.cursor/mcp.json` | As JSON |
 | Antigravity | `~/.gemini/config/mcp_config.json` | As JSON |
 | OpenCode | None yet | It doesn't, and prints a note that says so. Add the server in OpenCode's own settings. |
-| Qwen Code | None yet | The same. Add the server in Qwen Code's own settings. |
+| Qwen Code | `~/.qwen/settings.json` | As JSON |
 | Kilo Code | None yet | The same. Add the server in Kilo Code's own settings. |
 | Pi | None yet | The same. Add the server with `pi mcp add`. |
 | oh-my-pi | None yet | The same. Add the server in oh-my-pi's own settings. |
 | Goose | None yet | The same. Add the server in Goose's own settings. |
 | Hermes | None yet | The same. Add the server with `hermes mcp add`. |
 
-These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `QWEN_HOME`.
 
 ## Secrets
 
@@ -65,7 +65,7 @@ Write the name of a variable, never the secret itself. asink writes only that na
 - **It can't recognise every secret,** so check `url` and `args` yourself. It misses a UUID, a short key and one with no digits, unless something else gives them away, and now and then another random key. In `args`, it accepts what follows `--key` and `--auth`, which is often a plain word, and doesn't look for random-looking text, or inside JSON. It also misses a header such as `Api-Key:<value>`, with no space and no `--header` or `-H`, since ordinary arguments look the same. A secret it misses is written to every tool's settings, printed by `asink sync`, and given to `claude` on its command line.
 - **`$` in `command`, `args` or `url` is an error,** since the tools read it differently.
 - **List every variable a server needs in `env`.** Codex passes on no others. Nor does Grok Build, in a session run with `grok -p`. There, `grok mcp doctor` and `grok mcp list-tools` pass on all your variables, so they can work where a session fails. Grok Build's interactive screen wasn't tested.
-- **Set the variable where you start the tool.** An app you open from the Dock may not have your shell's variables. A confusing 401 usually means the variable isn't set there. Claude Code and Grok Build then send its name, as in `${GITHUB_TOKEN}`. Codex leaves out the variable or header, and doesn't start a server whose `bearer` variable isn't set.
+- **Set the variable where you start the tool.** An app you open from the Dock may not have your shell's variables. A confusing 401 usually means the variable isn't set there. Claude Code, Grok Build and Qwen Code then send its name, as in `${GITHUB_TOKEN}`. Codex leaves out the variable or header, and doesn't start a server whose `bearer` variable isn't set.
 - **Antigravity can't read variables from its settings.** `bearer` and `headers` are an error there, so leave Antigravity out with `tools`. `env` works only for variables that are set where you start Antigravity, and asink prints a note that says so.
 - **Claude Code sends some variables as empty** to remote servers, such as `ANTHROPIC_API_KEY` and `NPM_TOKEN`. Use another name for those.
 

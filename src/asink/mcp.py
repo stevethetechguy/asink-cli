@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .entries import _read_settings, _settings, _settings_text
-from .paths import TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
+from .paths import FIRST_TOOLS, TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
 from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 # Where each tool in config.toml keeps your MCP servers, in your home folder. Both of Grok Build's forms read .cursor/mcp.json.
@@ -23,11 +23,16 @@ SERVER_FILES = {
     "gemini-cli": ".gemini/settings.json",
     "grok-build": ".cursor/mcp.json",
     "antigravity": ".gemini/config/mcp_config.json",
+    "qwen-code": ".qwen/settings.json",
 }
 # How each tool's settings name a variable. Codex has fields that hold only names. None: the tool reads none, and would send the
 # text as it is, so a server with bearer or headers is an error there. One with env still goes, without it, since a program
 # Antigravity starts gets the variables Antigravity was started with. Tested in its CLI 1.6.3. If that changes, change this line.
-VARIABLES = {"claude-code": "${{{}}}", "codex": "{}", "gemini-cli": "${{{}}}", "grok-build": "${{env:{}}}", "antigravity": None}
+VARIABLES = {
+    "claude-code": "${{{}}}", "codex": "{}", "gemini-cli": "${{{}}}", "grok-build": "${{env:{}}}", "antigravity": None, "qwen-code": "${{{}}}",
+}
+# The field for a remote server's address, if it isn't url. In Qwen Code, url is for the older SSE.
+ADDRESS = {"antigravity": "serverUrl", "qwen-code": "httpUrl"}
 # The fields asink writes, or that would change what they mean, so a different value in one is a change by hand. Any
 # other, such as Codex's enabled, is yours or the tool's, and stays.
 CODEX_FIELDS = ("command", "args", "env_vars", "url", "bearer_token_env_var", "env_http_headers")
@@ -45,6 +50,7 @@ EITHER_KIND = {
     "gemini-cli": ("timeout", "includeTools", "excludeTools", "description"),
     "grok-build": ("disabled",),
     "antigravity": ("disabled", "disabledTools"),
+    "qwen-code": ("timeout", "discoveryTimeoutMs", "includeTools", "excludeTools", "description"),
 }
 # What Codex 0.180.0 refuses on a server with command, and on one with url, besides the fields asink writes. It then doesn't start.
 CODEX_REFUSES = {
@@ -270,7 +276,7 @@ def render_server(tool: str, server: Server) -> dict:
     else:
         headers = {"Authorization": f"Bearer {variable(server.bearer)}"} if server.bearer else {}
         entry = {
-            "type": "http" if tool in ("claude-code", "gemini-cli") else "", "serverUrl" if tool == "antigravity" else "url": server.url,
+            "type": "http" if tool in ("claude-code", "gemini-cli") else "", ADDRESS.get(tool, "url"): server.url,
             "headers": headers | {header: variable(name) for header, name in server.headers.items()},
         }
     return {key: value for key, value in entry.items() if value}
@@ -378,7 +384,7 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
             if new:
                 plan.record[name] = [new]
     if plan.entries and not plan.problems and tool != "claude-code":
-        plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, rel)
+        plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, tool)
     return plan
 
 
@@ -432,14 +438,16 @@ def _json(raw: str, rel: str) -> dict:
     return _settings(raw if raw.strip() else "{}", rel)  # an empty file, as Antigravity leaves one, has no settings yet
 
 
-def _json_text(raw: str, entries: dict[str, dict | None], rel: str) -> str:
-    settings = _json(raw, rel)
+def _json_text(raw: str, entries: dict[str, dict | None], tool: str) -> str:
+    settings = _json(raw, SERVER_FILES[tool])
     servers = settings.setdefault("mcpServers", {})
     for name, entry in entries.items():
         if entry is None:
             del servers[name]
         else:
             servers[name] = entry
+    if not servers and tool not in FIRST_TOOLS:
+        del settings["mcpServers"]  # which it may not have had before asink's
     return _settings_text(settings, raw)
 
 
@@ -728,7 +736,7 @@ def _said(root: Path, rel: str, name: str, entry: dict | None, added: bool) -> s
     file = shown(rel, root)
     if entry is None:
         return f"removed MCP server {name} from {file}"
-    runs = json.dumps([entry["command"], *entry.get("args", [])], ensure_ascii=False) if "command" in entry else entry.get("url") or entry["serverUrl"]
+    runs = json.dumps([entry["command"], *entry.get("args", [])], ensure_ascii=False) if "command" in entry else next(entry[key] for key in ("url", *ADDRESS.values()) if key in entry)
     return f"{'added' if added else 'updated'} MCP server {name} {'to' if added else 'in'} {file}: {runs}"
 
 

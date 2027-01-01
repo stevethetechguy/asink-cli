@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from asink import cli, mcp
+from asink import cli, mcp, paths
 from asink.mcp import parse_servers
 
 GITHUB = "[mcp.github]\nurl = 'https://api.example.com/mcp/'\nbearer = 'GITHUB_TOKEN'\n"
@@ -18,8 +18,8 @@ SEARCH = "[mcp.search]\nurl = 'https://search.example.com/mcp'\nheaders = { X-Ap
 FILES = "[mcp.files]\ncommand = 'npx'\nargs = ['-y', 'server-files', '/srv/docs']\nenv = ['FILES_TOKEN']\n"
 PLAIN = "[mcp.plain]\ncommand = 'plain'\n"
 OPEN = "[mcp.open]\nurl = 'https://open.example.com/mcp'\n"
-JSON_FILES = [".gemini/settings.json", ".cursor/mcp.json", ".gemini/config/mcp_config.json"]
-NOT_ANTIGRAVITY = ("claude-code", "codex", "gemini-cli", "grok-build")
+JSON_FILES = [rel for rel in mcp.SERVER_FILES.values() if rel not in (".claude.json", ".codex/config.toml")]
+NOT_ANTIGRAVITY = tuple(tool for tool in mcp.SERVER_FILES if tool != "antigravity")
 # Made up, and in two parts, so no scanner takes one for real.
 KEYS = ["ghp_" + "a1B2c3D4e5F6g7H8i9J0", "github_" + "pat_11ABCDEFG0abcdefghij", "xoxb-" + "123456789012-abc", "AKIA" + "ABCDEFGH12345678",
         *(start + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4" for start in ("sk-", "sk-" + "proj-", "npm" + "_", "hf" + "_")),
@@ -101,7 +101,7 @@ def sync(capsys):
 
 def servers_in(home, rel):
     text = (home / rel).read_text(encoding="utf-8")
-    return tomllib.loads(text).get("mcp_servers", {}) if rel.endswith(".toml") else json.loads(text)["mcpServers"]
+    return tomllib.loads(text).get("mcp_servers", {}) if rel.endswith(".toml") else json.loads(text).get("mcpServers", {})
 
 
 def everything(home):
@@ -124,12 +124,14 @@ def claude_ran(home):
         ".codex/config.toml": {"url": "https://api.example.com/mcp/", "bearer_token_env_var": "GITHUB_TOKEN"},
         ".gemini/settings.json": {"type": "http", "url": "https://api.example.com/mcp/", "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"}},
         ".cursor/mcp.json": {"url": "https://api.example.com/mcp/", "headers": {"Authorization": "Bearer ${env:GITHUB_TOKEN}"}},
+        ".qwen/settings.json": {"httpUrl": "https://api.example.com/mcp/", "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"}},
     }),
     (SEARCH, NOT_ANTIGRAVITY, {
         ".claude.json": {"type": "http", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
         ".codex/config.toml": {"url": "https://search.example.com/mcp", "env_http_headers": {"X-Api-Key": "SEARCH_KEY"}},
         ".gemini/settings.json": {"type": "http", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
         ".cursor/mcp.json": {"url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${env:SEARCH_KEY}"}},
+        ".qwen/settings.json": {"httpUrl": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
     }),
     (FILES, tuple(mcp.SERVER_FILES), {
         ".claude.json": {"type": "stdio", "command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
@@ -138,6 +140,7 @@ def claude_ran(home):
         ".cursor/mcp.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${env:FILES_TOKEN}"}},
         # No env: the text would replace the value the server inherits.
         ".gemini/config/mcp_config.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"]},
+        ".qwen/settings.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
     }),
     (OPEN, tuple(mcp.SERVER_FILES), {
         ".claude.json": {"type": "http", "url": "https://open.example.com/mcp"},
@@ -145,6 +148,7 @@ def claude_ran(home):
         ".gemini/settings.json": {"type": "http", "url": "https://open.example.com/mcp"},
         ".cursor/mcp.json": {"url": "https://open.example.com/mcp"},
         ".gemini/config/mcp_config.json": {"serverUrl": "https://open.example.com/mcp"},
+        ".qwen/settings.json": {"httpUrl": "https://open.example.com/mcp"},
     }),
 ])
 def test_each_tool_gets_a_server_its_own_way(home, capsys, server, tools, expected):
@@ -183,7 +187,7 @@ def test_antigravity_refuses_bearer_and_headers(home, capsys, server):
     code, out, err = run(capsys, "sync")
     assert (code, out) == (1, "") and everything(home) == before
     assert "Antigravity would send a variable's name, not its value, so it can't take a server with bearer or headers." in err
-    assert 'Leave it out with tools = ["claude-code", "codex", "gemini-cli", "grok-build"].' in err
+    assert f"Leave it out with tools = {json.dumps(NOT_ANTIGRAVITY)}." in err
 
 
 def test_a_server_with_env_in_antigravity_gets_a_note(home, capsys):
@@ -389,7 +393,7 @@ def test_changing_a_server_updates_it_and_keeps_settings_you_added(home, capsys)
     assert sync(capsys) == ""
     define(home, FILES.replace("/srv/docs", "/srv/new"))
     out = sync(capsys)
-    assert out.count("updated MCP server files in ~/") == 5
+    assert out.count("updated MCP server files in ~/") == len(mcp.SERVER_FILES)
     for rel in [".claude.json", *JSON_FILES]:
         assert json.loads((home / rel).read_text(encoding="utf-8"))["yours"] == [1, {"é": None}]
         entry = servers_in(home, rel)["files"]
@@ -465,6 +469,7 @@ def test_a_server_that_turns_local_or_remote_keeps_only_codex_settings_that_fit(
 
 @pytest.mark.parametrize("tool, fits", [
     ("claude-code", {"timeout": 5}), ("gemini-cli", {"timeout": 5, "excludeTools": ["a"]}), ("grok-build", {"disabled": True}), ("antigravity", {"disabled": True}),
+    ("qwen-code", {"timeout": 5, "discoveryTimeoutMs": 5, "includeTools": ["a"], "excludeTools": ["b"], "description": "d"}),
 ])
 def test_the_other_tools_keep_only_settings_that_fit_too(home, capsys, tool, fits):
     define(home, REMOTE_ONE, tools=[tool])
@@ -560,7 +565,7 @@ def test_a_server_gone_from_the_source_is_removed_and_yours_stay(home, capsys):
     sync(capsys)
     define(home, OPEN)
     out = sync(capsys)
-    assert out.count("removed MCP server files from ~/") == 5
+    assert out.count("removed MCP server files from ~/") == len(mcp.SERVER_FILES)
     assert all(list(servers_in(home, rel)) == ["mine", "open"] for rel in [".claude.json", *JSON_FILES, ".codex/config.toml"])
     define(home)
     sync(capsys)
@@ -569,11 +574,24 @@ def test_a_server_gone_from_the_source_is_removed_and_yours_stay(home, capsys):
     assert not (home / ".asink/mcp.json").exists()
 
 
+@pytest.mark.parametrize("tool", [tool for tool in mcp.SERVER_FILES if tool not in paths.FIRST_TOOLS])
+def test_taking_the_last_server_out_leaves_the_file_as_it_was(home, capsys, tool):
+    path = home / mcp.SERVER_FILES[tool]
+    write(path, json.dumps({"yours": [1, {"é": None}]}, ensure_ascii=False, indent=2) + "\n")
+    before = path.read_bytes()
+    define(home, PLAIN, tools=[tool])
+    sync(capsys)
+    assert "plain" in servers_in(home, mcp.SERVER_FILES[tool])
+    define(home, tools=[tool])
+    sync(capsys)
+    assert path.read_bytes() == before
+
+
 def test_dropping_a_tool_removes_its_servers(home, capsys):
     define(home, OPEN)
     sync(capsys)
     define(home, OPEN, tools=["codex"])
-    assert sync(capsys).count("removed MCP server open from") == 4
+    assert sync(capsys).count("removed MCP server open from") == len(mcp.SERVER_FILES) - 1
     assert list(servers_in(home, ".codex/config.toml")) == ["open"]
     assert all(servers_in(home, rel) == {} for rel in [".claude.json", *JSON_FILES])
     assert list(json.loads((home / ".asink/mcp.json").read_text(encoding="utf-8"))["servers"]) == [".codex/config.toml"]
@@ -898,7 +916,7 @@ def test_claude_failing_doesnt_stop_the_others_and_the_next_sync_finishes(home, 
     define(home, OPEN.replace("/mcp", "/new"))
     write(home / "claude-fails", fails)
     code, out, err = run(capsys, "sync")
-    assert code == 1 and err.count("asink: ") == {"remove": 2, "add-json": 1}[fails] and out.count("updated MCP server open") == 4 and out.count("removed MCP server plain") >= 4
+    assert code == 1 and err.count("asink: ") == {"remove": 2, "add-json": 1}[fails] and out.count("updated MCP server open") == len(mcp.SERVER_FILES) - 1 and out.count("removed MCP server plain") >= 4
     assert mcp.server_notice(home)
     (home / "claude-fails").unlink()
     sync(capsys)
@@ -971,7 +989,7 @@ def test_a_file_that_cant_be_written_doesnt_stop_the_others(home, monkeypatch, c
 
     monkeypatch.setattr(mcp, "_apply", full)
     code, out, err = run(capsys, "sync")
-    assert code == 1 and "No space left on device" in err and out.count("added MCP server plain") == 4
+    assert code == 1 and "No space left on device" in err and out.count("added MCP server plain") == len(mcp.SERVER_FILES) - 1
     monkeypatch.setattr(mcp, "_apply", applied)
     assert sync(capsys) == 'added MCP server plain to ~/.codex/config.toml: ["plain"]\n'
 
@@ -1022,7 +1040,7 @@ AGENT = "[agents.one]\ndescription = 'd'\ninstructions = 'Do your job.'\n"
 def test_a_bad_definition_stops_only_the_servers(home, capsys, servers, message):
     define(home, servers, AGENT)
     code, out, err = run(capsys, "sync")
-    assert code == 1 and out.count("wrote ~/") == 6 and "MCP" not in out and message in err
+    assert code == 1 and out.count("wrote ~/") == 7 and "MCP" not in out and message in err
     code, out, _ = run(capsys, "check")
     assert code == 1 and "The copies in each tool's folder are up to date." in out and message in out
     (home / ".codex/agents/one.toml").unlink()

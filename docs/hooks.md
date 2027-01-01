@@ -2,13 +2,13 @@
 
 [README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Packages](packages.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · **Hooks** · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
-A hook is a script of yours that runs before the AI's shell commands, and can block one. Write it once, and asink runs it in Claude Code, Codex, Grok Build and Antigravity, in every project. It needs macOS or Linux. On Windows, a `[hooks.<name>]` section is an error for now, and everything else asink does there still works.
+A hook is a script of yours that runs before the AI's shell commands, and can block one. Write it once, and asink runs it in Claude Code, Codex, Grok Build, Antigravity and Qwen Code, in every project. It needs macOS or Linux. On Windows, a `[hooks.<name>]` section is an error for now, and everything else asink does there still works.
 
-A hook catches mistakes, such as an AI running `git push --force`. It isn't a security boundary. A project's own settings can switch your hooks off in Claude Code, Codex and Antigravity, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the tool's own permissions and sandbox.
+A hook catches mistakes, such as an AI running `git push --force`. It isn't a security boundary. A project's own settings can switch your hooks off in Claude Code, Codex, Antigravity and Qwen Code, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the tool's own permissions and sandbox.
 
 If a project switches hooks off, run `asink sync --global` yourself after a change.
 
-When you run `asink sync` or `asink check` yourself, asink looks at the folder you're in, with `--global` too, and prints a note if a settings file there switches off your own hooks in Claude Code or Codex:
+When you run `asink sync` or `asink check` yourself, asink looks at the folder you're in, with `--global` too, and prints a note if a settings file there switches off your own hooks in Claude Code, Codex or Qwen Code:
 
 ```text
 note   Claude Code: this project's .claude/settings.json switches your own hooks off
@@ -57,7 +57,7 @@ asink sync --global      # adds an entry to each tool's settings
 | `actions` | required | `["shell"]`, the only one so far. |
 | `run` | required | The program, then its arguments, as a list. There's no shell, so put a pipe or `&&` in a script. It runs in your home folder. |
 | `timeout` | optional | Seconds, from 1 to 590. Without it, 30. All the hooks for one tool can add up to 590. |
-| `tools` | optional | The tools that get the hook. Without it, every tool in `~/.asink/config.toml`. asink doesn't add hooks to Gemini CLI, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose or Hermes yet, so any of them is an error. If you use one, list the others here. |
+| `tools` | optional | The tools that get the hook. Without it, every tool in `~/.asink/config.toml`. asink doesn't add hooks to Gemini CLI, OpenCode, Kilo Code, Pi, oh-my-pi, Goose or Hermes yet, so any of them is an error. If you use one, list the others here. |
 
 ## What a script gets, and what it can answer
 
@@ -94,10 +94,11 @@ asink runs only what you approved. If a hook changes, or a file in `~/.asink/hoo
 | Codex | `~/.codex/hooks.json` | The command is blocked from 0.173.0. Before that, it may go ahead |
 | Grok Build | `~/.grok/hooks/asink.json` and `~/.cursor/hooks.json` | The command is blocked |
 | Antigravity | `~/.gemini/config/hooks.json`, in a group of its own | The command goes ahead, and nothing says so |
+| Qwen Code | `~/.qwen/settings.json` | The command is blocked from 0.30.0, by its docs. Before that, it may go ahead |
 
 - **Codex relies on a setting its docs don't describe,** `onFailure`. It was last tested in Codex 0.180.0.
 - **Codex trusts a hook by its place in the file.** If you add one before asink's, or remove one, `sync` and `check` say so until you open `/hooks`, review asink's, and run `asink approve`.
-- **After you update Codex, open `/hooks`.** It can skip a hook you reviewed before, without telling you. `sync` and `check` warn you if your Codex is older than 0.173.0, or your Claude Code older than 2.1.295.
+- **After you update Codex, open `/hooks`.** It can skip a hook you reviewed before, without telling you. `sync` and `check` warn you if your Codex is older than 0.173.0, your Claude Code older than 2.1.295, or your Qwen Code older than 0.30.0.
 - **Grok Build's Agents Window hasn't been tested.** Its Terminal UI has. Without `grok-build` in `~/.asink/config.toml`, asink's hooks don't run in Grok Build, though it reads Claude Code's settings.
 
 ## What a hook doesn't see
@@ -105,6 +106,7 @@ asink runs only what you approved. If a hook changes, or a file in `~/.asink/hoo
 - **Text sent to a shell that's already running,** in Codex, and in Antigravity by its docs (`manage_task` with `send_input`).
 - **A skill's `!` commands in Claude Code,** by its docs.
 - **Commands of Claude Code's Monitor tool before 2.1.314,** by its docs.
+- **The command that decides if a scheduled task runs in Qwen Code,** its `gate`, by its source.
 
 ## Removing a hook
 

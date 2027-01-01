@@ -90,7 +90,7 @@ Yours are in your home folder only, on macOS and Linux. They run before a shell 
 |---|---|---|
 | A project puts a program named `asink` where a home hook finds it | Home hooks name asink's Python by its full path, with `-I`. On Windows, some tools can't take a path that needs quotes. | Partly |
 | On Windows, a project's own `asink.cmd` or `uv.exe` runs in place of the real one, in a project's hook or an AI's command | `sync`, `check` and `init` report it for a hook, and `NoDefaultCurrentDirectoryInExePath` stops it, if you set it. The skill tells an AI to look first. | Partly |
-| **A project's settings switch your hooks off** | In Antigravity, asink's hook has a random name. Nothing stops it in Claude Code, or in a Codex project you trust. There, `sync` and `check` print a note when they find such a setting, but can't see every case. A forged `.git` file can make them look in another folder, only for whether hooks are off. | Partly |
+| **A project's settings switch your hooks off** | In Antigravity, asink's hook has a random name. Nothing stops it in Claude Code, or in a Codex project you trust. There, and in Qwen Code, `sync` and `check` print a note when they find such a setting, but can't see every case. A forged `.git` file can make them look in another folder, only for whether hooks are off. | Partly |
 | A changed, added or missing hook runs, or opens the gate, under an old approval | asink blocks if a hook, or a file in `~/.asink/hooks/`, isn't as you approved it | Partly |
 | A session's environment points asink at another record of approvals | Your home folder comes from the account database. If `HOME` disagrees, asink blocks. | Mitigated |
 | The hook fails, and the command runs anyway | asink blocks on any error, and before the tool's time limit. If it can't start, [most tools](../hooks.md#if-asink-itself-cant-run) block too. | Partly |
@@ -190,6 +190,8 @@ Only the maintainer accepts a risk. One that says "Not yet" is only proposed. "T
 |---|---|---|---|
 | A project's environment can take over asink's Python in a home hook | By then the tool trusts the project, which can run its own hooks anyway. asink starts it with `-I`, which stops most. | Maintainer, 2026-12-23 | A tool applies a project's variables before you trust it, or while its hooks stay off |
 | A project's settings can switch your hooks off, without the tool saying so | The switch is the tool's, and a hook can't report that it didn't run | Maintainer, 2026-12-23 | A tool lets your own settings win, or hooks start in projects |
+| The same in Qwen Code, with `disableAllHooks` in the folder you start it in (OM4) | As in Claude Code. `sync` and `check` print a note. | Not yet. Proposed on 2027-01-01. | As there |
+| `--yolo` in Qwen Code skips each `ask` of yours (OM3) | You chose that mode, and a `deny` still holds. The docs say so. | Not yet. Proposed on 2027-01-01. | Qwen Code lets an `ask` hold there |
 | Codex before 0.173.0 lets a command through if asink can't start | It ignores the setting that blocks. asink warns. | Maintainer, 2026-12-23 | Few people use those versions |
 | Claude Code before 2.1.295 lets a command through if asink can't start | As for Codex | Maintainer, 2026-12-23 | Few people use those versions |
 | Antigravity lets a command through if asink can't start | It has no setting for it. The docs and `check` say so. | Maintainer, 2026-12-23 | Antigravity adds one |
