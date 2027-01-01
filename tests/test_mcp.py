@@ -146,7 +146,7 @@ def claude_ran(home):
         ".cursor/mcp.json": {"url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${env:SEARCH_KEY}"}},
         ".qwen/settings.json": {"httpUrl": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
         ".pi/agent/mcp.json": {"url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
-        ".omp/agent/mcp.json": {"type": "http", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "${SEARCH_KEY}"}},
+        ".omp/agent/mcp.json": {"type": "http", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": " ${SEARCH_KEY}"}},  # or a value with ! first would run
         ".config/opencode/opencode.jsonc": {"type": "remote", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "{env:SEARCH_KEY}"}},
         ".config/kilo/kilo.jsonc": {"type": "remote", "url": "https://search.example.com/mcp", "headers": {"X-Api-Key": "{env:SEARCH_KEY}"}},
     }),
@@ -155,14 +155,15 @@ def claude_ran(home):
         ".codex/config.toml": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env_vars": ["FILES_TOKEN"]},
         ".gemini/settings.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
         ".cursor/mcp.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${env:FILES_TOKEN}"}},
-        # No env: the text would replace the value the server inherits.
+        # No env: the text would replace the value the server inherits. That goes for Goose too.
         ".gemini/config/mcp_config.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"]},
         ".qwen/settings.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
         ".pi/agent/mcp.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
-        ".omp/agent/mcp.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"], "env": {"FILES_TOKEN": "${FILES_TOKEN}"}},
-        GOOSE: {"command": "npx", "args": ["-y", "server-files", "/srv/docs"]},  # the same
-        ".config/opencode/opencode.jsonc": {"type": "local", "command": ["npx", "-y", "server-files", "/srv/docs"], "environment": {"FILES_TOKEN": "{env:FILES_TOKEN}"}},
-        ".config/kilo/kilo.jsonc": {"type": "local", "command": ["npx", "-y", "server-files", "/srv/docs"], "environment": {"FILES_TOKEN": "{env:FILES_TOKEN}"}},
+        # No env in these either: they'd run, or misread, some values, and the server inherits it anyway.
+        ".omp/agent/mcp.json": {"command": "npx", "args": ["-y", "server-files", "/srv/docs"]},
+        GOOSE: {"command": "npx", "args": ["-y", "server-files", "/srv/docs"]},
+        ".config/opencode/opencode.jsonc": {"type": "local", "command": ["npx", "-y", "server-files", "/srv/docs"]},
+        ".config/kilo/kilo.jsonc": {"type": "local", "command": ["npx", "-y", "server-files", "/srv/docs"]},
     }),
     (OPEN, tuple(mcp.SERVER_FILES), {
         ".claude.json": {"type": "http", "url": "https://open.example.com/mcp"},
@@ -216,11 +217,11 @@ def test_antigravity_refuses_bearer_and_headers(home, capsys, server):
     assert f"Leave it out with tools = {json.dumps([tool for tool in NOT_ANTIGRAVITY if tool != 'goose'])}." in err
 
 
-@pytest.mark.parametrize("tool, name", [("antigravity", "Antigravity"), ("goose", "Goose")])
-def test_a_server_with_env_where_settings_take_no_variables_gets_a_note(home, capsys, tool, name):
+@pytest.mark.parametrize("tool, name", [("antigravity", "Antigravity"), ("goose", "Goose"), ("oh-my-pi", "oh-my-pi"), ("opencode", "OpenCode"), ("kilo-code", "Kilo Code")])
+def test_a_server_with_env_where_asink_leaves_it_out_gets_a_note(home, capsys, tool, name):
     note = f"{name} passes on only the variables it was started with, so files works there only if FILES_TOKEN is set where you start it."
     define(home, FILES, PLAIN, tools=[tool])
-    assert sync(capsys).splitlines()[2:] == [f"note: {note}"]
+    assert sync(capsys).splitlines()[2:3] == [f"note: {note}"]
     code, out, _ = run(capsys, "check")
     assert f"note   {note}\n" in out and "plain works there" not in out
 
@@ -383,7 +384,6 @@ def test_your_server_of_the_same_name_that_the_tool_would_mix_with_asinks_is_an_
     assert f"removed MCP server other from ~/{folder}/{used}\n" in sync(capsys) and "hunter2" in (home / folder / rel).read_text(encoding="utf-8") + "hunter2" * (tool == "kilo-code")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows needs a right to make symlinks")
 READ_TOO = [(tool, rel) for tool, rels in mcp.READ_TOO.items() for rel in rels]
 
 
@@ -433,6 +433,7 @@ def test_a_server_of_asinks_that_you_moved_to_another_file_isnt_forgotten(home, 
     assert f"removed MCP server plain from ~/{used}\n" in sync(capsys) and sync(capsys) == "" and "mine.example.com" in (home / rel).read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows needs a right to make symlinks")
 def test_two_of_its_files_that_are_one_through_a_link_are_no_clash(home, capsys):
     write(home / ".config/opencode/opencode.json", "{}")
     (home / ".config/opencode/opencode.jsonc").symlink_to("opencode.json")
@@ -497,16 +498,38 @@ def test_opencode_and_kilo_code_keep_two_names_for_settings(home, capsys, name):
     ))
 
 
-@pytest.mark.parametrize("server, kept, it", [
+@pytest.mark.parametrize("server, kept, it", [  # from a local server, it takes them away. In its settings, they stop it.
     ("command = 'x'\nenv = ['KILO_SERVER_PASSWORD', 'OTHER', 'kilo_server_username']", "KILO_SERVER_PASSWORD and kilo_server_username", "them"),
     ("url = 'https://example.com'\nbearer = 'KILO_BROWSER_BROKER_TOKEN'", "KILO_BROWSER_BROKER_TOKEN", "it"),
     ("url = 'https://example.com'\nheaders = { X-Url = 'KILO_BROWSER_BROKER_URL' }", "KILO_BROWSER_BROKER_URL", "it"),
 ])
-def test_a_variable_that_stops_kilo_code_is_an_error(home, capsys, server, kept, it):
+def test_a_variable_that_kilo_code_gives_no_server_is_an_error(home, capsys, server, kept, it):
     define(home, f"[mcp.x]\n{server}\n", tools=["codex", "kilo-code"])
     assert run(capsys, "sync") == (1, "", (
-        f"asink: ~/.asink/agents.toml: [mcp.x]: Kilo Code keeps {kept} for itself, and doesn't start if its settings name {it}. Leave it out with tools = [\"codex\"].\n"
+        f"asink: ~/.asink/agents.toml: [mcp.x]: Kilo Code keeps {kept} for itself, and gives no server {it}. Leave it out with tools = [\"codex\"].\n"
     ))
+
+
+@pytest.mark.parametrize("server", [
+    "command = 'x{env:HOME}'", "command = 'x'\nargs = ['a', '--key={env:SERVER_KEY}']", "command = 'x'\nargs = ['{file:~/.netrc}']", "url = 'https://example.com/{env:SERVER_KEY}'",
+    "url = 'https://example.com/{file:/etc/hosts}'", "command = 'x'\nargs = ['{env:A', 'b}']",  # which they fill in over two of them, up to the next }
+])
+def test_text_that_opencode_and_kilo_code_would_fill_in_is_an_error(home, capsys, server):
+    define(home, f"[mcp.x]\n{server}\n", tools=["codex", "opencode", "kilo-code"])
+    fills = "fills in text such as {env:NAME} and {file:path}"
+    assert run(capsys, "sync") == (1, "", f'asink: ~/.asink/agents.toml: [mcp.x]: OpenCode {fills}, and Kilo Code {fills}. Leave them out with tools = ["codex"].\n')
+    assert not (home / ".config").exists()
+    define(home, f"[mcp.x]\n{server}\n", tools=["codex", "qwen-code"])
+    sync(capsys)
+
+
+@pytest.mark.parametrize("server", ["command = '~/bin/x'", "command = 'x'\nargs = ['-v', '~']", "command = 'x'\nargs = ['~/docs']"])
+def test_a_path_from_your_home_folder_that_only_pi_would_fill_in_is_an_error(home, capsys, server):
+    define(home, f"[mcp.x]\n{server}\n", tools=["codex", "pi"])
+    message = "Pi puts your home folder in the place of a ~, and no other tool does"
+    assert run(capsys, "sync") == (1, "", f'asink: ~/.asink/agents.toml: [mcp.x]: {message}. Leave it out with tools = ["codex"].\n')
+    define(home, "[mcp.x]\ncommand = 'x~'\nargs = ['a~/b', '~b', '{env}', '{ env:A}', '{file}']\n", tools=["codex", "pi", "opencode", "kilo-code"])
+    sync(capsys)
 
 
 # Checking what you write.
@@ -843,11 +866,12 @@ def test_a_server_changed_by_hand_is_an_error(home, capsys, rel):
 
 @pytest.mark.parametrize("tool", [tool for tool in mcp.SERVER_FILES if mcp.VARIABLES[tool]])
 def test_a_variable_changed_by_hand_is_an_error(home, capsys, tool):
-    define(home, FILES, tools=[tool])
+    server, name, variable = (GITHUB, "github", "GITHUB_TOKEN") if tool in mcp.PASSES_ALL else (FILES, "files", "FILES_TOKEN")
+    define(home, server, tools=[tool])
     sync(capsys)
     path = home / mcp.SERVER_FILES[tool]
-    path.write_text("FILES_OTHER".join(path.read_text(encoding="utf-8").rsplit("FILES_TOKEN", 1)), encoding="utf-8")
-    assert f"the MCP server files in ~/{mcp.SERVER_FILES[tool]} was changed by hand" in run(capsys, "sync")[2]
+    path.write_text("OTHER_ONE".join(path.read_text(encoding="utf-8").rsplit(variable, 1)), encoding="utf-8")
+    assert f"the MCP server {name} in ~/{mcp.SERVER_FILES[tool]} was changed by hand" in run(capsys, "sync")[2]
 
 
 def test_the_same_change_made_by_hand_is_no_error(home, capsys):

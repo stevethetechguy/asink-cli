@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 from .entries import _read_settings, _settings, _settings_text
 from .paths import FIRST_TOOLS, GOOSE_PLUGIN, TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
-from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
+from .source import FILLS, NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 # Where each tool in config.toml keeps your MCP servers, in your home folder. Both of Grok Build's forms read .cursor/mcp.json.
 SERVER_FILES = {
@@ -54,6 +54,14 @@ VARIABLES = {
     "claude-code": "${{{}}}", "codex": "{}", "gemini-cli": "${{{}}}", "grok-build": "${{env:{}}}", "antigravity": None, "qwen-code": "${{{}}}",
     "pi": "${{{}}}", "oh-my-pi": "${{{}}}", "goose": None, "opencode": "{{env:{}}}", "kilo-code": "{{env:{}}}",
 }
+# What asink leaves env out for, since these give a server all the variables they were started with, and would do something with a value in their
+# settings: oh-my-pi 19.9.1 runs one that starts with !, and OpenCode 1.19.6 and Kilo Code 7.11.3 stop at one with a ", and print the whole file.
+PASSES_ALL = ("antigravity", "goose", "oh-my-pi", "opencode", "kilo-code")
+# What else a tool would put something in the place of, in command, args or url. All of them but Codex do so with a $, which is an error anywhere.
+FILLED_IN = {
+    **dict.fromkeys(("opencode", "kilo-code"), (r"\{(?:env|file):", FILLS)),
+    "pi": (r"^~(?![^/\\])", "puts your home folder in the place of a ~, and no other tool does"),
+}
 # The field for a remote server's address, if it isn't url. In Qwen Code, url is for the older SSE.
 ADDRESS = {"antigravity": "serverUrl", "qwen-code": "httpUrl"}
 # The fields asink writes, or that would change what they mean, so a different value in one is a change by hand. Any
@@ -88,7 +96,7 @@ CODEX_REFUSES = {
 CLAUDE_RESERVED = ("workspace", "claude-in-chrome", "computer-use")
 # What version 2 of OpenCode, and Kilo Code, keep beside the servers, under the same key.
 NOT_SERVERS = ("servers", "timeout")
-# Variables of its own that Kilo Code 7.11.3 doesn't start with in its settings, in any case.
+# Variables of its own that Kilo Code 7.11.3 gives no server, and doesn't start with in its settings, in any case.
 KILO_REFUSES = ("KILO_SERVER_PASSWORD", "KILO_SERVER_USERNAME", "KILO_BROWSER_BROKER_URL", "KILO_BROWSER_BROKER_TOKEN")
 # What each of these makes of a server's name for its tools. Of two servers with the same one, it uses only the first.
 NAMED_AS = {"pi": lambda name: name.replace("-", "_"), "oh-my-pi": lambda name: name.replace("-", "_").lower()}
@@ -297,7 +305,9 @@ def _gap(tool: str, server: Server) -> str | None:
     if tool in OTHER_FILES and server.name in NOT_SERVERS:
         return f"{TOOLS[tool][0]} keeps the name {server.name} for a setting of its own"
     if tool == "kilo-code" and (kept := [name for name in (*server.env, server.bearer, *server.headers.values()) if name.upper() in KILO_REFUSES]):
-        return f"Kilo Code keeps {_and(kept)} for itself, and doesn't start if its settings name {'it' if len(kept) == 1 else 'them'}"
+        return f"Kilo Code keeps {_and(kept)} for itself, and gives no server {'it' if len(kept) == 1 else 'them'}"
+    if tool in FILLED_IN and any(re.search(FILLED_IN[tool][0], text) for text in (server.command, *server.args, server.url)):
+        return f"{TOOLS[tool][0]} {FILLED_IN[tool][1]}"
     return None
 
 
@@ -311,17 +321,18 @@ def render_server(tool: str, server: Server) -> dict:
         return {key: value for key, value in entry.items() if value}
     variable = (VARIABLES[tool] or "").format
     if server.command and tool in OTHER_FILES:
-        entry = {"type": "local", "command": [server.command, *server.args], "environment": {name: variable(name) for name in server.env}}
+        entry = {"type": "local", "command": [server.command, *server.args]}
     elif server.command:
         entry = {
             "type": "stdio" if tool == "claude-code" else "", "command": server.command,
-            "args": list(server.args), "env": {name: variable(name) for name in server.env if VARIABLES[tool]},
+            "args": list(server.args), "env": {name: variable(name) for name in server.env if tool not in PASSES_ALL},
         }
     else:
+        space = " " if tool == "oh-my-pi" else ""  # which runs a header that starts with !, once the value is in it, and doesn't send the space
         headers = {"Authorization": f"Bearer {variable(server.bearer)}"} if server.bearer else {}
         entry = {
             "type": "http" if tool in ("claude-code", "gemini-cli", "oh-my-pi") else "remote" if tool in OTHER_FILES else "", ADDRESS.get(tool, "url"): server.url,
-            "headers": headers | {header: variable(name) for header, name in server.headers.items()},
+            "headers": headers | {header: space + variable(name) for header, name in server.headers.items()},
         }
     return {key: value for key, value in entry.items() if value}
 
@@ -404,6 +415,9 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
             )
             continue
         new, there, ours = wanted.get(name), servers.get(name), recorded.get(name, [])
+        if moved := [other for other, server in elsewhere.get(name, []) if name not in servers and any(_same(tool, server, entry) for entry in ours)]:
+            plan.problems.append(f"asink added the MCP server {name}, which is now in {moved[0]}, and asink changes only {rel}. Remove it there yourself, {again}.")
+            continue
         if name not in servers:
             if new:  # or else asink's own, already gone
                 # With the settings Claude Code's had, if a sync stopped after taking it out and before adding it back.
@@ -415,9 +429,6 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
                 plan.record[name] = [new]
         elif not ours:
             plan.problems.append(
-        if moved := [other for other, server in elsewhere.get(name, []) if name not in servers and any(_same(tool, server, entry) for entry in ours)]:
-            plan.problems.append(f"asink added the MCP server {name}, which is now in {moved[0]}, and asink changes only {rel}. Remove it there yourself, {again}.")
-            continue
                 f"{rel} already has an MCP server named {name} that asink didn't add, so asink won't overwrite it. "
                 f"Rename [mcp.{name}] in {SOURCE}, or remove yours, {again}."
             )
@@ -815,11 +826,11 @@ def _taken_out(name: str, plan: FilePlan) -> str:
 
 
 def _env_notes(servers: list[Server], tools: list[str]) -> list[str]:
-    """For each server with env that goes to a tool that reads no variables in its settings: what it needs there."""
+    """For each server with env that goes to a tool whose settings don't name them: what it needs there."""
     return [
         f"note: {TOOLS[tool][0]} passes on only the variables it was started with, so {server.name} works there only if {', '.join(server.env)} "
         f"{'is' if len(server.env) == 1 else 'are'} set where you start it."
-        for server in servers if server.env for tool in _tools_of(server, tools) if VARIABLES[tool] is None
+        for server in servers if server.env for tool in _tools_of(server, tools) if tool in PASSES_ALL
     ]
 
 
