@@ -190,8 +190,8 @@ Only the maintainer accepts a risk. One that says "Not yet" is only proposed. "T
 |---|---|---|---|
 | A project's environment can take over asink's Python in a home hook | By then the tool trusts the project, which can run its own hooks anyway. asink starts it with `-I`, which stops most. | Maintainer, 2026-12-23 | A tool applies a project's variables before you trust it, or while its hooks stay off |
 | A project's settings can switch your hooks off, without the tool saying so | The switch is the tool's, and a hook can't report that it didn't run | Maintainer, 2026-12-23 | A tool lets your own settings win, or hooks start in projects |
-| The same in Qwen Code, with `disableAllHooks` in the folder you start it in (OM4) | As in Claude Code. `sync` and `check` print a note. | Not yet. Proposed on 2027-01-01. | As there |
-| `--yolo` in Qwen Code skips each `ask` of yours (OM3) | You chose that mode, and a `deny` still holds. The docs say so. | Not yet. Proposed on 2027-01-01. | Qwen Code lets an `ask` hold there |
+| The same in Qwen Code, with `disableAllHooks` in the folder you start it in (OM4) | As in Claude Code. `sync` and `check` print a note. | Maintainer, 2027-01-01, for now | The maintainer wants to look at it again. Also as there. |
+| `--yolo` in Qwen Code skips each `ask` of yours (OM3) | You chose that mode, and a `deny` still holds. The docs say so. | Maintainer, 2027-01-01 | Qwen Code lets an `ask` hold there |
 | Codex before 0.173.0 lets a command through if asink can't start | It ignores the setting that blocks. asink warns. | Maintainer, 2026-12-23 | Few people use those versions |
 | Claude Code before 2.1.295 lets a command through if asink can't start | As for Codex | Maintainer, 2026-12-23 | Few people use those versions |
 | Antigravity lets a command through if asink can't start | It has no setting for it. The docs and `check` say so. | Maintainer, 2026-12-23 | Antigravity adds one |
