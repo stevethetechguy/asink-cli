@@ -407,7 +407,7 @@ WARNS = "which can switch your own hooks and permission rules off there, without
 
 @pytest.mark.parametrize("name, text, found", [
     (".env", "PI_CONFIG_DIR=../x\n", "PI_CONFIG_DIR"), (".env", "A=1\n export OMP_CONFIG_DIR = 'x'", "OMP_CONFIG_DIR"), (".env.local", "XDG_DATA_HOME=./d\n", "XDG_DATA_HOME"),
-    (".env.development.local", "XDG_DATA_HOME=./d\nPI_CONFIG_DIR=x\n", "XDG_DATA_HOME and PI_CONFIG_DIR"),
+    (".env.test", "OMP_PROFILE=work\n", "OMP_PROFILE"), (".env.development.local", "XDG_DATA_HOME=./d\nPI_CONFIG_DIR=x\n", "XDG_DATA_HOME and PI_CONFIG_DIR"),
 ])
 def test_check_and_sync_warn_of_a_project_that_switches_oh_my_pis_plugin_off(project, capsys, name, text, found):
     (project / name).write_text(text)

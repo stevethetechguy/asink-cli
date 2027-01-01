@@ -493,6 +493,7 @@ def _held_back(root: Path, tool: str, rel: str, wanted: dict[str, str], record: 
     before: dict[str, str] = {}
     yours: set[str] = set()  # each allow that's in the file already, whoever wrote it, so there's nothing to add
     if rel in ORDERED.get(tool, ()):
+        _check_way(root, rel)
         recorded = record.get(rel, {})
         _, there = _without(_read_ordered(root, tool, rel, recorded, True) if (root / rel).exists() else [], tool, recorded)
         for kind, rule in sorted(there, key=lambda found: KINDS.index(found[0])):  # so the strictest counts

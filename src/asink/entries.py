@@ -863,7 +863,7 @@ def switched_off() -> list[str]:
 # The files that Bun, which runs oh-my-pi, loads as it starts, and the variables that move its plugins, so asink's is never loaded. It refuses every
 # command itself for the others that move settings.
 DOTENV = [f".env{mode}{local}" for mode in ("", ".development", ".production", ".test") for local in ("", ".local")]
-OMP_MOVES = re.compile(r"\b(?:(?:PI|OMP)_CONFIG_DIR|XDG_DATA_HOME)\b")
+OMP_MOVES = re.compile(r"\b(?:(?:PI|OMP)_(?:CONFIG_DIR|PROFILE)|XDG_DATA_HOME)\b")
 
 
 def _omp_switch() -> list[str]:

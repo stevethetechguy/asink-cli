@@ -174,7 +174,7 @@ def test_only_someone_at_a_terminal_loosens_a_rule(synced, omp, monkeypatch, cap
             define(synced, RULES + '[permissions.more]\ndeny = ["rm"]\n', tools=[*IN_JS, "codex"])  # stricter
             assert run(capsys, "sync")[0] == 0 and rules_in(synced, KILO)["rm"] == "deny" and policy("deny", "rm") in policies(synced) and pattern("deny", "rm")[0] in patterns(synced)
         define(synced)
-        assert run(capsys, "sync")[0] == 0
+        assert run(capsys, "sync")[0] == 0 and omp()
         before = files(synced)
 
 
