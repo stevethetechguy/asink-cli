@@ -19,7 +19,8 @@ PUSH = "[permissions.push]\nask = ['git push']\npartial = ['grok-build', 'antigr
 EVERYDAY = "[permissions.everyday]\nallow = ['git status']\nask = ['git push']\ndeny = ['npm publish']\npartial = ['grok-build', 'antigravity']\n"
 KEY = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"  # made up, and in two parts, so no scanner takes it for real
 KINDS = ("allow", "ask", "deny")
-RULED = tuple(tool for tool in cli.TOOLS if tool in permissions.RULED)  # every tool asink writes rules for
+IN_JS = {"opencode", "kilo-code", "oh-my-pi"}  # which have them in asink's plugins, or a list where the order counts: test_js_rules.py
+RULED = tuple(tool for tool in cli.TOOLS if tool in permissions.RULED and tool not in IN_JS)  # every other tool asink writes rules for
 posix = pytest.mark.skipif(os.name == "nt", reason="Windows gets other rules, tested on their own, and has no such modes or links")
 
 
@@ -151,7 +152,7 @@ def test_each_tool_gets_the_rules_it_takes(home, capsys):
 
 
 def test_every_tool_but_grok_build_has_a_place_for_rules():
-    assert {*permissions.SETTINGS, *permissions.OWN_FILES, "grok-build"} == {*RULED} == {*cli.TOOLS} - {"opencode", "kilo-code", "pi", "oh-my-pi", "goose", "hermes"}
+    assert {*permissions.SETTINGS, *permissions.OWN_FILES, "grok-build"} == permissions.RULED == {*RULED} | IN_JS == {*cli.TOOLS} - {"pi", "goose", "hermes"}
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="needs codex, whose execpolicy check only reads a rules file")

@@ -258,13 +258,13 @@ def test_asink_add_says_why_it_leaves_out_an_agent_that_goes_nowhere(dev, asked,
     assert "left out  x, since none of your tools can keep its limits\nleft out  plan, since OpenCode has an agent of its own with that name\n" in out
 
 
-def test_a_hook_that_would_reach_opencode_is_an_error():
+def test_a_hook_that_would_reach_hermes_is_an_error():
     hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
     start = ".asink/agents.toml: [hooks.guard]: asink doesn't add hooks to "
     for tools, message in [
-        (["codex", "opencode"], 'OpenCode yet. Leave it out with tools = ["codex"].'),
-        (["codex", "gemini-cli", "opencode"], 'Gemini CLI or OpenCode yet. Leave them out with tools = ["codex"].'),
-        (["opencode"], "OpenCode yet. Give the hook another tool, or remove it."),
+        (["codex", "hermes"], 'Hermes yet. Leave it out with tools = ["codex"].'),
+        (["codex", "gemini-cli", "hermes"], 'Gemini CLI or Hermes yet. Leave them out with tools = ["codex"].'),
+        (["hermes"], "Hermes yet. Give the hook another tool, or remove it."),
     ]:
         with pytest.raises(ValueError) as error:
             hooks.check_hooks(hook, tools)
@@ -272,29 +272,29 @@ def test_a_hook_that_would_reach_opencode_is_an_error():
 
 
 @pytest.mark.parametrize("fields, tools, message", [
-    ('deny = ["git push"]', ["codex", "opencode"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
-    ('ask = ["git push"]\ndeny = ["npm publish"]', ["opencode"], "git push and npm publish aren't limited there. Give the section another tool, or remove it."),
-    ('deny = ["git push"]\ntools = ["codex", "opencode"]', ["opencode"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
+    ('deny = ["git push"]', ["codex", "hermes"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
+    ('ask = ["git push"]\ndeny = ["npm publish"]', ["hermes"], "git push and npm publish aren't limited there. Give the section another tool, or remove it."),
+    ('deny = ["git push"]\ntools = ["codex", "hermes"]', ["hermes"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
 ])
-def test_a_limit_on_commands_that_would_reach_opencode_is_an_error(fields, tools, message):
+def test_a_limit_on_commands_that_would_reach_hermes_is_an_error(fields, tools, message):
     rules = permissions.parse_permissions(f"[permissions.x]\n{fields}\n")
     with pytest.raises(ValueError) as error:
         permissions.check_permissions(rules, tools)
-    assert str(error.value) == f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for OpenCode yet, so {message}"
+    assert str(error.value) == f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Hermes yet, so {message}"
 
 
 @pytest.mark.parametrize("command, tools", [
-    ("timeout", ["claude-code", "opencode"]), ("git push", ["grok-build", "opencode"]), ("git push", ["claude-code", "grok-build", "opencode"]),
+    ("timeout", ["claude-code", "hermes"]), ("git push", ["grok-build", "hermes"]), ("git push", ["claude-code", "grok-build", "hermes"]),
 ])
-def test_no_advice_on_a_limit_on_commands_is_to_give_it_to_opencode(command, tools):
+def test_no_advice_on_a_limit_on_commands_is_to_give_it_to_hermes(command, tools):
     # Each has something else wrong too, in a tool that the advice may be to leave out.
     message = error_of(permissions.check_permissions, permissions.parse_permissions(f'[permissions.x]\ndeny = ["{command}"]\n'), tools)
-    assert message.count("[permissions.x]") == 2 and '"opencode"' not in message
+    assert message.count("[permissions.x]") == 2 and '"hermes"' not in message
 
 
-def test_partial_cant_accept_opencode():
-    with pytest.raises(ValueError, match="partial has opencode, but asink doesn't write permission rules for OpenCode yet. Take it out of partial, and leave OpenCode out with tools."):
-        permissions.parse_permissions('[permissions.x]\ndeny = ["git push"]\npartial = ["opencode"]\n')
+def test_partial_cant_accept_hermes():
+    with pytest.raises(ValueError, match="partial has hermes, but asink doesn't write permission rules for Hermes yet. Take it out of partial, and leave Hermes out with tools."):
+        permissions.parse_permissions('[permissions.x]\ndeny = ["git push"]\npartial = ["hermes"]\n')
 
 
 def test_init_says_once_that_opencode_cant_run_asink_by_itself(tmp_path, home, monkeypatch, capsys):  # noqa: F811

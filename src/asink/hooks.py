@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import NoReturn
 
+from . import plugins
 from .paths import FLAT_HOOK_FILE, HOOK_FILES, TOOLS, _apply, _check_way, _contents, _from_home, _inside, _is_link, _message, _named, _remove, _short, _start, check_version, escaped, project_here, shown
 from .source import NAME, NEWER, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, not_yet, parse_sections
 
@@ -79,7 +80,7 @@ GATE_NOTES = {
     "qwen-code": "Qwen Code before 0.30.0 may let a command through if asink can't run. The last version tested is 0.36.0. By its source, no hook sees the command that decides if a scheduled task runs, its gate.",
     "opencode": "OpenCode runs your hooks from asink's plugins, which it loads as it starts, so restart it after a sync. If it doesn't load them, it lets every command through, and says nothing. --pure does that in version 1. The last versions tested are 1.19.6 and 2.7.0.",
     "kilo-code": "Kilo Code runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. If it doesn't load it, as with --pure, it lets every command through, and says nothing. The last version tested is 7.11.3.",
-    "oh-my-pi": "oh-my-pi runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. All your hooks together get 25 seconds there, whatever their timeouts, and then the command is blocked. asink's plugin also refuses eval and debug, and text sent to a program that's running, since no hook sees what those run. So you lose its quick Python and JavaScript, and its browser, desktop and image helpers. If the plugin doesn't load, as with --no-extensions, commands go through. The last version tested is 19.9.1.",
+    "oh-my-pi": f"oh-my-pi runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. All your hooks together get 25 seconds there, whatever their timeouts, and then the command is blocked. {plugins.REFUSES} If the plugin doesn't load, as with --no-extensions, commands go through. The last version tested is 19.9.1.",
     "goose": "Goose runs your hooks from asink's plugin, which it loads as it starts, so restart it after a sync. asink also refuses execute_javascript, in its Code Mode, since no hook sees the commands that runs. The last version tested is 1.64.0.",
 }
 
@@ -558,7 +559,8 @@ class Runner:
             else:
                 code, err = 2, reason
                 out = {"permission": "deny", "agent_message": reason, "user_message": reason, **claude} if self.tool == "grok-build" else claude
-        for number, text in ((2, err), (1, json.dumps(out))):
+        said = "" if out == {} and self.tool == "goose" else json.dumps(out)  # where {} is no answer, which blocks, and nothing is nothing to say
+        for number, text in ((2, err), (1, said)):
             data = text.encode("utf-8", "replace")
             try:
                 while data:

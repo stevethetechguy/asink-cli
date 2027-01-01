@@ -145,7 +145,7 @@ def hook(home, given=None, tool="claude-code", args=None, patch="", **options):
     data = given if isinstance(given, bytes) else json.dumps(given).encode()
     args = ["--global", tool, "before-tool"] if args is None else args
     ran = subprocess.run([sys.executable, "-c", RUN, str(home), patch, *args], input=data, capture_output=True, timeout=60, **options)
-    return ran.returncode, json.loads(ran.stdout), ran.stderr.decode()
+    return ran.returncode, {} if tool == "goose" and not ran.stdout else json.loads(ran.stdout), ran.stderr.decode()
 
 
 def blocked(home, *args, **options):
@@ -603,6 +603,14 @@ def test_each_tool_gets_its_own_form_of_a_block(approved, tool):
     define(approved, tools=INPUTS)
     assert hook(approved, INPUTS[tool]("git push --force"), tool) == expected[tool]
     assert hook(approved, INPUTS[tool]("git push"), tool) == (0, {}, "")
+
+
+@not_on_windows
+def test_goose_gets_no_answer_at_all_when_there_is_nothing_to_say(approved):
+    # Goose 1.64.0 takes {} for a hook that failed, and blocks.
+    define(approved, tools=["goose"])
+    ran = subprocess.run([sys.executable, "-c", RUN, str(approved), "", "--global", "goose", "before-tool"], input=json.dumps(INPUTS["goose"]("ls")).encode(), capture_output=True)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, b"", b"")
 
 
 @not_on_windows

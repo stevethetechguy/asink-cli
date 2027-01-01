@@ -23,7 +23,7 @@ from .hooks import (
 )
 from .paths import (
     FLAT_HOOK_FILE, GROUPED_HOOK_FILE, HOOK_FILES, HOOK_GROUP, TOOLS, _apply, _at, _check_way, _command, _contents, _find_program, _from_home,
-    _inside, _message, _named, _read, _reason, escaped, hook_files_for, is_home, leads_away, project_here, shown,
+    _inside, _message, _named, _read, _reason, escaped, hook_files_for, is_home, leads_away, moved_folders, project_here, shown,
 )
 from .source import CONFIG, MOST_SOURCE, load_config, load_toml
 
@@ -615,14 +615,14 @@ def policies_text(raw: str, settings: dict, rel: str, policies: list) -> str | N
 
 
 def _plugin_policy(root: Path, path: str, wanted: bool) -> dict[str, str | None]:
-    """What to change so that OpenCode 2 loads asink's plugin whatever a project's policies say: one of your own that allows it, after any other on plugins."""
+    """What to change so that OpenCode 2 loads asink's plugin whatever a project's policies say: one of your own that allows it, after any other that may be on plugins, as one with a * is."""
     ours, used, files = {"action": "plugin.use", "resource": path, "effect": "allow"}, policy_file(root) if wanted else "", {}
     for rel in POLICY_FILES:
         _check_way(root, rel)
         if rel != used and (not (root / rel).is_file() or json.dumps(path).encode() not in (root / rel).read_bytes()):
             continue
         raw, settings, policies = read_policies(root, rel)
-        last = [policy for policy in policies if isinstance(policy, dict) and policy.get("action") == "plugin.use"][-1:]
+        last = [policy for policy in policies if isinstance(policy, dict) and re.search(r"plugin\.use|[*?]", str(policy.get("action")))][-1:]
         new = [policy for policy in policies if policy != ours]
         if rel == used:
             new = policies if last == [ours] and policies.count(ours) == 1 else [*new, ours]
@@ -642,6 +642,9 @@ def _gate_group(settings: dict, event: str) -> str:
 
 def _hook_python(setting: str) -> str:
     return _shell_word(_python(), setting) or ""  # always one, but on Windows, where hooks don't run
+
+
+PLUGIN_TOOLS = {"goose", *(tool for tool, _ in PLUGINS.values())}  # which load asink's hook as a plugin
 
 
 def _gate_tool(setting: str) -> str:
@@ -760,16 +763,21 @@ def sync_gates(root: Path) -> tuple[list[str], list[str]]:
         except ValueError as error:
             problems.append(f"didn't add or update asink's hooks in {', '.join(gate.rel for gate in changes.values() if gate.change != 'removed')}: {error}")
             changes = {setting: gate for setting, gate in changes.items() if gate.change == "removed"}
-    done = set()
+    done, new = set(), []
     for setting, gate in changes.items():
         try:
-            lines += _apply_gate(root, gate)
+            if gate.package:
+                lines += plugins.change(root, gate.package, gate.files, True, gate.change != "removed")
+            else:
+                lines += [plugins.unnamed(line) for line in _apply(root, gate.files)]
             done.add(gate.change)
+            new += [_gate_tool(setting)] * (gate.change == "added")
             if _gate_tool(setting) == "codex" and gate.change == "removed":
                 lines.append("note: if you have hooks of your own after asink's in Codex, open /hooks there to review them, since they moved.")
         except (OSError, ValueError) as error:
             problems.append(_message(error))
             gates.pop(setting)
+    lines += [f"note: {GATE_NOTES[tool]}" for tool in dict.fromkeys(new) if tool in PLUGIN_TOOLS]
     if "removed" in done:
         lines.append("note: a session that's open may keep asink's hook until you restart it, and would then block every shell command.")
     codex = gates.get(".codex/hooks.json")
@@ -779,16 +787,6 @@ def sync_gates(root: Path) -> tuple[list[str], list[str]]:
     if hooks and (problem := approval_problem(root, hooks, files)):
         problems.append(problem)
     return lines, problems
-
-
-def _apply_gate(root: Path, gate: Gate) -> list[str]:
-    if gate.package and gate.change == "removed":  # before its files go, so oh-my-pi never has a link to nothing
-        plugins.unlink(root, gate.package)
-    lines = [plugins.unnamed(line) for line in _apply(root, gate.files)]
-    if gate.package and gate.change != "removed":
-        plugins.link(root, gate.package)
-        lines.append(f"added {gate.rel.rpartition('/')[0]} to oh-my-pi's plugins")
-    return lines
 
 
 def report_gates(root: Path) -> tuple[list[str], bool]:
@@ -807,6 +805,7 @@ def report_gates(root: Path) -> tuple[list[str], bool]:
     lines = [escaped(f"ok     hook {hook.name}: {_described(hook)}") for hook in hooks]  # shown() would write ~/ before a path in what it runs
     goes = {_gate_tool(setting) for setting in gates if gates[setting].change != "removed"}
     notes = [*([LIMITS] if hooks else []), *notes, *(GATE_NOTES[tool] for tool in GATE_NOTES if tool in goes)]
+    notes += [f"{name} is set, so {TOOLS[tool][0]} may use another folder, where it won't see asink's hook." for name, tool in moved_folders() if tool in goes & PLUGIN_TOOLS]
     codex = gates.get(".codex/hooks.json")
     if codex and codex.place and not codex.change:
         notes += _review_note(root, codex)

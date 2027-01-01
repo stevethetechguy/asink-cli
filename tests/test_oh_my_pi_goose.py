@@ -154,16 +154,11 @@ def test_other_names_are_fine(tmp_path, tool, name):
     assert cli.sync(root) == [f"wrote {FOLDERS[tool][0]}/{name}.md"]
 
 
-@each
-def test_a_hook_and_a_rule_that_would_reach_the_tool(tool):
-    name, hook = NAMES[tool], hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
-    assert error_of(lambda _: hooks.check_hooks(hook, ["codex", tool]), None) == (
-        f'.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to {name} yet. Leave it out with tools = ["codex"].'
-    )
+def test_a_rule_that_would_reach_goose():
     for kind in ("ask", "deny"):
         rules = permissions.parse_permissions(f'[permissions.x]\n{kind} = ["git push"]\n')
-        assert error_of(lambda _: permissions.check_permissions(rules, ["codex", tool]), None) == (
-            f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for {name} yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
+        assert error_of(lambda _: permissions.check_permissions(rules, ["codex", "goose"]), None) == (
+            "~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Goose yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
         )
 
 

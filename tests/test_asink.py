@@ -3859,7 +3859,7 @@ HOME_READERS = {
     mcp.RECORD: mcp._read_record, hooks.RECORD: hooks._read_record, hooks.SCRIPTS: hooks.read_scripts,
     **{f"{rel} rules": functools.partial(lambda rel, root: permissions._read_json(root, rel), rel) for rel in permissions.SETTINGS.values()},
     **{f"{rel} rules": functools.partial(lambda tool, root: permissions._plan_own(root, tool, {}), tool) for tool, rel in permissions.OWN_FILES.items()},
-    **{f"{rel} held back": functools.partial(lambda tool, root: permissions._held_back(root, tool, {}, {}), tool) for tool, rel in {**permissions.SETTINGS, **permissions.OWN_FILES}.items()},
+    **{f"{rel} held back": functools.partial(lambda tool, rel, root: permissions._held_back(root, tool, rel, {}, {}), tool, rel) for tool, rel in permissions._places()},
     **{f"{rel} planned": permissions._plan for rel in permissions.OWN_FILES.values()},
     permissions.RECORD: permissions._read_record,
 }

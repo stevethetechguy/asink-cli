@@ -188,6 +188,15 @@ def _yours(path: Path) -> bool:
     return os.name == "nt" or owner == os.getuid()  # Windows gives files no owner id
 
 
+def moved_folders() -> list[tuple[str, str]]:
+    """The variables that are set and move a tool's folder, each with the tool, since asink writes only to the usual one."""
+    config = os.environ.get("XDG_CONFIG_HOME")
+    names = [("CLAUDE_CONFIG_DIR", "claude-code"), ("CODEX_HOME", "codex"), ("QWEN_HOME", "qwen-code")]
+    names += [("XDG_CONFIG_HOME", "opencode")] * (config is not None and os.path.realpath(config) != os.path.realpath(Path.home() / ".config"))
+    names += [(name, "oh-my-pi") for name in ("PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "PI_PROFILE", "OMP_CODING_AGENT_DIR", "OMP_CONFIG_DIR", "OMP_PROFILE")]
+    return [(name, tool) for name, tool in names if os.environ.get(name)]
+
+
 def is_home(root: Path) -> bool:
     """Whether root is your home folder, which holds the agents for every project: asink
     init --global, or any other command run there. It has no agents.local.toml, since nothing
