@@ -236,7 +236,7 @@ What you write, and where each server goes, is in [docs/mcp-servers.md](../mcp-s
 - **Claude Code:** `remove` also deletes the server's OAuth sign-in, and `add-json` doesn't bring it back. So asink does both only when the definition changed, puts back the settings that aren't its own, and says to sign in again.
 - **Codex:** the new text is parsed before it's written, and must equal the old settings plus asink's change. A table is found by its header, since `codex mcp add` moves comments. A sub-table left alone, such as Codex's own approvals, keeps Codex from starting.
 - **OpenCode and Kilo Code read several files.** asink changes the one that has its servers, or else the first that's there, in the order in which the tool itself picks one to change. The record always has the name in `SERVER_FILES`, so a server stays asink's if you rename the file.
-- **JSON with comments:** `jsonc.edit` takes the settings as they should be, makes one change to the text, reads it back, and goes on until the text says just that. A name twice in an object that it has to change is an error.
+- **JSON with comments:** `jsonc.edit` takes the settings as they should be, makes one change to the text, reads it back, and goes on until the text says just that. A name twice in an object that it has to change is an error. What asink emptied goes, unless a comment of yours is in it (`HOLDERS`).
 - **Grok Build's Terminal UI also reads `~/.claude.json`,** so a server that goes only to Claude Code turns up there. `check --global` has a `note`.
 
 ### Permissions

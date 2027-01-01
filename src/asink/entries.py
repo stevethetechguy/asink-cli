@@ -119,7 +119,7 @@ def _hook_files(root: Path, tools: list[str], had: Collection[str] = ()) -> dict
             was = dict(hooks)  # each event's hooks before init
             for event in list(hooks):  # take out asink's hooks first, so running it again adds nothing
                 hooks[event] = [kept for entry in hooks[event] if (kept := _without_asink(entry, event, taken))]
-                if not hooks[event]:
+                if not hooks[event] and was[event]:  # an empty one of yours stays
                     del hooks[event]
             if setting in hooked:
                 for event, matcher in events.items():

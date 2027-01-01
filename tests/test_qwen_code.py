@@ -267,6 +267,38 @@ def test_servers_rules_and_hooks_leave_your_comments_and_all_else_as_they_were(h
     assert (home / SETTINGS).read_bytes() == mine
 
 
+def test_a_comment_of_yours_keeps_what_asink_emptied_around_it(home, monkeypatch, capsys):  # noqa: F811
+    for module in (entries, permissions):
+        monkeypatch.setattr(module, "by_hand", lambda: True)
+    for module in (entries, hooks):
+        monkeypatch.setattr(module, "account_home", lambda: home)
+    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
+        monkeypatch.delenv(mark, raising=False)
+    hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n" * (os.name != "nt")
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\ndeny = ['git push']\n" + hook)
+    cli.main(["init", "--global", "--tools", "qwen-code"])
+    text = (home / SETTINGS).read_text(encoding="utf-8")
+    places = ['"mcpServers": {', '"permissions": {', '"deny": [', '"hooks": {', '"SessionStart": [', *['"PreToolUse": ['] * (os.name != "nt")]
+    for number, place in enumerate(places):
+        assert text.count(f"{place}\n") == 1, place
+        text = text.replace(f"{place}\n", f"{place} // mine {number}\n")
+    write(home / SETTINGS, text)
+    write(home / ".asink/agents.toml", "")
+    for command in (["sync", "--global"], ["init", "--global", "--tools", "codex"]):
+        cli.main(command)
+    now = (home / SETTINGS).read_text(encoding="utf-8")
+    assert all(now.count(f"{place} // mine {number}\n") == 1 for number, place in enumerate(places)) and "asink" not in now and "git push" not in now
+    left = {"SessionStart": [], "PreToolUse": []} if os.name != "nt" else {"SessionStart": []}
+    assert jsonc.parse(now, False) == {"hooks": left, "mcpServers": {}, "permissions": {"deny": []}}
+    cli.main(["init", "--global", "--tools", "qwen-code"])
+    again = (home / SETTINGS).read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(["sync", "--global"]) == 0 and "updated" not in capsys.readouterr().out and (home / SETTINGS).read_text(encoding="utf-8") == again
+    assert cli.main(["check", "--global"]) == 0, capsys.readouterr()
+    cli.main(["init", "--global", "--tools", "codex"])
+    assert (home / SETTINGS).read_text(encoding="utf-8") == now
+
+
 # asink's own hooks.
 
 

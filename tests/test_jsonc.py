@@ -59,6 +59,22 @@ def test_an_edit_changes_only_what_differs(text, wanted, changed):
     assert jsonc.edit(text, wanted, False) == changed
 
 
+@pytest.mark.parametrize("text, wanted, changed", [
+    ('{"mcp": {"x": {"a": 1}}, "b": 1}', {"b": 1}, '{"b": 1}'),
+    ('{"mcp": {"x": {"a": 1 /* in x */}}}', {}, "{}"),  # inside a server of asink's, it goes with the server
+    ('{\n  "mcpServers": {\n    // mine\n    "x": {"a": 1}\n  }\n}\n', {}, '{\n  "mcpServers": {\n    // mine\n  }\n}\n'),
+    ('{"mcpServers": {"x": {"a": 1}, /* mine */ "y": {}}}', {}, '{"mcpServers": {/* mine */}}'),
+    ('{"permissions": {"allow": ["a"], "deny": ["b" /* mine */]}}', {}, '{"permissions": {"deny": [/* mine */]}}'),
+    ('{"permissions": {"allow": ["a"], "deny": ["b" /* mine */]}}', {"permissions": {"allow": ["a"]}}, '{"permissions": {"allow": ["a"], "deny": [/* mine */]}}'),
+    ('{"permissions": { /* mine */ "deny": ["b"]}}', {}, '{"permissions": { /* mine */}}'),
+    ('{\n  "hooks": {\n    "Stop": [\n      // mine\n      {"hooks": [/* in it */]}\n    ],\n    "End": [1]\n  }\n}\n', {}, '{\n  "hooks": {\n    "Stop": [\n      // mine\n    ]\n  }\n}\n'),
+    ('{"other": {"x": 1 /* c */}}', {}, "{}"), ('{"permissions": "/"}', {}, "{}"),  # not what asink empties
+])
+def test_what_asink_emptied_stays_if_a_comment_of_yours_is_in_it(text, wanted, changed):
+    assert jsonc.edit(text, wanted, False) == changed
+    assert jsonc.edit(changed, jsonc.parse(changed, False), False) == changed
+
+
 @pytest.mark.parametrize("text, line, column", [
     ("", 1, 1), ("// only\n", 2, 1), ("{", 1, 2), ('{"a": 1', 1, 8), ('{"a" 1}', 1, 6), ("{a: 1}", 1, 2), ("{'a': 1}", 1, 2), ('{"a": 1 "b": 2}', 1, 9), ("{1: 2}", 1, 2), ("[1 2]", 1, 4), ("[,]", 1, 2),
     ('{"a": 1} x', 1, 10), ("{} {}", 1, 4), ('{\n  "a": 01}', 2, 8), ('{"a": NaN}', 1, 7), ('{"a": "\n"}', 1, 7), (r'{"a": "\x"}', 1, 7), ("{} /* open", 1, 4), ("# no\n{}", 1, 1), ("\ufeff{}", 1, 1), ("[1, 2}", 1, 6),
