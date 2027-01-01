@@ -520,6 +520,7 @@ Some questions were never answered, and nothing waits for them:
 | Plan | Page |
 |---|---|
 | Other tools | [tools.md](tools.md), [openclaw.md](openclaw.md) |
+| MCP servers, permissions and hooks in the seven open-source tools | [open-tools-more.md](open-tools-more.md) |
 | Open models | [open-models.md](open-models.md) |
 | Starter agents, permissions in projects, other ideas | [after-that.md](after-that.md) |
 | More kinds of hooks, and hooks in projects | [more-hooks.md](more-hooks.md) |
