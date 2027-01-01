@@ -43,6 +43,7 @@ They're in `src/asink/`. Each imports only from those above it, so no import goe
 | `source.py` | Reads and checks `agents.toml`, `config.toml` and the packages' text. It holds the tables of what each tool can grant and limit (`GRANTS`, `LIMITS`). | Every problem, in one error |
 | `hooks.py` | Checks, approves and runs the hooks you write, and writes the sync hook's reply. | It blocks the command |
 | `skills.py` | Checks your skills, and works out Claude Code's copies. | One problem for each skill |
+| `jsonc.py` | Changes settings with comments as text, and reads each change back. No other module knows about comments. | That file stays as it was |
 | `entries.py` | Puts asink's entries in each tool's settings, takes them out, and builds the command they run. | That file stays as it was |
 | `importer.py` | Reads agents in the tools' own formats, and works out what each would gain or lose. | That agent is left out, and named |
 | `mcp.py` | Checks MCP servers, and changes each tool's settings for them. | No server changes, but the agents are synced |
@@ -219,18 +220,23 @@ Before hooks can work in a project, [three points](more-hooks.md#hooks-in-a-proj
 What you write, and where each server goes, is in [docs/mcp-servers.md](../mcp-servers.md). [`05-mcp-sequence.puml`](diagrams/05-mcp-sequence.puml) shows a sync with its errors.
 
 - **Home only.** A definition starts a program, so one in a project or a package is an error (M1).
-- **Names of variables, never values** (M2). `VARIABLES` in `mcp.py` has how each tool writes one. Antigravity reads none: it would send `${KEY}` as that text. So `bearer` and `headers` are an error there, and `env` is left out with a `note`, since a local server gets what Antigravity was started with (M7).
+- **Names of variables, never values** (M2). `VARIABLES` in `mcp.py` has how each tool writes one. Antigravity reads none: it would send `${KEY}` as that text. So `bearer` and `headers` are an error there, and `env` is left out with a `note`, since a local server gets what Antigravity was started with (M7). Goose is the same for `env`, and its plugins take no remote server at all (`LOCAL_ONLY`), so one is a `note`.
 - **The record, `~/.asink/mcp.json`** (mode 0600), says which servers are asink's, by file and name. Without it, every server is yours. It's written first with the old and new values, and tidied last, so a sync that stops halfway can be run again.
 - **What counts as a change by hand:** only the fields in `CODEX_FIELDS` and `JSON_FIELDS`. Any other setting on asink's server is yours or the tool's, and stays.
+- **Names:** two that a tool takes for one (`NAMED_AS`), one it keeps (`NOT_SERVERS`), or one that's also in another of OpenCode's or Kilo Code's files (`OTHER_FILES`), which the tool would mix, are an error.
 
 | File | How it's changed | Why |
 |---|---|---|
 | Claude Code's | `claude mcp add-json` and `remove`, with `--scope user` | The file also holds your sign-in, and Claude Code rewrites it as it runs (M6) |
 | Codex's | As text: a whole `[mcp_servers.<name>]` table is added, replaced or removed, sub-tables too | Python can't write TOML and keep your comments (M5) |
+| Qwen Code's, OpenCode's and Kilo Code's | As text, through `jsonc.py`: only the members and items that differ. Hooks and rules in Qwen Code's too. | They can have your comments |
+| Goose's | As JSON, in a plugin of asink's own, `~/.agents/plugins/asink/`, removed when it's empty | Python can't read its `config.yaml` |
 | The others | As JSON, through `entries.py`. An empty file counts as `{}`. | As for the sync hooks |
 
 - **Claude Code:** `remove` also deletes the server's OAuth sign-in, and `add-json` doesn't bring it back. So asink does both only when the definition changed, puts back the settings that aren't its own, and says to sign in again.
 - **Codex:** the new text is parsed before it's written, and must equal the old settings plus asink's change. A table is found by its header, since `codex mcp add` moves comments. A sub-table left alone, such as Codex's own approvals, keeps Codex from starting.
+- **OpenCode and Kilo Code read several files.** asink changes the one that has its servers, or else the first that's there, in the order in which the tool itself picks one to change. The record always has the name in `SERVER_FILES`, so a server stays asink's if you rename the file.
+- **JSON with comments:** `jsonc.edit` takes the settings as they should be, makes one change to the text, reads it back, and goes on until the text says just that. A name twice in an object that it has to change is an error.
 - **Grok Build's Terminal UI also reads `~/.claude.json`,** so a server that goes only to Claude Code turns up there. `check --global` has a `note`.
 
 ### Permissions
@@ -359,7 +365,7 @@ git and what it starts are one group of processes, apart from your terminal. A s
 
 ## How the tools differ
 
-Where asink has to care. As of December 2026, in Claude Code 2.1.357, Codex 0.180.0, Gemini CLI 0.71.1, Grok Build 2.0.25, Antigravity CLI 1.6.3, OpenCode 1.19.6 and 2.6.7, Qwen Code 0.33.1, Kilo Code CLI 7.11.3, Pi 1.12.0 with `pi-subagents` 0.91.0 and `@tintinweb/pi-subagents` 0.27.0, oh-my-pi 19.8.15, Goose 1.64.0, and Hermes 1.1.2. Most of it was tested there, and Qwen Code's servers, rules and hooks before a command in 0.36.0. Gemini CLI's column is mostly from its source, and the row on Windows from docs and source.
+Where asink has to care. As of December 2026, in Claude Code 2.1.357, Codex 0.180.0, Gemini CLI 0.71.1, Grok Build 2.0.25, Antigravity CLI 1.6.3, OpenCode 1.19.6 and 2.6.7, Qwen Code 0.33.1, Kilo Code CLI 7.11.3, Pi 1.12.0 with `pi-subagents` 0.91.0 and `@tintinweb/pi-subagents` 0.27.0, oh-my-pi 19.8.15, Goose 1.64.0, and Hermes 1.1.2. Most of it was tested there, and Qwen Code's servers, rules and hooks before a command in 0.36.0. MCP servers were tested in OpenCode 1.19.6 and 2.7.0, Kilo Code CLI 7.11.3, Pi 1.12.0, oh-my-pi 19.9.1 and Goose 1.64.0. Gemini CLI's column is mostly from its source, and the row on Windows from docs and source.
 
 | | Claude Code | Codex | Gemini CLI | Grok Build | Antigravity | OpenCode | Qwen Code | Kilo Code | Pi | oh-my-pi | Goose | Hermes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -500,6 +506,9 @@ asink depends on how each tool behaves today. Run these again in the tools' curr
 | Gemini CLI | Does it still read only the top of its folder of agents? Does asink's `allow` lose to your own `deny`, a `tools.exclude` and plan mode? |
 | Grok Build | Does `readonly` refuse an MCP tool marked `readOnlyHint`? Can such an agent still use `SendToAgent`? With two copies, whose limits apply? What does each word of `can` do in Claude Code's copy? |
 | Antigravity | Does an agent with `tools` still get every MCP server? If not, it can take limits. |
+| OpenCode, Kilo Code | Do they still put a variable's value in the settings' text as it is, and read the same files in the same order? Does Kilo Code still refuse only the variables in `KILO_REFUSES`? |
+| Pi, oh-my-pi | Do they still take the names in `NAMED_AS` for one? |
+| Goose | Does one server with `url` still stop every server in a plugin's file? If not, take it out of `LOCAL_ONLY`. |
 | OpenCode | Do an agent's own permissions still come after yours? If not, it can take limits. Are its own agents still those in `own_names`? Does it still read `.opencode/agent/`? |
 | Qwen Code | Does `mcp__github__*` in an agent's list give that server's tools now? Then it can take `mcp`. Does it load the names and instructions it didn't? Does it still ignore a comment, and an unknown tool, in an agent's file? |
 | Kilo Code | The questions for OpenCode. Which folders does it read? Does it still ignore a comment in an agent's file? What does it fill in, in a project and at home? Does it still stop at the name `constructor`? |

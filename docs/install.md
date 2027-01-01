@@ -105,6 +105,8 @@ Everyone who works in a project needs 1.0.0 before an agent there has `"agents"`
 
 Everyone who works in a project needs 1.1.0 before it has a [package](packages.md) from a folder, 1.2.0 before it has one from a link, 1.3.0 before its tools include OpenCode, 1.4.0 before they include Qwen Code, Kilo Code, Pi, oh-my-pi or Goose, and 1.5.0 before they include Hermes: an older asink stops with an error, and updates no copies.
 
+From 1.6.0, `asink sync --global` also puts your [MCP servers](mcp-servers.md) in OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi and Goose, if you chose them at home. To keep one out, list the tools that should get it in its `tools`. Once it has, every machine that shares your `~/.asink/` needs 1.6.0: an older asink can't read the new list in `~/.asink/mcp.json`, and leaves the servers in every tool as they are, with an error.
+
 Qwen Code asks each of them once to approve asink's hook in the project, the next time they start it there. Until then, it doesn't run the hook.
 
 If you ran `asink init --global` before 0.15.1, run `asink sync --global` or `asink init --global` in a terminal, outside any project, after upgrading, so your global hooks name asink's Python by its full path. Until they do, Claude Code, Codex, Gemini CLI and Grok Build's Terminal UI show you a line as a session starts, if they run your global hooks there. It says to update the hooks, or, if asink can't, how to see why. Antigravity and Grok Build's Agents Window show nothing, so if you use only those, run `asink check --global` to find out. [Agents for every project](global.md) has the details.

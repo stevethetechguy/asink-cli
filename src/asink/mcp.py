@@ -8,7 +8,7 @@ import json
 import os
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -27,6 +27,14 @@ SERVER_FILES = {
     "pi": ".pi/agent/mcp.json",
     "oh-my-pi": ".omp/agent/mcp.json",
     "goose": f"{GOOSE_PLUGIN}/.mcp.json",  # a plugin of asink's own, since Goose's settings are YAML, which Python can't read
+    "opencode": ".config/opencode/opencode.jsonc",
+    "kilo-code": ".config/kilo/kilo.jsonc",
+}
+# The other files where these look for servers. They use the servers in all of them, and mix two of one name. asink changes the first
+# that's there, as the tools do, but for one that has its servers already. The record calls each of them by its name in SERVER_FILES.
+OTHER_FILES = {
+    "opencode": (".config/opencode/opencode.json",),
+    "kilo-code": (".config/kilo/kilo.json", ".config/kilo/opencode.jsonc", ".config/kilo/opencode.json"),
 }
 LOCAL_ONLY = ("goose",)  # its plugins take only servers with command, and one with url there stops them all
 # How each tool's settings name a variable. Codex has fields that hold only names. None: the tool reads none, and would send the
@@ -34,14 +42,14 @@ LOCAL_ONLY = ("goose",)  # its plugins take only servers with command, and one w
 # starts gets the variables it was started with. Tested in Antigravity's CLI 1.6.3 and Goose 1.64.0. If that changes, change this line.
 VARIABLES = {
     "claude-code": "${{{}}}", "codex": "{}", "gemini-cli": "${{{}}}", "grok-build": "${{env:{}}}", "antigravity": None, "qwen-code": "${{{}}}",
-    "pi": "${{{}}}", "oh-my-pi": "${{{}}}", "goose": None,
+    "pi": "${{{}}}", "oh-my-pi": "${{{}}}", "goose": None, "opencode": "{{env:{}}}", "kilo-code": "{{env:{}}}",
 }
 # The field for a remote server's address, if it isn't url. In Qwen Code, url is for the older SSE.
 ADDRESS = {"antigravity": "serverUrl", "qwen-code": "httpUrl"}
 # The fields asink writes, or that would change what they mean, so a different value in one is a change by hand. Any
 # other, such as Codex's enabled, is yours or the tool's, and stays.
 CODEX_FIELDS = ("command", "args", "env_vars", "url", "bearer_token_env_var", "env_http_headers")
-JSON_FIELDS = ("type", "command", "args", "env", "url", "httpUrl", "serverUrl", "headers")
+JSON_FIELDS = ("type", "command", "args", "env", "environment", "url", "httpUrl", "serverUrl", "headers")
 # Those other settings that fit a program on your machine and a remote server alike, so they stay when one becomes the other.
 # Any other goes: Codex doesn't start if a server has one that only fits the other kind, such as env or http_headers. Codex's
 # were tried in 0.180.0, which takes a setting it doesn't know without a word, so one that isn't here isn't known to fit.
@@ -58,6 +66,8 @@ EITHER_KIND = {
     "qwen-code": ("timeout", "discoveryTimeoutMs", "includeTools", "excludeTools", "description"),
     "pi": ("enabled", "timeout", "protocol", "exposure", "toolExposure", "description"),
     "oh-my-pi": ("enabled", "timeout", "requestIdFormat", "instructions", "platforms"),
+    "opencode": ("enabled", "timeout"),
+    "kilo-code": ("enabled", "timeout"),
 }
 # What Codex 0.180.0 refuses on a server with command, and on one with url, besides the fields asink writes. It then doesn't start.
 CODEX_REFUSES = {
@@ -66,6 +76,10 @@ CODEX_REFUSES = {
 }
 # Names Claude Code keeps for its own servers, and refuses.
 CLAUDE_RESERVED = ("workspace", "claude-in-chrome", "computer-use")
+# What version 2 of OpenCode, and Kilo Code, keep beside the servers, under the same key.
+NOT_SERVERS = ("servers", "timeout")
+# Variables of its own that Kilo Code 7.11.3 doesn't start with in its settings, in any case.
+KILO_REFUSES = ("KILO_SERVER_PASSWORD", "KILO_SERVER_USERNAME", "KILO_BROWSER_BROKER_URL", "KILO_BROWSER_BROKER_TOKEN")
 # What each of these makes of a server's name for its tools. Of two servers with the same one, it uses only the first.
 NAMED_AS = {"pi": lambda name: name.replace("-", "_"), "oh-my-pi": lambda name: name.replace("-", "_").lower()}
 CLAUDE_TIMEOUT = 60  # seconds for each claude mcp command
@@ -245,7 +259,7 @@ def check_servers(servers: list[Server], tools: list[str]) -> None:
             continue
         rest = [tool for tool in dict.fromkeys(server.tools or tools) if _takes(tool, server) and not _gap(tool, server)]
         fix = f"Leave {'it' if len(gaps) == 1 else 'them'} out with tools = {json.dumps(rest)}" if rest else ""
-        if any(VARIABLES[tool] is not None for tool in gaps):  # a name is what's wrong
+        if not all(_gap(tool, replace(server, name="x")) for tool in gaps):  # its name is what's wrong
             fix += ", or rename the server" if fix else "Rename the server"
         problems.append(f"{SOURCE}: [mcp.{server.name}]: {', and '.join(gaps.values())}. {fix or 'Give it another tool, or remove it'}.")
     if problems:
@@ -270,6 +284,10 @@ def _gap(tool: str, server: Server) -> str | None:
         return "Gemini CLI misreads a server's name with _ in it"
     if tool == "claude-code" and server.name in CLAUDE_RESERVED:
         return f"Claude Code keeps the name {server.name} for itself"
+    if tool in OTHER_FILES and server.name in NOT_SERVERS:
+        return f"{TOOLS[tool][0]} keeps the name {server.name} for a setting of its own"
+    if tool == "kilo-code" and (kept := [name for name in (*server.env, server.bearer, *server.headers.values()) if name.upper() in KILO_REFUSES]):
+        return f"Kilo Code keeps {_and(kept)} for itself, and doesn't start if its settings name {'it' if len(kept) == 1 else 'them'}"
     return None
 
 
@@ -282,7 +300,9 @@ def render_server(tool: str, server: Server) -> dict:
         }
         return {key: value for key, value in entry.items() if value}
     variable = (VARIABLES[tool] or "").format
-    if server.command:
+    if server.command and tool in OTHER_FILES:
+        entry = {"type": "local", "command": [server.command, *server.args], "environment": {name: variable(name) for name in server.env}}
+    elif server.command:
         entry = {
             "type": "stdio" if tool == "claude-code" else "", "command": server.command,
             "args": list(server.args), "env": {name: variable(name) for name in server.env if VARIABLES[tool]},
@@ -290,7 +310,7 @@ def render_server(tool: str, server: Server) -> dict:
     else:
         headers = {"Authorization": f"Bearer {variable(server.bearer)}"} if server.bearer else {}
         entry = {
-            "type": "http" if tool in ("claude-code", "gemini-cli", "oh-my-pi") else "", ADDRESS.get(tool, "url"): server.url,
+            "type": "http" if tool in ("claude-code", "gemini-cli", "oh-my-pi") else "remote" if tool in OTHER_FILES else "", ADDRESS.get(tool, "url"): server.url,
             "headers": headers | {header: variable(name) for header, name in server.headers.items()},
         }
     return {key: value for key, value in entry.items() if value}
@@ -302,6 +322,7 @@ def render_server(tool: str, server: Server) -> dict:
 @dataclass
 class FilePlan:
     """What to change in one tool's settings file."""
+    rel: str
     entries: dict[str, dict | None]  # each server to write, whole, with the settings you or the tool added, or None to remove it
     added: set[str]  # those that weren't there
     remote: set[str]  # those that were there with an address, which Claude Code may hold a sign-in for
@@ -360,11 +381,17 @@ def _fields(tool: str) -> tuple[str, ...]:
 
 def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[str, list[dict]]) -> FilePlan:
     """What to change in one tool's file, from what's in it now, and what's in the way. A file that can't be read is an error."""
-    rel, again = SERVER_FILES[tool], f"then run {_command(root, 'sync')}"
-    raw = _read_file(root, tool)
-    servers = _servers_in(raw, tool)
-    plan = FilePlan({}, set(), set(), {}, _taken_for_one(tool, wanted, [name for name in servers if name not in recorded]), {})
+    rel, again = _file_used(root, tool, recorded), f"then run {_command(root, 'sync')}"
+    raw = _read_file(root, rel)
+    servers, elsewhere = _servers_in(raw, tool, rel), _elsewhere(root, tool, rel)
+    plan = FilePlan(rel, {}, set(), set(), {}, _taken_for_one(tool, wanted, [name for name in servers if name not in recorded]), {})
     for name in dict.fromkeys([*wanted, *recorded]):
+        if name in wanted and name in elsewhere:
+            plan.problems.append(
+                f"{elsewhere[name]} has an MCP server named {name} too, and {TOOLS[tool][0]} would mix it with asink's in {rel}. "
+                f"Rename [mcp.{name}] in {SOURCE}, or remove that one, {again}."
+            )
+            continue
         new, there, ours = wanted.get(name), servers.get(name), recorded.get(name, [])
         if name not in servers:
             if new:  # or else asink's own, already gone
@@ -398,8 +425,31 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
             if new:
                 plan.record[name] = [new]
     if plan.entries and not plan.problems and tool != "claude-code":
-        plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, tool)
+        plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, tool, rel)
     return plan
+
+
+def _file_used(root: Path, tool: str, recorded: dict[str, list[dict]]) -> str:
+    """The file asink changes for a tool: if it reads several, the one that has asink's servers, or the first that's there."""
+    rels = (SERVER_FILES[tool], *OTHER_FILES.get(tool, ()))
+    if len(rels) == 1:
+        return rels[0]
+    for rel in rels:
+        _check_way(root, rel)
+    there = [rel for rel in rels if (root / rel).exists()]
+    ours = [rel for rel in there if not recorded.keys().isdisjoint(_servers_in(_read_file(root, rel), tool, rel))] if recorded else []
+    return [*ours, *there, rels[0]][0]
+
+
+def _elsewhere(root: Path, tool: str, used: str) -> dict[str, str]:
+    """The servers a tool reads from places other than the one asink changes, each with its file: another file, or version 2's own list."""
+    found = {}
+    for rel in (SERVER_FILES[tool], *OTHER_FILES[tool]) if tool in OTHER_FILES else ():
+        servers = _servers_in(_read_file(root, rel), tool, rel)
+        newer = servers.get("servers")
+        names = [*(newer if isinstance(newer, dict) else ()), *(servers if (root / rel).resolve() != (root / used).resolve() else ())]
+        found |= dict.fromkeys(names, rel)
+    return found
 
 
 def _taken_for_one(tool: str, wanted: dict[str, dict], yours: list[str]) -> list[str]:
@@ -420,9 +470,10 @@ def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str,
         if not wanted.get(rel) and not record.get(rel):
             continue
         try:
-            other = places.setdefault(_inside(root, rel), rel)
-            if other != rel:
-                raise ValueError(f"{other} and {rel} lead to the same file, but each needs MCP servers of its own. Remove the link, then run {_command(root, 'sync')}.")
+            used = _file_used(root, tool, record.get(rel, {}))
+            other = places.setdefault(_inside(root, used), used)
+            if other != used:
+                raise ValueError(f"{other} and {used} lead to the same file, but each needs MCP servers of its own. Remove the link, then run {_command(root, 'sync')}.")
             plans[tool] = _plan_file(root, tool, wanted.get(rel, {}), record.get(rel, {}))
             problems += plans[tool].problems
         except (OSError, ValueError) as error:
@@ -435,23 +486,20 @@ def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str,
     return plans, problems
 
 
-def _read_file(root: Path, tool: str) -> str:
-    """A tool's settings, or nothing if there's no file. Codex's keep their line endings, since asink edits them as text."""
-    rel = SERVER_FILES[tool]
+def _read_file(root: Path, rel: str) -> str:
+    """A tool's settings, or nothing if there's no file."""
     _check_way(root, rel)
     path = root / rel
-    if not path.exists():
-        return ""
-    if tool != "codex":
-        return _read_settings(path, rel)
-    try:
-        return path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise ValueError(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
+    return _read_settings(path, rel) if path.exists() else ""
 
 
-def _servers_in(raw: str, tool: str) -> dict:
-    rel, key = SERVER_FILES[tool], "mcp_servers" if tool == "codex" else "mcpServers"
+def _key(tool: str) -> str:
+    """What holds the servers in a tool's settings."""
+    return "mcp_servers" if tool == "codex" else "mcp" if tool in OTHER_FILES else "mcpServers"
+
+
+def _servers_in(raw: str, tool: str, rel: str) -> dict:
+    key = _key(tool)
     servers = (_toml(raw, rel) if tool == "codex" else _json(raw, rel)).get(key, {})
     if not isinstance(servers, dict):
         raise ValueError(f"{rel}: {key} must hold a {'table' if tool == 'codex' else 'JSON object'} of servers")
@@ -462,17 +510,17 @@ def _json(raw: str, rel: str) -> dict:
     return _settings(raw if raw.strip() else "{}", rel)  # an empty file, as Antigravity leaves one, has no settings yet
 
 
-def _json_text(raw: str, entries: dict[str, dict | None], tool: str) -> str | None:
-    settings = _json(raw, SERVER_FILES[tool])
-    servers = settings.setdefault("mcpServers", {})
+def _json_text(raw: str, entries: dict[str, dict | None], tool: str, rel: str) -> str | None:
+    settings = _json(raw, rel)
+    servers = settings.setdefault(_key(tool), {})
     for name, entry in entries.items():
         if entry is None:
             del servers[name]
         else:
             servers[name] = entry
     if not servers and tool not in FIRST_TOOLS:
-        del settings["mcpServers"]  # which it may not have had before asink's
-    return None if tool == "goose" and not settings else _settings_text(settings, raw)
+        del settings[_key(tool)]  # which it may not have had before asink's
+    return _settings_text(settings, raw, rel, tool == "goose" and not settings)
 
 
 # Changing Codex's config.toml as text, since Python reads TOML but can't write it.
@@ -614,12 +662,12 @@ def _change_claude(root: Path, name: str, entry: dict | None, plan: FilePlan, li
         try:
             _run_claude(root, "add-json", name, json.dumps(entry))
         except (OSError, ValueError) as error:
-            if name in plan.added or name in _servers_in(_read_file(root, "claude-code"), "claude-code"):
+            if name in plan.added or name in _servers_in(_read_file(root, SERVER_FILES["claude-code"]), "claude-code", SERVER_FILES["claude-code"]):
                 raise
             again = f"Run {_command(root, 'sync')} again"
             why = _message(error).removesuffix(f" {again} to finish.").removesuffix(".")
             raise ValueError(f"{why}. Claude Code no longer has it. {again} to put it back.") from None
-    there = _servers_in(_read_file(root, "claude-code"), "claude-code").get(name)
+    there = _servers_in(_read_file(root, SERVER_FILES["claude-code"]), "claude-code", SERVER_FILES["claude-code"]).get(name)
     done = there is None if entry is None else _same("claude-code", there, entry)
     if not done:
         raise ValueError(
@@ -656,7 +704,7 @@ def _write_record(root: Path, before: dict, record: dict) -> dict:
     """Save the record if it changed, or remove it if it's empty. Returns what it now holds."""
     record = {rel: servers for rel, servers in record.items() if servers}
     if record != before:
-        _apply(root, {RECORD: _settings_text({"servers": record}, "") if record else None}, {RECORD: 0o600})
+        _apply(root, {RECORD: _settings_text({"servers": record}, "", RECORD) if record else None}, {RECORD: 0o600})
     elif record:
         tighten(root, RECORD)
     return record
@@ -698,7 +746,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
                 if planned.problems:
                     raise ValueError(" ".join(planned.problems))
                 if planned.entries and tool != "claude-code":  # none, if the tool has just made the change itself
-                    _apply(root, {rel: planned.text})
+                    _apply(root, {planned.rel: planned.text})
                 failed = len(problems)
                 for name, entry in planned.entries.items():
                     if tool == "claude-code":
@@ -710,7 +758,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
                         notes.append("note: a Claude Code session that's open keeps its old MCP servers until you restart it.")
                     else:
                         notes += _taken_note(root, tool, name, planned)
-                    lines.append(_said(root, rel, name, entry, name in planned.added))
+                    lines.append(_said(root, planned.rel, name, entry, name in planned.added))
                 notes += _env_notes([server for server in servers if planned.entries.get(server.name)], [tool])
                 if len(problems) > failed:
                     continue  # the record keeps the old and the new, for the next sync
@@ -726,7 +774,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
 
 def _taken_note(root: Path, tool: str, name: str, plan: FilePlan) -> list[str]:
     said = _taken_out(name, plan)
-    return [f"note: {name} in {shown(SERVER_FILES[tool], root)} is a {said}. Add back any it still needs."] if said else []
+    return [f"note: {name} in {shown(plan.rel, root)} is a {said}. Add back any it still needs."] if said else []
 
 
 def _taken_out(name: str, plan: FilePlan) -> str:
@@ -761,7 +809,8 @@ def _said(root: Path, rel: str, name: str, entry: dict | None, added: bool) -> s
     file = shown(rel, root)
     if entry is None:
         return f"removed MCP server {name} from {file}"
-    runs = json.dumps([entry["command"], *entry.get("args", [])], ensure_ascii=False) if "command" in entry else next(entry[key] for key in ("url", *ADDRESS.values()) if key in entry)
+    command = entry.get("command")
+    runs = json.dumps(command if isinstance(command, list) else [command, *entry.get("args", [])], ensure_ascii=False) if command else next(entry[key] for key in ("url", *ADDRESS.values()) if key in entry)
     return f"{'added' if added else 'updated'} MCP server {name} {'to' if added else 'in'} {file}: {runs}"
 
 
@@ -776,7 +825,7 @@ def report_servers(root: Path) -> tuple[list[str], bool]:
         return [f"error  {_message(error)}"], False
     lines = [f"error  {problem}" for problem in problems]
     changes = [
-        f"error  {'should be removed' if entry is None else 'missing' if name in plan.added else 'out of date'}: MCP server {name} in {SERVER_FILES[tool]}"
+        f"error  {'should be removed' if entry is None else 'missing' if name in plan.added else 'out of date'}: MCP server {name} in {plan.rel}"
         + (f". It's a {said}, which it can't start with or shouldn't keep." if (said := _taken_out(name, plan)) else "")
         for tool, plan in plans.items() for name, entry in plan.entries.items()
     ]

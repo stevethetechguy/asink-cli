@@ -12,7 +12,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 )
 from test_packages import asked, changed, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
-from asink import cli, entries, paths
+from asink import cli, entries, hooks, jsonc, paths, permissions
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 FOLDER, SETTINGS = ".qwen/agents", ".qwen/settings.json"
@@ -238,6 +238,35 @@ def test_servers_rules_and_hooks_change_and_say_nothing_about_qwen_code_until_yo
         assert SETTINGS not in said.out + said.err and (home / SETTINGS).read_text(encoding="utf-8") == text
 
 
+def test_servers_rules_and_hooks_leave_your_comments_and_all_else_as_they_were(home, monkeypatch, capsys):  # noqa: F811
+    skip_python_check(monkeypatch)
+    for module in (entries, permissions):
+        monkeypatch.setattr(module, "by_hand", lambda: True)
+    for module in (entries, hooks):
+        monkeypatch.setattr(module, "account_home", lambda: home)
+    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
+        monkeypatch.delenv(mark, raising=False)
+    mine = (
+        '// My settings\r\n{\r\n\t"model": {"name": "x"}, // "//" in a text\r\n\t"permissions": {\r\n\t\t/* mine */\r\n\t\t"deny": [\r\n\t\t\t"Bash(rm *)" // why\r\n\t\t]\r\n\t},\r\n'
+        '\t"hooks": {\r\n\t\t"PreToolUse": [\r\n\t\t\t// mine\r\n\t\t\t{"hooks": [{"type": "command", "command": "mine"}]}\r\n\t\t]\r\n\t}\r\n\t// the end\r\n}\r\n'
+    ).encode()
+    (home / ".qwen").mkdir()
+    (home / SETTINGS).write_bytes(mine)
+    hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n" * (os.name != "nt")
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\nallow = ['git status']\nask = ['git tag']\ndeny = ['git push']\n" + hook)
+    cli.main(["init", "--global", "--tools", "qwen-code"])
+    now = (home / SETTINGS).read_bytes()
+    said = jsonc.parse(now.decode(), False)
+    assert said["mcpServers"] == {"one": {"command": "/bin/one"}} and said["permissions"]["deny"] == ["Bash(rm *)", "Bash(git push *)"]
+    assert len(said["hooks"]["PreToolUse"]) == 2 - (os.name == "nt") and {"SessionStart", "PostToolUse"} < {*said["hooks"]}
+    assert now.count(b"\n") == now.count(b"\r\n") and all(now.count(words) == 1 for words in (b"// My settings", b"/* mine */", b"// why", b"// mine", b"// the end"))
+    cli.main(["sync", "--global"])
+    assert (home / SETTINGS).read_bytes() == now
+    write(home / ".asink/agents.toml", "")
+    cli.main(["init", "--global", "--tools", "codex"])
+    assert (home / SETTINGS).read_bytes() == mine
+
+
 # asink's own hooks.
 
 
@@ -286,11 +315,12 @@ def test_sync_global_updates_the_hooks_at_home(home, monkeypatch, capsys):  # no
 # Settings of someone who chose Qwen Code, which tell asink's hooks there no longer from another tool's, or can't be read. asink knows from config.toml.
 CHANGED = {
     "a comment": lambda text: text.replace("{", "{ // mine", 1).encode(),
+    "a comma at the end": lambda text: text.rstrip().removesuffix("}").rstrip().encode() + b",\n}\n",
     "not UTF-8": lambda text: text.replace("{", '{"theme": "\u00e9",', 1).encode("latin-1"),
     "another matcher": lambda text: text.replace("write_file|edit", "write_file|edit|notebook_edit").encode(),
     "no hook after an edit": lambda text: json.dumps({"hooks": {"SessionStart": json.loads(text)["hooks"]["SessionStart"]}}).encode(),
 }
-UNREADABLE = ("a comment", "not UTF-8")
+UNREADABLE = ("a comma at the end", "not UTF-8")
 
 
 @pytest.mark.parametrize("how", [*CHANGED])
@@ -307,7 +337,7 @@ def test_sync_global_updates_hooks_in_settings_you_changed_or_says_why_not(home,
     if how in UNREADABLE:
         assert code == 1 and "~/.qwen/settings.json" in err and path.read_bytes() == old
     else:
-        assert code == 0 and out == "updated ~/.qwen/settings.json\n" and json.loads(path.read_bytes()) == json.loads(now)
+        assert code == 0 and out == "updated ~/.qwen/settings.json\n" and (path.read_bytes() == now if how == "a comment" else json.loads(path.read_bytes()) == json.loads(now))
 
 
 def test_sync_global_updates_the_hooks_through_a_link_to_a_folder_with_its_own_asink(home, monkeypatch, capsys):  # noqa: F811
@@ -339,7 +369,8 @@ def test_dropping_qwen_code_takes_its_hooks_out_of_settings_you_changed_or_says_
             cli.init(root, ["claude-code"])
         assert snapshot(root) == before
     else:
-        assert f"removed {SETTINGS}" in cli.init(root, ["claude-code"]) and not path.exists()
+        assert f"{'updated' if how == 'a comment' else 'removed'} {SETTINGS}" in cli.init(root, ["claude-code"])
+        assert (path.read_text(encoding="utf-8") if path.exists() else None) == ("{ // mine\n}\n" if how == "a comment" else None)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs a pipe")

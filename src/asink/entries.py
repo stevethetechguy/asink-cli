@@ -16,7 +16,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__
+from . import __version__, jsonc
 from .hooks import (
     APPROVE, ENTRY_TIMEOUT, EVENT, GATE_NOTES, GATES, LIMITS, SCRIPTS, SHELL_TOOLS, Files, Hook, _described, _sum, account_home, ai_mark, approval_problem,
     by_hand, check_hooks, check_scripts, load_hooks, own_terminal, read_scripts,
@@ -98,7 +98,7 @@ def _hook_files(root: Path, tools: list[str], had: Collection[str] = ()) -> dict
             continue
         if setting not in hooked and HOOK_COMMAND not in (_read(path) or ""):
             continue  # a tool you don't use, with no asink hook to take out
-        raw = _read_settings(path, rel) if path.exists() else "{}"
+        raw = _read_settings(path, rel) if path.exists() else "{}\n"
         settings, before = _settings(raw, rel), _settings(raw, rel)  # before, to see whether init changes anything
         command = lambda event: {"type": "command", "command": _hook_command(root, setting, event)}
         taken: list[tuple[str, str]] = []  # asink's commands in the file, and the event of each
@@ -133,7 +133,7 @@ def _hook_files(root: Path, tools: list[str], had: Collection[str] = ()) -> dict
         if settings != before:  # so a file init has nothing to change in stays exactly as it was
             empty = not settings or (setting == FLAT_HOOK_FILE and set(settings) == {"version"})
             stale = [ours for ours, event in taken if setting in hooked and ours != _kept(ours, _hook_command(root, setting, event), setting)]
-            changes[rel] = None if empty else _settings_text(settings, raw), stale
+            changes[rel] = _settings_text(settings, raw, rel, empty), stale
     return changes
 
 
@@ -181,7 +181,7 @@ def _hook_rewrites(root: Path) -> tuple[dict[str, tuple[str, list[str]]], list[E
                         stale.append(hook["command"])
                         hook["command"] = now
             if stale:
-                rewrites[rel] = _settings_text(settings, raw), stale
+                rewrites[rel] = _settings_text(settings, raw, rel), stale
         except (OSError, ValueError) as error:
             problems.append(error)
     return rewrites, problems
@@ -224,9 +224,9 @@ def _hook_notice(root: Path) -> str | None:
 
 
 def _read_settings(path: Path, rel: str) -> str:
-    """A settings file's text, or an error that names it if it isn't UTF-8, as JSON must be."""
+    """A settings file's text, with its own line ends, or an error that names it if it isn't UTF-8, as JSON must be."""
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_bytes().decode("utf-8")
     except UnicodeDecodeError as error:
         raise ValueError(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
 
@@ -234,7 +234,8 @@ def _read_settings(path: Path, rel: str) -> str:
 def _settings(raw: str, rel: str) -> dict:
     """A settings file's JSON object, or an error that says what's wrong with it."""
     try:
-        settings = json.loads(raw, parse_float=_number, parse_constant=_number)
+        commas = jsonc.commas(rel)
+        settings = json.loads(raw, parse_float=_number, parse_constant=_number) if commas is None else jsonc.parse(raw, commas)
     except (ValueError, RecursionError) as error:
         raise ValueError(f"{rel} isn't valid JSON: {_reason(error)}") from None
     if not isinstance(settings, dict):
@@ -242,9 +243,18 @@ def _settings(raw: str, rel: str) -> dict:
     return settings
 
 
-def _settings_text(settings: dict, raw: str) -> str:
+def _settings_text(settings: dict, raw: str, rel: str, empty: bool = False) -> str | None:
     """settings as JSON, indented as raw is, or with 2 spaces, and with its characters as they are, except
-    a lone surrogate, from an escape such as \\ud800, which UTF-8 can't hold."""
+    a lone surrogate, from an escape such as \\ud800, which UTF-8 can't hold. Where raw can have comments, it's raw itself, with only
+    what differs changed. None, to remove the file, if it's empty, unless a comment of yours is still in it."""
+    if (commas := jsonc.commas(rel)) is not None:
+        try:
+            text = jsonc.edit(raw, settings, commas)
+        except ValueError as error:
+            raise ValueError(f"asink can't change {rel}, since {error}, then run asink again.") from None
+        return None if empty and "/" not in text else text
+    if empty:
+        return None
     indent = re.search(r"\n([ \t]+)\S", raw)
     text = json.dumps(settings, indent=indent.group(1) if indent else 2, ensure_ascii=False, allow_nan=False) + "\n"
     return re.sub("[\ud800-\udfff]", lambda found: f"\\u{ord(found.group()):04x}", text)
@@ -508,7 +518,7 @@ def _gate(root: Path, setting: str, wanted: bool) -> Gate | None:
     _check_way(root, rel)
     if not wanted and (not (root / rel).is_file() or f"{GATE_COMMAND} --global {tool} ".encode() not in (root / rel).read_bytes()):
         return None  # before it's read as text, so a file that's broken, but not asink's to change, isn't an error here
-    raw = _read_settings(root / rel, rel) if (root / rel).exists() else "{}"
+    raw = _read_settings(root / rel, rel) if (root / rel).exists() else "{}\n"
     settings, before = _settings(raw, rel), _settings(raw, rel)
     key = _gate_group(settings, event) if grouped else "hooks"
     events = settings.setdefault(key, {})
@@ -540,7 +550,7 @@ def _gate(root: Path, setting: str, wanted: bool) -> Gate | None:
     if not found and not wanted or settings == before:
         return Gate(rel, "", place=place) if wanted else None
     empty = not settings or flat and set(settings) == {"version"}
-    return Gate(rel, "removed" if not wanted else "updated" if found else "added", None if empty else _settings_text(settings, raw), place)
+    return Gate(rel, "removed" if not wanted else "updated" if found else "added", _settings_text(settings, raw, rel, empty), place)
 
 
 def _gate_group(settings: dict, event: str) -> str:

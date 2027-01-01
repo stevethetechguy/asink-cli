@@ -340,7 +340,7 @@ def _plan_settings(root: Path, tool: str, wanted: dict[str, str], recorded: dict
         del settings["permissions"]
     plan.added, plan.removed, plan.yours = (list(dict.fromkeys(rules)) for rules in (plan.added, plan.removed, plan.yours))  # one for Bash and PowerShell
     if plan.added or plan.removed:
-        plan.changed, plan.text = True, _settings_text(settings, raw)
+        plan.changed, plan.text = True, _settings_text(settings, raw, plan.rel)
     return plan
 
 
@@ -471,7 +471,7 @@ def _write_record(root: Path, before: dict, record: dict) -> dict:
     """Save the record if it changed, or remove it if it's empty. Returns what it now holds."""
     record = {rel: kept for rel, lists in record.items() if (kept := {kind: rules for kind, rules in lists.items() if rules})}
     if record != before:
-        _apply(root, {RECORD: _settings_text({"rules": record}, "") if record else None}, {RECORD: 0o600})
+        _apply(root, {RECORD: _settings_text({"rules": record}, "", RECORD) if record else None}, {RECORD: 0o600})
     elif record:
         tighten(root, RECORD)
     return record

@@ -36,7 +36,7 @@ It prints each server it adds, updates or removes, with what it runs. `asink ini
 | `headers` | optional, with `url` | Other headers, each with the **name** of the variable that holds its value, such as `{ X-Api-Key = "SEARCH_KEY" }`. |
 | `tools` | optional | The tools that get the server. Without it, every tool in `~/.asink/config.toml`. |
 
-A server's name is letters, digits, hyphens and single underscores between them, and starts with a letter. Gemini CLI misreads a name with `_`, so that's an error there. A server that signs you in with OAuth needs only `url`: sign in once in each tool.
+A server's name is letters, digits, hyphens and single underscores between them, and starts with a letter. Gemini CLI misreads a name with `_`, so that's an error there. So are `servers` and `timeout` in OpenCode and Kilo Code, which keep both names for settings of their own, and two names that Pi or oh-my-pi would take for one, such as `my-files` and `my_files`, or in oh-my-pi also `My-files`. A server that signs you in with OAuth needs only `url`: sign in once in each tool.
 
 ## Where each server goes
 
@@ -47,15 +47,17 @@ A server's name is letters, digits, hyphens and single underscores between them,
 | Gemini CLI | `~/.gemini/settings.json` | As JSON |
 | Grok Build | `~/.cursor/mcp.json` | As JSON |
 | Antigravity | `~/.gemini/config/mcp_config.json` | As JSON |
-| OpenCode | None yet | It doesn't, and prints a note that says so. Add the server in OpenCode's own settings. |
-| Qwen Code | `~/.qwen/settings.json` | As JSON |
-| Kilo Code | None yet | The same. Add the server in Kilo Code's own settings. |
-| Pi | None yet | The same. Add the server with `pi mcp add`. |
-| oh-my-pi | None yet | The same. Add the server in oh-my-pi's own settings. |
-| Goose | None yet | The same. Add the server in Goose's own settings. |
-| Hermes | None yet | The same. Add the server with `hermes mcp add`. |
+| OpenCode | `~/.config/opencode/opencode.jsonc`, or `opencode.json` if that's the one you have | As text, so the rest stays as it is, your comments too |
+| Qwen Code | `~/.qwen/settings.json` | The same |
+| Kilo Code | `~/.config/kilo/kilo.jsonc`, or the one you have of `kilo.json`, `opencode.jsonc` and `opencode.json` there | The same |
+| Pi | `~/.pi/agent/mcp.json` | As JSON |
+| oh-my-pi | `~/.omp/agent/mcp.json` | As JSON |
+| Goose | `~/.agents/plugins/asink/.mcp.json`, a plugin of asink's own | As JSON. asink never touches Goose's `config.yaml`, where Goose itself lists the plugin. |
+| Hermes | None yet | It doesn't, and prints a note that says so. Add the server with `hermes mcp add`. |
 
-These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `QWEN_HOME`.
+These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `QWEN_HOME`, `PI_CODING_AGENT_DIR` or `XDG_CONFIG_HOME`.
+
+**If you already have `[mcp.<name>]` sections** and use OpenCode, Kilo Code, Pi, oh-my-pi or Goose, the next `asink sync --global` after you update asink adds the servers there too, and prints each one. To keep one out, list the tools that should get it in `tools`.
 
 ## Secrets
 
@@ -65,8 +67,11 @@ Write the name of a variable, never the secret itself. asink writes only that na
 - **It can't recognise every secret,** so check `url` and `args` yourself. It misses a UUID, a short key and one with no digits, unless something else gives them away, and now and then another random key. In `args`, it accepts what follows `--key` and `--auth`, which is often a plain word, and doesn't look for random-looking text, or inside JSON. It also misses a header such as `Api-Key:<value>`, with no space and no `--header` or `-H`, since ordinary arguments look the same. A secret it misses is written to every tool's settings, printed by `asink sync`, and given to `claude` on its command line.
 - **`$` in `command`, `args` or `url` is an error,** since the tools read it differently.
 - **List every variable a server needs in `env`.** Codex passes on no others. Nor does Grok Build, in a session run with `grok -p`. There, `grok mcp doctor` and `grok mcp list-tools` pass on all your variables, so they can work where a session fails. Grok Build's interactive screen wasn't tested.
-- **Set the variable where you start the tool.** An app you open from the Dock may not have your shell's variables. A confusing 401 usually means the variable isn't set there. Claude Code, Grok Build and Qwen Code then send its name, as in `${GITHUB_TOKEN}`. Codex leaves out the variable or header, and doesn't start a server whose `bearer` variable isn't set.
+- **Set the variable where you start the tool.** An app you open from the Dock may not have your shell's variables. A confusing 401 usually means the variable isn't set there. Claude Code, Grok Build, Qwen Code and oh-my-pi then send its name, as in `${GITHUB_TOKEN}`. OpenCode and Kilo Code send nothing in its place, and Pi doesn't start the server, and says why. Codex leaves out the variable or header, and doesn't start a server whose `bearer` variable isn't set.
 - **Antigravity can't read variables from its settings.** `bearer` and `headers` are an error there, so leave Antigravity out with `tools`. `env` works only for variables that are set where you start Antigravity, and asink prints a note that says so.
+- **Goose can't either,** so it's the same for `env` there. It gives every local server all the variables it was started with.
+- **In OpenCode and Kilo Code, a value with `"` or `\` in it doesn't work.** They put each value into the settings as it is, before they read them. With a `"`, OpenCode 1 and Kilo Code don't start, and **their error shows the whole file, with the values of all its variables.** A `\` arrives changed, in OpenCode 2 too. If you have such a value, leave them out with `tools`.
+- **Kilo Code doesn't start if its settings name one of four variables of its own,** such as `KILO_SERVER_PASSWORD`, so that's an error.
 - **Claude Code sends some variables as empty** to remote servers, such as `ANTHROPIC_API_KEY` and `NPM_TOKEN`. Use another name for those.
 
 ## Limits
@@ -75,7 +80,11 @@ Write the name of a variable, never the secret itself. asink writes only that na
 - **Only by hand.** A hook, or `asink watch`, never changes servers. If they're out of date as a session starts, a hook tells you, in the tools that can show you a line.
 - **Your own servers stay yours.** If you already have a server with the same name, asink stops with an error. If it's identical, asink leaves it alone.
 - **A server changed by hand is an error,** as for an agent's copy. Settings you or the tool add, such as `enabled` in Codex, stay.
+- **In OpenCode's, Kilo Code's and Qwen Code's settings,** asink changes only its own entries, and your comments stay where they are. A comment you put inside one of asink's servers goes when that server does. Qwen Code doesn't start with a comma after the last setting, so for asink that's an error there too.
 - **Changing a server from `command` to `url`, or back, takes out added settings that may not fit,** such as `env` in Codex, which wouldn't start with it. Codex's approvals go too, since it's really a new server. asink prints the names of what it takes out.
+- **OpenCode and Kilo Code mix servers of the same name** from all their settings files in your home folder. So if yours is in another of those files, or in the list `mcp.servers` of OpenCode 2, that's an error too.
+- **Goose takes only servers with `command` from a plugin.** One with `url` is a note: add it in Goose's own settings.
+- **oh-my-pi leaves out servers that do what it does itself,** and doesn't tell you: while its own browser is on, as it is by default, those named `playwright`, `puppeteer` or `browser-use`, for example, or that run such a program, and while its Exa search is on, `exa`. That's its choice, and asink can't see it.
 - **Codex merges its settings files.** If a project's `.codex/config.toml`, or a profile, has a server with the same name but of the other kind, `command` or `url`, Codex doesn't start there. asink doesn't look at those files, so rename one of the two.
 - **Any of these problems stops the servers in every tool** before one is changed. Your agents are still synced. If something fails later, such as `claude`, the other tools are still updated. Run `asink sync --global` again to finish.
 - **Updating a server in Claude Code removes it and adds it back.** You may have to sign in to it again, and restart open sessions. asink does this only when the server changed.

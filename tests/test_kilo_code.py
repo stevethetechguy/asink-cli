@@ -12,7 +12,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 )
 from test_packages import asked, changed, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
-from asink import cli, hooks, mcp, paths, permissions
+from asink import cli, hooks, paths, permissions
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 FOLDER, HOME_FOLDER = ".kilo/agents", ".config/kilo/agents"
@@ -241,7 +241,7 @@ def test_asink_add_leaves_out_an_agent_that_kilo_code_fills_in_only_at_home(dev,
         assert ("left out  x, since Kilo Code fills in text such as {env:NAME} and {file:path}\n" in out) == ("x" not in offered)
 
 
-def test_a_hook_a_rule_and_a_server_that_would_reach_kilo_code(home):  # noqa: F811
+def test_a_hook_and_a_rule_that_would_reach_kilo_code():
     hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
     assert error_of(lambda _: hooks.check_hooks(hook, ["codex", "opencode", "kilo-code"]), None) == (
         '.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to OpenCode or Kilo Code yet. Leave them out with tools = ["codex"].'
@@ -250,9 +250,6 @@ def test_a_hook_a_rule_and_a_server_that_would_reach_kilo_code(home):  # noqa: F
     assert error_of(lambda _: permissions.check_permissions(rules, ["codex", "kilo-code"]), None) == (
         "~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Kilo Code yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
     )
-    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['kilo-code']\n")
-    set_tools(home, "codex", "kilo-code")
-    assert mcp.sync_servers(home) == (["note: asink doesn't add MCP servers to Kilo Code yet, so one isn't there. If you want it there, add it in Kilo Code's own settings."], [])
 
 
 def test_init_says_once_that_kilo_code_cant_run_asink_by_itself(tmp_path, monkeypatch, capsys):

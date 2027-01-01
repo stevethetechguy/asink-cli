@@ -3854,7 +3854,8 @@ def raise_first(errors):
 HOME_READERS = {
     **{setting: functools.partial(lambda setting, root: entries._gate(root, setting, True), setting) for setting in hooks.GATES},
     **{f"{setting} rewritten": lambda root: raise_first(entries._hook_rewrites(root)[1]) for setting in paths.hook_files_for(())},  # a later tool's leads away, so it's skipped
-    **{f"{rel} servers": functools.partial(lambda tool, root: mcp._read_file(root, tool), tool) for tool, rel in mcp.SERVER_FILES.items()},
+    **{f"{rel} servers": functools.partial(lambda rel, root: mcp._read_file(root, rel), rel) for rel in mcp.SERVER_FILES.values()},
+    **{f"{rel} chosen": functools.partial(lambda tool, root: mcp._file_used(root, tool, {}), tool) for tool, rels in mcp.OTHER_FILES.items() for rel in (mcp.SERVER_FILES[tool], *rels)},
     mcp.RECORD: mcp._read_record, hooks.RECORD: hooks._read_record, hooks.SCRIPTS: hooks.read_scripts,
     **{f"{rel} rules": functools.partial(lambda rel, root: permissions._read_json(root, rel), rel) for rel in permissions.SETTINGS.values()},
     **{f"{rel} rules": functools.partial(lambda tool, root: permissions._plan_own(root, tool, {}), tool) for tool, rel in permissions.OWN_FILES.items()},

@@ -92,7 +92,7 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 | Agents | yes | yes | yes | yes | yes | yes | yes | yes | with an extension | yes | yes | with asink's plugin |
 | Agents with `can = ["read"]` | yes | no | yes | only with `"web"` too | no | no | yes | no | no | no | no | no |
 | Skills | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| MCP servers | yes | yes | yes | yes | no `bearer` or `headers` | no | yes | no | no | no | no | no |
+| MCP servers | yes | yes | yes | yes | no `bearer` or `headers` | yes | yes | yes | yes | yes | only with `command` | no |
 | Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes | no | yes | no | no | no | no | no |
 | Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` | no | yes | no | no | no | no | no |
 

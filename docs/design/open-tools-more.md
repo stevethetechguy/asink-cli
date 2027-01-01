@@ -1,6 +1,6 @@
 # MCP servers, permissions and hooks in the seven open-source tools
 
-A plan. Step 1, Qwen Code, is built. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
+A plan. Steps 1 to 3 are built: Qwen Code, and MCP servers in all but Hermes. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
 
 | Tool | Tested here | asink 1.5.0 was tested on |
 |---|---|---|
@@ -37,8 +37,8 @@ Everything here is for your home folder only, as now. asink's rules stay: names 
 | Tool | File at home | A local program | A remote server | A variable | If it's unset |
 |---|---|---|---|---|---|
 | Qwen Code | `.qwen/settings.json`, `mcpServers` | `command`, `args`, `env` | **`httpUrl`**, `headers`. `url` means the older SSE (D). | `${NAME}` | Sent as that text (T) |
-| OpenCode | `.config/opencode/opencode.jsonc` or `.json`, `mcp` | `type: local`, `command` as one list, `environment` | `type: remote`, `url`, `headers` | `{env:NAME}` | Empty (T) |
-| Kilo Code | `.config/kilo/kilo.jsonc` or `.json`, `mcp` | The same | The same | The same | The same (T) |
+| OpenCode | `.config/opencode/opencode.jsonc` or `opencode.json`, `mcp` | `type: local`, `command` as one list, `environment` | `type: remote`, `url`, `headers` | `{env:NAME}` | Empty (T) |
+| Kilo Code | `.config/kilo/kilo.jsonc`, `kilo.json`, `opencode.jsonc` or `opencode.json`, `mcp` | The same | The same | The same | The same (T) |
 | oh-my-pi | `.omp/agent/mcp.json`, `mcpServers` | `command`, `args`, `env` | `type: http`, `url`, `headers` | `${NAME}` | Sent as that text (T) |
 | Pi | `.pi/agent/mcp.json`, `mcpServers` | `command`, `args`, `env` | `url`, `headers` | `${NAME}` | That server fails, and Pi says why (T) |
 | Goose | `.agents/plugins/asink/.mcp.json`, a file of asink's own | `command`, `args` | None (S, T) | None | |
@@ -48,14 +48,17 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 
 - **A malformed entry:** OpenCode 1 and Kilo Code don't start (T). oh-my-pi drops every server in the file (T). Qwen Code, OpenCode 2 and Pi drop only that one (T). An unknown field did nothing in any of them (T). So asink checks what it writes before it saves.
 - **OpenCode 1's form works in 2 as well** (T), so there's one form for both.
-- **Goose gives a server all of its own variables** (T), and reads none in the file (T). So `env` is left out with a `note`, as in Antigravity.
-- **Names.** In OpenCode and Kilo Code, `servers` and `timeout` mean something else in version 2 (S), so they're an error. Kilo Code refuses four variables of its own, such as `KILO_SERVER_PASSWORD` (S). Pi takes `a-b` and `a_b` as one server (D).
+- **Goose gives a server all of its own variables** (T), and reads none in the file (T). So `env` is left out with a `note`, as in Antigravity. One server with `url` stops every server in the file (T), so a remote one is never written. The plugin needs no manifest, and its server is `asink:files` there (T).
+- **A variable's value goes into the text** in OpenCode and Kilo Code, before it's read. With a `"` in it, OpenCode 1 and Kilo Code don't start (T), and print the whole file with every value (T in OpenCode 1, S in Kilo Code). OpenCode 2 takes that (T). A `\` arrives changed in all three (T).
+- **Names.** In OpenCode and Kilo Code, `servers` and `timeout` are settings in version 2, so they're an error. OpenCode 2.7.0 does take a server of that name in version 1's form (S), and Kilo Code listed one (T), so this is stricter than it has to be. Kilo Code refuses four variables of its own, such as `KILO_SERVER_PASSWORD`, in any case, and doesn't start (T). Pi takes `a-b` and `a_b` as one server (T), and oh-my-pi those and `A-b` (T). It's an error, since one of the two would be lost.
+- **oh-my-pi leaves out servers that do what it does itself,** and doesn't say so: `playwright` and `exa` (T), and others by name or program (S). The docs say so. asink can't see whether that's switched on.
+- **The sign-in:** a remote server with a token connected in OpenCode 1 and 2 and Kilo Code without `"oauth": false` (T), so asink doesn't write it.
 - **Folders you don't trust.** Qwen Code starts no servers there (D).
 
 ### Changing each file
 
-- **JSON with comments** (OpenCode, Kilo Code, Qwen Code). asink finds the place of one member in the text, changes only that, reads the result again, and compares: all else must be equal, or nothing is written. That's what it does for Codex's TOML (M5). OpenCode and Kilo Code also take a comma at the end. Qwen Code takes comments but no such comma: it then doesn't start (T).
-- **Which file,** if there are several: the one the tool reads last, `.jsonc`, since it wins (T).
+- **JSON with comments** (OpenCode, Kilo Code, Qwen Code). asink finds the place of one member in the text, changes only that, reads the result again, and goes on until the file says what it should, or nothing is written. That's what it does for Codex's TOML (M5). OpenCode and Kilo Code also take a comma at the end. Qwen Code takes comments but no such comma: it then doesn't start (T).
+- **Which file,** if there are several: the one that has asink's servers, or else the first of them in the order above, which is the one the tool itself changes (S). That isn't always the last one read: Kilo Code reads `opencode.jsonc` after `kilo.jsonc`. But both tools mix servers of one name from all their files (S), so the same name in another file is an error, and the order doesn't matter. The older `config.json` isn't looked at.
 - **Plain JSON** (oh-my-pi, Pi). As for Gemini CLI now. Neither loads a file with comments (T).
 - **Goose: no YAML at all.** Its `config.yaml` isn't touched. Goose itself took a comment out of it (T).
 - **Hermes: its own command,** as for Claude Code: `hermes config set mcp_servers.<name> '<JSON>'` and `hermes config unset`. Comments stay (T). Not `hermes mcp add`, which connects and asks questions (S). `hermes config get` prints the values of variables (T), so asink never runs it for servers. To see a change by hand, it compares the server's lines in the file with a fingerprint in its record, and a form it can't find is an error.
@@ -124,9 +127,9 @@ Lines are estimates, without tests and docs.
 
 | Release | What | Lines |
 |---|---|---|
-| 1, built | **Qwen Code, all three.** Its forms are nearly Claude Code's, so it's mostly rows in tables. A file with comments stays an error until release 3. | 70 |
-| 2 | **MCP servers in oh-my-pi, Pi and Goose.** Files in plain JSON. | 80 |
-| 3 | **MCP servers in OpenCode and Kilo Code,** with the editor for JSON with comments, which Qwen Code then uses too | 150 |
+| 1, built | **Qwen Code, all three.** Its forms are nearly Claude Code's, so it's mostly rows in tables. | 70 |
+| 2, built | **MCP servers in oh-my-pi, Pi and Goose.** Files in plain JSON. | 80 |
+| 3, built | **MCP servers in OpenCode and Kilo Code,** with the editor for JSON with comments, which Qwen Code then uses too | 150 |
 | 4 | **Hooks in Goose, OpenCode, Kilo Code and oh-my-pi,** with the plugin | 130 |
 | 5 | **Permissions in OpenCode, Kilo Code and oh-my-pi** | 140 |
 | 6 | **Hermes:** servers, `deny`, and the hook in its plugin | 120 |
@@ -138,11 +141,10 @@ Each can be released by itself.
 
 | File | Change |
 |---|---|
-| `mcp.py` | Rows in `SERVER_FILES`, `VARIABLES`, `EITHER_KIND` and `_gap`. The key that holds servers, by tool. OpenCode's form in `render_server`. Hermes's command beside `_run_claude`. |
+| `mcp.py` | Still to do: Hermes's command beside `_run_claude`. |
 | `permissions.py` | Rows in `SETTINGS` and `GAPS`. The place in a list where the last rule wins. Two lists that go through a tool's own command. |
 | `hooks.py` | Rows in `GATES`, `SHELL_TOOLS` and `GATE_NOTES`. An answer that's only exit 2 and a reason. |
 | `entries.py` | asink's own files: the plugin, and Goose's three. Each new switch in `switched_off`. |
-| `jsonc.py`, new | Find, set and remove one member in JSON with comments, and compare. No other file knows about comments. |
 | `hermes-plugin/` | The hook, a line in `plugin.yaml`, and its version |
 
 ## Tests to write
@@ -175,10 +177,9 @@ Each can be released by itself.
 
 - Windows and Linux, a real model, and the tools' own screens: every run was without a person, so no question was ever answered.
 - The desktop apps and editor extensions of OpenCode, Kilo Code, Goose and Hermes.
-- asink's own code for any of this, which doesn't exist yet. The hook was a script that gives asink's answers.
+- asink's own code for steps 4 to 7, which doesn't exist yet. The hook was a script that gives asink's answers. Steps 1 to 3 were tried with asink's real output.
 - A missing program from the plugin and from Goose. In Qwen Code it blocks (T). A slow hook in OpenCode and Kilo Code. A plugin that doesn't load in Kilo Code.
-- A malformed server in Goose and Hermes.
+- A malformed server in Hermes.
 - "Always" answers in OpenCode 1, which may beat a `deny` (S). `monitor` in Qwen Code.
-- A remote server in OpenCode and Kilo Code without `"oauth": false`.
 - In the three newer tools: agents with a model, copies at home in OpenCode and oh-my-pi, skills, and Qwen Code's sync after an edit.
 - In Pi, Goose and Hermes, the agent was written by hand in asink's form.
