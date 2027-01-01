@@ -329,6 +329,7 @@ class FilePlan:
     record: dict[str, list[dict]]  # what the record holds for the file once they're made
     problems: list[str]
     taken: dict[str, list[str]]  # the names of the settings asink takes out of each server, since they don't fit it
+    asks: bool = False  # whether asink also has Kilo Code ask before each command, by _new_to_kilo
     text: str | None = None  # the file's new text, or None to remove it, and for Claude Code's, which its own commands change
 
 
@@ -425,8 +426,19 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
             if new:
                 plan.record[name] = [new]
     if plan.entries and not plan.problems and tool != "claude-code":
-        plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, tool, rel)
+        plan.asks = tool == "kilo-code" and _new_to_kilo(root)
+        plan.text = _codex_text(raw, plan.entries, rel) if tool == "codex" else _json_text(raw, plan.entries, tool, rel, plan.asks)
     return plan
+
+
+def _new_to_kilo(root: Path) -> bool:
+    """Whether Kilo Code would take you for a new user, whom it asks before each command. Once, at its first start, 7.11.3 allows them all for
+    anyone whose settings hold something, which asink's server would be. So asink then writes what a new user has."""
+    folder = ".config/kilo"
+    if any((root / folder / name).exists() for name in (".bash-permission-migrated", "config")):
+        return False
+    rels = (SERVER_FILES["kilo-code"], *OTHER_FILES["kilo-code"], f"{folder}/config.json")
+    return not any(_json(_read_file(root, rel), rel).keys() - {"$schema"} for rel in rels)
 
 
 def _file_used(root: Path, tool: str, recorded: dict[str, list[dict]]) -> str:
@@ -510,7 +522,7 @@ def _json(raw: str, rel: str) -> dict:
     return _settings(raw if raw.strip() else "{}", rel)  # an empty file, as Antigravity leaves one, has no settings yet
 
 
-def _json_text(raw: str, entries: dict[str, dict | None], tool: str, rel: str) -> str | None:
+def _json_text(raw: str, entries: dict[str, dict | None], tool: str, rel: str, asks: bool) -> str | None:
     settings = _json(raw, rel)
     servers = settings.setdefault(_key(tool), {})
     for name, entry in entries.items():
@@ -520,6 +532,8 @@ def _json_text(raw: str, entries: dict[str, dict | None], tool: str, rel: str) -
             servers[name] = entry
     if not servers and tool not in FIRST_TOOLS:
         del settings[_key(tool)]  # which it may not have had before asink's
+    if asks:
+        settings["permission"] = {"bash": "ask"}
     return _settings_text(settings, raw, rel, tool == "goose" and not settings)
 
 
@@ -760,6 +774,8 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
                         notes += _taken_note(root, tool, name, planned)
                     lines.append(_said(root, planned.rel, name, entry, name in planned.added))
                 notes += _env_notes([server for server in servers if planned.entries.get(server.name)], [tool])
+                if planned.asks:
+                    notes.append("note: asink also set Kilo Code to ask before each command, as it does for a new user. With a server in its settings, it would have allowed them all.")
                 if len(problems) > failed:
                     continue  # the record keeps the old and the new, for the next sync
             done[rel] = planned.record

@@ -71,6 +71,7 @@ Write the name of a variable, never the secret itself. asink writes only that na
 - **Antigravity can't read variables from its settings.** `bearer` and `headers` are an error there, so leave Antigravity out with `tools`. `env` works only for variables that are set where you start Antigravity, and asink prints a note that says so.
 - **Goose can't either,** so it's the same for `env` there. It gives every local server all the variables it was started with.
 - **In OpenCode and Kilo Code, a value with `"` or `\` in it doesn't work.** They put each value into the settings as it is, before they read them. With a `"`, OpenCode 1 and Kilo Code don't start, and **their error shows the whole file, with the values of all its variables.** A `\` arrives changed, in OpenCode 2 too. If you have such a value, leave them out with `tools`.
+- **A new Kilo Code keeps asking before each command.** It stops asking if it finds anything in its settings at its first start, such as asink's server. So asink then also writes `"permission": {"bash": "ask"}` there, says so, and leaves it when the server goes.
 - **Kilo Code doesn't start if its settings name one of four variables of its own,** such as `KILO_SERVER_PASSWORD`, so that's an error.
 - **Claude Code sends some variables as empty** to remote servers, such as `ANTHROPIC_API_KEY` and `NPM_TOKEN`. Use another name for those.
 

@@ -324,6 +324,25 @@ def test_a_server_goes_to_the_file_the_tool_itself_would_change(home, capsys, to
     assert not there or all((home / FOLDERS[tool] / name).read_text(encoding="utf-8") == '{"theme": "x"}\n' for name in there)
 
 
+@pytest.mark.parametrize("there, asks", [
+    ({}, True), ({"kilo.jsonc": "{}"}, True), ({"kilo.json": '{"$schema": "x"}'}, True), ({"kilo.jsonc": " "}, True), ({"agents/one.md": "x"}, True),
+    ({".bash-permission-migrated": ""}, False), ({"config": ""}, False), ({"kilo.jsonc": '{"theme": "x"}'}, False),
+    ({"kilo.json": "{}", "opencode.json": '{"permission": {"bash": "allow"}}'}, False), ({"config.json": '{"theme": "x"}'}, False),
+])
+def test_kilo_code_still_asks_a_new_user_before_each_command(home, capsys, there, asks):
+    # Tried in 7.11.3: with only a server in its first settings, it wrote "bash": "allow" there, and with this, it didn't.
+    for name, text in there.items():
+        write(home / ".config/kilo" / name, text)
+    define(home, PLAIN, tools=["kilo-code"])
+    out = sync(capsys)
+    [path] = [path for path in (home / ".config/kilo").glob("*.json*") if "plain" in path.read_text(encoding="utf-8")]
+    assert (json.loads(path.read_text(encoding="utf-8")).get("permission") == {"bash": "ask"}) == asks == ("asink also set Kilo Code to ask" in out)
+    assert sync(capsys) == ""
+    define(home, tools=["kilo-code"])
+    sync(capsys)  # which leaves that, since without it, Kilo Code could still allow them all
+    assert (json.loads(path.read_text(encoding="utf-8")).get("permission") == {"bash": "ask"}) == asks
+
+
 def test_a_server_stays_asinks_when_another_file_comes_or_you_rename_its_file(home, capsys):
     folder = home / ".config/opencode"
     write(folder / "opencode.json", "{}\n")
