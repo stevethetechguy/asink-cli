@@ -77,15 +77,15 @@ Any other tool is withheld too, such as Claude Code's `TodoWrite`. Qwen Code giv
 
 asink never writes a limit into a copy for a tool that won't enforce it. If an agent goes to a tool that can't enforce its limits, `sync`, `check` and `init` stop with an error before any file changes:
 
-| | Claude Code | Gemini CLI | Qwen Code | Grok Build | Codex | Antigravity | OpenCode | Kilo Code | Pi | oh-my-pi | Goose |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `can = ["read"]` | yes | yes | yes | no | no | no | no | no | no | no | no |
-| `can = ["read", "web"]` | yes | yes | yes | yes | no | no | no | no | no | no | no |
-| `can = ["read", "shell"]` | yes | yes | yes | no | no | no | no | no | no | no | no |
-| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | yes | no | no | no | no | no | no | no | no |
-| `can = ["read", "agents"]`, or any with `agents` | yes | no | yes | no | no | no | no | no | no | no | no |
-| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no | no | no | no | no | no |
-| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no | no | no | no | no | no |
+| | Claude Code | Gemini CLI | Qwen Code | Grok Build | Codex | Antigravity | OpenCode | Kilo Code | Pi | oh-my-pi | Goose | Hermes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `can = ["read"]` | yes | yes | yes | no | no | no | no | no | no | no | no | no |
+| `can = ["read", "web"]` | yes | yes | yes | yes | no | no | no | no | no | no | no | no |
+| `can = ["read", "shell"]` | yes | yes | yes | no | no | no | no | no | no | no | no | no |
+| `can = ["read", "edit", "shell", "web"]`, or any with `edit` or `shell` | yes | yes | yes | no | no | no | no | no | no | no | no | no |
+| `can = ["read", "agents"]`, or any with `agents` | yes | no | yes | no | no | no | no | no | no | no | no | no |
+| `can = ["read"]` with `mcp = ["github"]` | yes | yes | no | no | no | no | no | no | no | no | no | no |
+| `can = ["read"]` with `mcp = ["my_server"]`, or any name with `_` | yes | no | no | no | no | no | no | no | no | no | no | no |
 
 "Yes" means the tool withholds the tools for everything the agent doesn't list. It doesn't limit what a command does: with `shell`, an agent can still change files and reach the network, whether or not it has `edit` or `web`. Nor does it limit the agents that one with `agents` starts.
 
@@ -99,6 +99,7 @@ asink never writes a limit into a copy for a tool that won't enforce it. If an a
 - **Pi** leaves agents to an extension, and asink can't see which one you have. `pi-subagents` keeps an exact list of tools, but `@tintinweb/pi-subagents` gives an agent with such a list every MCP server too.
 - **oh-my-pi** keeps an exact list of tools too, but adds every tool that an extension brings. In 19.8.15, an agent limited to reading wrote a file through one.
 - **Goose** ignores every limit in an agent's file. In 1.64.0, one limited to reading edited a file, ran a command and used an MCP server.
+- **Hermes** can hold an agent only to whole sets of tools. The set that reads files also writes them, and your MCP servers stay on.
 
 The error names the tools and the fix:
 
@@ -112,7 +113,7 @@ Goose reads `.claude/agents/` too, and ignores all limits there. Most of asink's
 
 Mecatl reads `.claude/agents/` too, and keeps the limits there. So choose Claude Code, and trust the project in Mecatl. An agent there has no MCP servers, whatever `mcp` says. Other tools, such as Copilot, read `.claude/agents/` or `.agents/agents/` too.
 
-oh-my-pi, Goose and Mecatl 0.0.62 were tested on macOS, with a stand-in for a model.
+oh-my-pi, Goose and Mecatl 0.0.62 were tested on macOS, and Hermes 1.1.2 on macOS and Linux, with a stand-in for a model.
 
 ### Choosing models
 
@@ -122,7 +123,7 @@ oh-my-pi, Goose and Mecatl 0.0.62 were tested on macOS, with a stand-in for a mo
 model = { claude-code = "opus", codex = "gpt-6-luna", antigravity = "flash" }
 ```
 
-asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's, Kilo Code's, Pi's and oh-my-pi's start with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Goose's has no provider in front. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
+asink writes the name as you give it, and doesn't check that the tool has that model. For Antigravity it's `inherit`, `flash` or `pro`. OpenCode's, Kilo Code's, Pi's and oh-my-pi's start with the provider, as in `opencode = "ollama/gpt-oss:20b"`. Goose's has no provider in front. Hermes's can have one, with a colon, as in `hermes = "openrouter:openai/gpt-6"`, and needs one for a model on your own computer. Grok Build's goes to both its forms. In a tool you don't name, the agent uses the session's model. To run agents on a model on your own computer, see [Using open models](open-models.md).
 
 ### Local agents
 

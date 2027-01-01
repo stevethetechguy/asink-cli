@@ -53,6 +53,7 @@ A server's name is letters, digits, hyphens and single underscores between them,
 | Pi | None yet | The same. Add the server with `pi mcp add`. |
 | oh-my-pi | None yet | The same. Add the server in oh-my-pi's own settings. |
 | Goose | None yet | The same. Add the server in Goose's own settings. |
+| Hermes | None yet | The same. Add the server with `hermes mcp add`. |
 
 These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 

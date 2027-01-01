@@ -1,4 +1,4 @@
-"""oh-my-pi and Goose: their copies, that they take no agent with limits, and that nothing changes for a project that doesn't use them. Then what's only
+"""oh-my-pi, Goose and Hermes: their copies, that they take no agent with limits, and that nothing changes for a project that doesn't use them. Then what's only
 Goose's: it reads Claude Code's copies too, as Grok Build does, and ignores their limits. And what asink says of Mecatl and OpenClaw, which need no copies.
 Importing agents is in test_import.py."""
 
@@ -15,9 +15,9 @@ from asink import cli, hooks, mcp, paths, permissions
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 BEFORE = ("claude-code", "codex", "gemini-cli", "grok-build", "antigravity", "opencode", "qwen-code", "kilo-code", "pi")
-NAMES = {"oh-my-pi": "oh-my-pi", "goose": "Goose"}
-FOLDERS = {"oh-my-pi": (".omp/agents", ".omp/agent/agents"), "goose": (".goose/agents", ".goose/agents")}  # in a project, and in your home folder
-CANT = {"oh-my-pi": "oh-my-pi can't keep an agent off the tools that extensions add", "goose": "Goose can't keep an agent to any limits"}
+NAMES = {"oh-my-pi": "oh-my-pi", "goose": "Goose", "hermes": "Hermes"}
+FOLDERS = {"oh-my-pi": (".omp/agents", ".omp/agent/agents"), "goose": (".goose/agents", ".goose/agents"), "hermes": (".hermes/agents", ".hermes/agents")}  # in a project, and in your home folder
+CANT = {"oh-my-pi": "oh-my-pi can't keep an agent off the tools that extensions add", "goose": "Goose can't keep an agent to any limits", "hermes": "Hermes can't keep an agent to exact limits, since its tools for files read and write"}
 OTHERS = (".claude/agents", ".agents/agents", ".config/goose/agents")  # where else Goose reads agents, the last only at home
 GOOSE_READS = "Without its own copy, Goose can still load x's Claude Code copy, without any of its limits."
 BOTH_READ = "Without their own copies, Grok Build and Goose can still load x's Claude Code copy, without all its limits."
@@ -181,7 +181,7 @@ def test_init_says_once_that_the_tool_cant_run_asink(home, tmp_path, monkeypatch
     capsys.readouterr()
     for expected in (said, []):
         assert cli.main(["init", *end.split(), "--tools", f"opencode,{tool}"]) == 0
-        assert notes(capsys.readouterr().out.splitlines()) == expected
+        assert [line for line in notes(capsys.readouterr().out.splitlines()) if "asink's plugin" not in line] == expected  # see test_hermes.py
 
 
 # A link that leads another tool's limited copy to where one of them reads it.
@@ -189,6 +189,7 @@ def test_init_says_once_that_the_tool_cant_run_asink(home, tmp_path, monkeypatch
 
 LINKS = [  # the tool, the owner of the copy, a link, where it leads, and as what the tool would read x
     ("oh-my-pi", "claude-code", ".omp/agents", ".claude/agents", ".omp/agents/x.md"), ("oh-my-pi", "claude-code", ".claude/agents", ".omp/agents", ".omp/agents/x.md"),
+    ("hermes", "claude-code", ".hermes/agents", ".claude/agents", ".hermes/agents/x.md"), ("hermes", "claude-code", ".claude/agents", ".hermes/agents", ".hermes/agents/x.md"),
     ("goose", "claude-code", ".goose/agents", ".claude/agents", ".goose/agents/x.md"), ("goose", "claude-code", ".claude/agents", ".goose/agents", ".goose/agents/x.md"),
     ("goose", "gemini-cli", ".goose/agents", ".gemini/agents", ".goose/agents/x.md"), ("goose", "gemini-cli", ".gemini/agents", ".goose/agents", ".goose/agents/x.md"),
     *(("goose", "gemini-cli", link, to, f"{folder}/x.md") for folder in OTHERS for link, to in ((folder, ".gemini/agents"), (".gemini/agents", folder))),
@@ -245,6 +246,7 @@ def test_nothing_changes_for_a_project_from_before(tmp_path, tool):
 @pytest.mark.parametrize("tool, place", [
     *(("oh-my-pi", place) for place in (".omp", ".omp/agents", ".omp/agents/mine.md", ".omp/agents/demo-qa.md")),
     *(("goose", place) for place in (".goose", ".goose/agents", ".goose/agents/mine.md", ".goose/agents/demo-qa.md")),
+    *(("hermes", place) for place in (".hermes", ".hermes/agents", ".hermes/agents/mine.md", ".hermes/agents/demo-qa.md")),
 ])
 def test_a_link_to_a_network_in_their_folders_matters_only_once_you_choose_it(tmp_path, monkeypatch, capsys, away, tool, place):  # noqa: F811
     root = upgraded(tmp_path, QA)
@@ -342,7 +344,7 @@ def test_what_you_cant_read_in_their_folders_stops_nothing_until_you_choose_it(t
 
 
 @pytest.mark.parametrize("tool, link", [("oh-my-pi", link) for link in (".omp", ".omp/agent", ".omp/agent/agents", ".omp/agent/agents/demo-qa.md")]
-                         + [("goose", link) for link in (".goose", ".goose/agents", ".goose/agents/demo-qa.md")])
+                         + [(tool, f".{tool}{below}") for tool in ("goose", "hermes") for below in ("", "/agents", "/agents/demo-qa.md")])
 def test_a_link_at_home_to_another_projects_copies_is_left_alone_until_you_choose_it(home, tmp_path, tool, link):  # noqa: F811
     other = make_project(tmp_path / "shop", QA)
     set_tools(other, tool)

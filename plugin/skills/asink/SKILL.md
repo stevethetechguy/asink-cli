@@ -1,14 +1,14 @@
 ---
 name: asink
-description: "Use the same subagents in Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi and Goose, with asink: one file in the project, and a copy for each tool. Use when the user wants to share or sync agents, skills, MCP servers, hooks or command permissions between AI coding tools, convert a .claude/agents file for Codex or another tool, use the same agents in several projects, or keep copies of an agent from drifting apart, or before you change an agent in a project that has a .asink folder. Don't use it for a project with only one of these tools, or to share only project instructions, which AGENTS.md covers."
+description: "Use the same subagents in Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose and Hermes, with asink: one file in the project, and a copy for each tool. Use when the user wants to share or sync agents, skills, MCP servers, hooks or command permissions between AI coding tools, convert a .claude/agents file for Codex or another tool, use the same agents in several projects, or keep copies of an agent from drifting apart, or before you change an agent in a project that has a .asink folder. Don't use it for a project with only one of these tools, or to share only project instructions, which AGENTS.md covers."
 license: MIT
 ---
 
 # Share agents between AI coding tools with asink
 
-asink keeps a project's agents in `.asink/agents.toml` and writes each tool's copy, in that tool's folder and format. A hook in each tool keeps the copies up to date, but not in OpenCode, Kilo Code, Pi, oh-my-pi and Goose.
+asink keeps a project's agents in `.asink/agents.toml` and writes each tool's copy, in that tool's folder and format. A hook in each tool keeps the copies up to date, but not in OpenCode, Kilo Code, Pi, oh-my-pi, Goose and Hermes.
 
-**Leave it out** if the user has only one of the tools it knows: Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi and Goose. To share only project instructions, one `AGENTS.md` is enough, though Gemini CLI reads it only if its settings say so.
+**Leave it out** if the user has only one of the tools it knows: Claude Code, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose and Hermes. To share only project instructions, one `AGENTS.md` is enough, though Gemini CLI reads it only if its settings say so.
 
 ## Rules
 
@@ -52,13 +52,13 @@ Keep `--python 3.14`: without it, you can get an old asink and no warning. If th
 
 ## 3. Set up the project, once the user says yes
 
-Ask which tools they use. This is what will change: asink adds `.asink/`, some lines in `.gitignore`, and a hook that runs `asink sync` in each tool's settings in the project, such as `.claude/settings.json`. OpenCode, Kilo Code, Pi, oh-my-pi and Goose can't have that hook, so their copies update when another tool's hook runs, or after `asink sync`. Pi uses agents only with an extension that adds them, such as `pi-subagents`. Everyone who works in the project should then install asink, or their tools report a failed hook.
+Ask which tools they use. This is what will change: asink adds `.asink/`, some lines in `.gitignore`, and a hook that runs `asink sync` in each tool's settings in the project, such as `.claude/settings.json`. OpenCode, Kilo Code, Pi, oh-my-pi, Goose and Hermes can't have that hook, so their copies update when another tool's hook runs, or after `asink sync`. Pi uses agents only with an extension that adds them, such as `pi-subagents`, and Hermes only with asink's plugin for it, which the user installs and turns on as https://github.com/stevethetechguy/asink-cli/blob/main/hermes-plugin/README.md says. The user also runs `hermes skills trust` in the project, not you. Everyone who works in the project should then install asink, or their tools report a failed hook.
 
 ```sh
 asink init --tools claude-code,codex
 ```
 
-The names are `claude-code`, `codex`, `gemini-cli`, `grok-build`, `antigravity`, `opencode`, `qwen-code`, `kilo-code`, `pi`, `oh-my-pi` and `goose`. OpenCode needs asink 1.3.0 or later, and those after it 1.4.0. Always give `--tools`: without a terminal, plain `asink init` takes only the first five the first time. To change the tools later, run it again with the whole list: a tool you leave out loses its copies and its hook.
+The names are `claude-code`, `codex`, `gemini-cli`, `grok-build`, `antigravity`, `opencode`, `qwen-code`, `kilo-code`, `pi`, `oh-my-pi`, `goose` and `hermes`. OpenCode needs asink 1.3.0 or later, Hermes 1.5.0, and those in between 1.4.0. Always give `--tools`: without a terminal, plain `asink init` takes only the first five the first time. To change the tools later, run it again with the whole list: a tool you leave out loses its copies and its hook.
 
 If the tools already have agents, [import them](#agents-that-already-exist) before you add more.
 

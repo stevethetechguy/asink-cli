@@ -511,7 +511,7 @@ def test_every_tool_has_its_own_list_of_fields():
 def test_readonly_in_grok_build(tmp_path, rel):
     agent, checked, line = one(tmp_path, rel, md(fields="readonly: true"), GROK_ALONE)
     assert agent.readonly and checked and agent.tools == ("claude-code", "gemini-cli", "grok-build", "qwen-code")
-    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code, Pi, oh-my-pi; " in line
+    assert "read-only, so not in Codex, Antigravity, OpenCode, Kilo Code, Pi, oh-my-pi, Hermes; " in line
     assert not one(tmp_path, rel, md(fields="readonly: false"))[0].limited
     for unclear in ('"true"', "yes", "TRUE", "true # note", "", "[true]", '["true"]', "[]", "[true, false]", "\n  - true", "\n- true"):  # which set no limit there
         assert one(tmp_path, rel, md(fields=f"readonly: {unclear}"))[0] is None

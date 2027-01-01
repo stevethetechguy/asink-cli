@@ -36,6 +36,7 @@ HARMLESS = {
     "pi": {"color", "display_name", "thinking"},
     "omp": {"color", "thinking", "thinkingLevel"},  # not skills, which hides the others
     "goose": {"color"},
+    "hermes": {"color"},
 }
 LOOSE_SANDBOXES = ("workspace-write", "danger-full-access")  # the sandbox_mode of an agent that nobody meant to limit. Codex ignores the field anyway.
 # Fields that look like limits, but that the tool ignores.
@@ -76,9 +77,9 @@ MCP_TOOL = {"claude": re.compile(r"mcp__(.+?)(?:__(.+))?"), "gemini": re.compile
 TOOL_NAME = {"claude": re.compile(r"[\w*.:-]+(?:\([^()]*\))?"), "gemini": re.compile(r"[\w*.-]+"), "qwen": re.compile(r"[\w*.-]+")}
 TOOL_NAMES = {"claude": re.compile(rf"[, ]*{TOOL_NAME['claude'].pattern}(?:[, ]+{TOOL_NAME['claude'].pattern})*[, ]*"), "gemini": TOOL_NAME["gemini"], "qwen": TOOL_NAME["qwen"]}
 OPENCODE_LIMIT = re.compile(r"^(permissions?|tools):", re.MULTILINE)  # the fields that hold an agent to limits in OpenCode 1 or 2, or Kilo Code
-PI_LIMIT = re.compile(r"^(permissions?|tools|excludeTools|disallowed_tools|disallowedTools):", re.MULTILINE)  # or in an extension of Pi's
+PI_LIMIT = re.compile(r"^(permissions?|tools|excludeTools|disallowed_tools|disallowedTools):", re.MULTILINE)  # or in an extension of Pi's, or as others write agents for Hermes
 OMP_LIMIT = re.compile(r"^(tools|mcp|spawns):", re.MULTILINE)  # or in oh-my-pi
-LEFT_THERE = {"opencode": OPENCODE_LIMIT, "kilo": OPENCODE_LIMIT, "pi": PI_LIMIT, "omp": OMP_LIMIT}
+LEFT_THERE = {"opencode": OPENCODE_LIMIT, "kilo": OPENCODE_LIMIT, "pi": PI_LIMIT, "omp": OMP_LIMIT, "hermes": PI_LIMIT}
 NAME_LINE = re.compile(rb"""^[ \t]*["']?name["']?[ \t]*[:=][ \t]*["']?([\w-]+)""", re.MULTILINE)
 
 

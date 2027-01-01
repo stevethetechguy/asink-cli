@@ -2,14 +2,14 @@
 
 [README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Packages](packages.md) · [Open models](open-models.md) · [Every project](global.md) · **Skills** · [MCP servers](mcp-servers.md) · [Hooks](hooks.md) · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
-A skill is a folder with a `SKILL.md`: a name, a description, instructions, and any files they need. By their docs, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi and Goose read skills from `.agents/skills/`, some only once you trust the folder. Claude Code reads only `.claude/skills/`. So keep yours in `.agents/skills/<name>/`, and asink copies them for Claude Code once you add this to `.asink/agents.toml`:
+A skill is a folder with a `SKILL.md`: a name, a description, instructions, and any files they need. By their docs, Codex, Gemini CLI, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, Pi, oh-my-pi, Goose and Hermes read skills from `.agents/skills/`, some only once you trust the folder. Claude Code reads only `.claude/skills/`. So keep yours in `.agents/skills/<name>/`, and asink copies them for Claude Code once you add this to `.asink/agents.toml`:
 
 ```toml
 [skills]
 copy = true
 ```
 
-`asink sync` and the hooks then keep `.claude/skills/` up to date, and `asink check` reports on it. Commit the copies too. With `--global`, asink copies from `~/.agents/skills/` to `~/.claude/skills/`. OpenClaw uses the skills in `~/.agents/skills/` too, but it reads no agent files, so asink writes no agents for it. Every asink used in the project must be new enough to know `[skills]`, since an older one stops at a section it doesn't know.
+`asink sync` and the hooks then keep `.claude/skills/` up to date, and `asink check` reports on it. Commit the copies too. With `--global`, asink copies from `~/.agents/skills/` to `~/.claude/skills/`. Hermes doesn't read `~/.agents/skills/`, only a project's. OpenClaw uses the skills in `~/.agents/skills/` too, but it reads no agent files, so asink writes no agents for it. Every asink used in the project must be new enough to know `[skills]`, since an older one stops at a section it doesn't know.
 
 A `SKILL.md` starts like this, and can also have `license`, `compatibility` and `metadata`:
 

@@ -1073,6 +1073,7 @@ ASKS: dict[str, tuple[Callable[[Agent], bool], str]] = {
     "any limit": (lambda agent: agent.limited, "be sure to keep {one} to its limits, since that's up to the extension that runs it"),
     "no extensions": (lambda agent: agent.limited, "keep {one} off the tools that extensions add"),
     "no limits": (lambda agent: agent.limited, "keep {one} to any limits"),
+    "sets of tools": (lambda agent: agent.limited, "keep {one} to exact limits, since its tools for files read and write"),
 }
 MCP_ASKS = ("some MCP", "MCP with _")
 # What each tool can't enforce, so an agent that asks it is an error there. A wrong gap here writes a copy that
@@ -1100,6 +1101,8 @@ LIMITS = {
     "oh-my-pi": ("no extensions",),
     # It reads only a name, a description and a model.
     "goose": ("no limits",),
+    # It can narrow an agent only by whole sets of tools: the one that reads files writes them too, and your MCP servers stay on.
+    "hermes": ("sets of tools",),
 }
 
 
