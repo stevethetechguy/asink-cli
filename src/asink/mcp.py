@@ -36,6 +36,16 @@ OTHER_FILES = {
     "opencode": (".config/opencode/opencode.json",),
     "kilo-code": (".config/kilo/kilo.json", ".config/kilo/opencode.jsonc", ".config/kilo/opencode.json"),
 }
+# Those where they only look, from their source: asink changes none, and takes none for its own. The older config.json comes first, and the rest after
+# asink's, so a server of the same name there gives its address to asink's, with asink's token. Those in your home folder itself count as a project's do,
+# for a folder below it. OpenCode 2.7.0 reads the same, but for config.json, and uses only the last of two servers.
+READ_TOO = {
+    "opencode": (".config/opencode/config.json", *(f"{folder}{name}" for folder in ("", ".opencode/") for name in ("opencode.jsonc", "opencode.json"))),
+    "kilo-code": (
+        ".config/kilo/config.json",
+        *(f"{folder}{name}" for folder in ("", ".kilocode/", ".kilo/") for name in ("kilo.jsonc", "kilo.json", "opencode.jsonc", "opencode.json")),
+    ),
+}
 LOCAL_ONLY = ("goose",)  # its plugins take only servers with command, and one with url there stops them all
 # How each tool's settings name a variable. Codex has fields that hold only names. None: the tool reads none, and would send the
 # text as it is, so a server with bearer or headers is an error there. One with env still goes, without it, since a program it
@@ -389,7 +399,7 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
     for name in dict.fromkeys([*wanted, *recorded]):
         if name in wanted and name in elsewhere:
             plan.problems.append(
-                f"{elsewhere[name]} has an MCP server named {name} too, and {TOOLS[tool][0]} would mix it with asink's in {rel}. "
+                f"{elsewhere[name][-1][0]} has an MCP server named {name} too, and {TOOLS[tool][0]} would mix it with asink's in {rel}. "
                 f"Rename [mcp.{name}] in {SOURCE}, or remove that one, {again}."
             )
             continue
@@ -405,6 +415,9 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
                 plan.record[name] = [new]
         elif not ours:
             plan.problems.append(
+        if moved := [other for other, server in elsewhere.get(name, []) if name not in servers and any(_same(tool, server, entry) for entry in ours)]:
+            plan.problems.append(f"asink added the MCP server {name}, which is now in {moved[0]}, and asink changes only {rel}. Remove it there yourself, {again}.")
+            continue
                 f"{rel} already has an MCP server named {name} that asink didn't add, so asink won't overwrite it. "
                 f"Rename [mcp.{name}] in {SOURCE}, or remove yours, {again}."
             )
@@ -453,14 +466,16 @@ def _file_used(root: Path, tool: str, recorded: dict[str, list[dict]]) -> str:
     return [*ours, *there, rels[0]][0]
 
 
-def _elsewhere(root: Path, tool: str, used: str) -> dict[str, str]:
-    """The servers a tool reads from places other than the one asink changes, each with its file: another file, or version 2's own list."""
-    found = {}
-    for rel in (SERVER_FILES[tool], *OTHER_FILES[tool]) if tool in OTHER_FILES else ():
-        servers = _servers_in(_read_file(root, rel), tool, rel)
+def _elsewhere(root: Path, tool: str, used: str) -> dict[str, list[tuple[str, object]]]:
+    """The servers a tool reads from places other than the one asink changes, by name, each with its file: another file, or version 2's own list."""
+    found: dict[str, list[tuple[str, object]]] = {}
+    for rel in (SERVER_FILES[tool], *OTHER_FILES[tool], *READ_TOO[tool]) if tool in OTHER_FILES else ():
+        place = rel if rel.startswith(".") else f"~/{rel}"  # since only what starts with a dot is shown from ~/ by itself
+        servers = _servers_in(_read_file(root, rel), tool, place)
         newer = servers.get("servers")
-        names = [*(newer if isinstance(newer, dict) else ()), *(servers if (root / rel).resolve() != (root / used).resolve() else ())]
-        found |= dict.fromkeys(names, rel)
+        for there in (newer if isinstance(newer, dict) else {}, servers if (root / rel).resolve() != (root / used).resolve() else {}):
+            for name, server in there.items():
+                found.setdefault(name, []).append((place, server))
     return found
 
 

@@ -95,5 +95,5 @@ def test_a_name_twice_counts_as_the_last_and_stops_only_an_edit_of_that_object()
 
 
 def test_only_the_settings_of_tools_that_take_comments_can_have_them():
-    assert [jsonc.commas(rel) for rel in (".qwen/settings.json", "~/.qwen/settings.json", ".config/opencode/opencode.json", ".config/kilo/kilo.jsonc")] == [False, False, True, True]
-    assert all(jsonc.commas(rel) is None for rel in (".claude/settings.json", ".gemini/settings.json", ".asink/mcp.json", ".cursor/mcp.json", "settings.json"))
+    assert [jsonc.commas(rel) for rel in (".qwen/settings.json", "~/.qwen/settings.json", ".config/opencode/opencode.json", ".config/kilo/kilo.jsonc", "~/opencode.json")] == [False, False, True, True, True]
+    assert all(jsonc.commas(rel) is None for rel in (".claude/settings.json", ".gemini/settings.json", ".asink/mcp.json", ".cursor/mcp.json", "settings.json", ".claude.json"))

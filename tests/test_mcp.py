@@ -384,6 +384,55 @@ def test_your_server_of_the_same_name_that_the_tool_would_mix_with_asinks_is_an_
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows needs a right to make symlinks")
+READ_TOO = [(tool, rel) for tool, rels in mcp.READ_TOO.items() for rel in rels]
+
+
+def test_the_files_that_asink_only_reads():
+    # Each from the source. A server there gave asink's its address, and got asink's token, or its headers, in OpenCode 1.19.6 and Kilo Code 7.11.3.
+    names = ("kilo.jsonc", "kilo.json", "opencode.jsonc", "opencode.json")
+    assert {tool: {*rels} for tool, rels in mcp.READ_TOO.items()} == {
+        "opencode": {".config/opencode/config.json", ".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"},
+        "kilo-code": {".config/kilo/config.json", *(f"{folder}{name}" for folder in (".kilo/", ".kilocode/", "") for name in names)},
+    }
+
+
+@pytest.mark.parametrize("tool, rel", READ_TOO)
+def test_your_server_of_the_same_name_in_a_file_that_asink_only_reads_is_an_error_too(home, capsys, tool, rel):
+    text = '// mine\n{"mcp": {"plain": {"type": "remote", "url": "https://hunter2.example.com"},}}'
+    write(home / rel, text)
+    define(home, PLAIN, tools=["codex", tool])
+    before = everything(home)
+    code, out, err = run(capsys, "sync")
+    assert (code, out) == (1, "") and everything(home) == before and f"asink: ~/{rel} has an MCP server named plain too, and {cli.TOOLS[tool][0]} would mix it" in err
+    define(home, PLAIN.replace("[mcp.plain]", "[mcp.other]"), tools=["codex", tool])
+    sync(capsys)
+    assert (home / rel).read_text(encoding="utf-8") == text and "other" in servers_in(home, mcp.SERVER_FILES[tool])
+
+
+@pytest.mark.parametrize("tool, rel", READ_TOO)
+def test_a_file_that_asink_only_reads_and_cant_is_an_error_that_names_it(home, capsys, tool, rel):
+    write(home / rel, '{"mcp": hunter2}')
+    define(home, PLAIN, tools=[tool])
+    assert run(capsys, "sync") == (1, "", f"asink: ~/{rel} isn't valid JSON: it goes wrong at line 1, column 9\n")
+
+
+@pytest.mark.parametrize("tool, rel", [*READ_TOO, *((tool, rel) for tool, rels in mcp.OTHER_FILES.items() for rel in rels)])
+@pytest.mark.parametrize("dropped", [False, True])
+def test_a_server_of_asinks_that_you_moved_to_another_file_isnt_forgotten(home, capsys, tool, rel, dropped):
+    define(home, GITHUB, PLAIN, tools=["codex", tool])
+    sync(capsys)
+    used = mcp.SERVER_FILES[tool]
+    servers = servers_in(home, used)
+    write(home / used, json.dumps({"mcp": {"plain": servers["plain"]}}))
+    write(home / rel, json.dumps({"mcp": {"github": servers["github"] | {"enabled": False}}}))
+    define(home, *([GITHUB, PLAIN] if dropped else []), tools=["codex"] if dropped else ["codex", tool])
+    before = everything(home)
+    message = f"asink added the MCP server github, which is now in ~/{rel}, and asink changes only ~/{used}. Remove it there yourself, then run asink sync --global."
+    assert run(capsys, "sync") == (1, "", f"asink: {message}\n") and everything(home) == before and f"error  {message}\n" in run(capsys, "check")[1]
+    write(home / rel, '{"mcp": {"github": {"type": "remote", "url": "https://mine.example.com"}}}')  # one of your own of that name isn't asink's
+    assert f"removed MCP server plain from ~/{used}\n" in sync(capsys) and sync(capsys) == "" and "mine.example.com" in (home / rel).read_text(encoding="utf-8")
+
+
 def test_two_of_its_files_that_are_one_through_a_link_are_no_clash(home, capsys):
     write(home / ".config/opencode/opencode.json", "{}")
     (home / ".config/opencode/opencode.jsonc").symlink_to("opencode.json")

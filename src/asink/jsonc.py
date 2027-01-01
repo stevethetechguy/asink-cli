@@ -8,9 +8,12 @@ import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
-# The folders, in your home folder or a project, whose settings can have comments, and whether their tool also takes a comma after the last
+# The folders, in your home folder or a project, and the files in your home folder itself, whose settings can have comments, and whether their tool also takes a comma after the last
 # member. Qwen Code 0.36.0 doesn't start with one. OpenCode 1.19.6 and 2.7.0, and Kilo Code 7.11.3, do.
-FOLDERS = {".qwen": False, ".config/opencode": True, ".config/kilo": True}
+FOLDERS = {
+    ".qwen": False, **dict.fromkeys((".config/opencode", ".config/kilo", ".opencode", ".kilo", ".kilocode"), True),
+    **dict.fromkeys(("opencode.jsonc", "opencode.json", "kilo.jsonc", "kilo.json"), True),
+}
 
 # What asink puts its entries in, and how many levels of it: permissions, and deny in it. Once asink has emptied one, it goes, unless a comment
 # of yours is in it.
@@ -42,7 +45,8 @@ class _Part:
 
 def commas(rel: str) -> bool | None:
     """Whether a settings file can have a comma after the last member, or None if it can't have comments at all."""
-    return FOLDERS.get(rel.removeprefix("~/").rpartition("/")[0])
+    rel = rel.removeprefix("~/")
+    return FOLDERS.get(rel.rpartition("/")[0] or rel)
 
 
 def parse(text: str, trailing: bool) -> object:
