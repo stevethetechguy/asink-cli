@@ -8,12 +8,20 @@ import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
-# The folders, in your home folder or a project, whose settings can have comments, and whether their tool also takes a comma after the last
+# The folders, in your home folder or a project, and the files in your home folder itself, whose settings can have comments, and whether their tool also takes a comma after the last
 # member. Qwen Code 0.36.0 doesn't start with one. OpenCode 1.19.6 and 2.7.0, and Kilo Code 7.11.3, do.
-FOLDERS = {".qwen": False, ".config/opencode": True, ".config/kilo": True}
+FOLDERS = {
+    ".qwen": False, **dict.fromkeys((".config/opencode", ".config/kilo", ".opencode", ".kilo", ".kilocode"), True),
+    **dict.fromkeys(("opencode.jsonc", "opencode.json", "kilo.jsonc", "kilo.json"), True),
+}
+
+# What asink puts its entries in, and how many levels of it: permissions, and deny in it. Once asink has emptied one, it goes, unless a comment
+# of yours is in it.
+HOLDERS = {"mcp": 1, "mcpServers": 1, "permissions": 2, "hooks": 2, "policies": 1}
 
 SPACE = " \t\r\n"
-SKIPPED = re.compile(r"(?:[ \t\r\n]++|//[^\r\n]*+|/\*(?s:.*?)\*/)*+")
+# A // comment with a \r alone in it is an error: to Qwen Code it goes on after that, and to the others it ends there.
+SKIPPED = re.compile(r"(?:[ \t\r\n]++|//[^\r\n]*+(?!\r(?!\n))|/\*(?s:.*?)\*/)*+")
 TOKEN = re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*+"|-?\d[\d.eE+-]*+|true|false|null|[{\[]')
 LAST_THERE = re.compile(r"[ \t]*(?=[\r\n}\]])")  # nothing more on the line, or in the object or list
 
@@ -37,7 +45,8 @@ class _Part:
 
 def commas(rel: str) -> bool | None:
     """Whether a settings file can have a comma after the last member, or None if it can't have comments at all."""
-    return FOLDERS.get(rel.removeprefix("~/").rpartition("/")[0])
+    rel = rel.removeprefix("~/")
+    return FOLDERS.get(rel.rpartition("/")[0] or rel)
 
 
 def parse(text: str, trailing: bool) -> object:
@@ -49,6 +58,8 @@ def edit(text: str, wanted: dict, trailing: bool) -> str:
     """The text, changed to say what wanted does. Only the members and items that differ are touched. Each change is read back before the next,
     and the text is done once it says just that."""
     text = text if text.strip() else "{}\n"
+    if isinstance(wanted, dict):
+        wanted = _with_yours(text, _parse(text, trailing), wanted, HOLDERS)
     while (changed := _change(text, _parse(text, trailing), wanted)) is not None:
         text = changed
     return text
@@ -98,6 +109,22 @@ def _read(text: str, at: int, trailing: bool) -> _Value:
     found.end, found.parts = at + 1, parts
     found.value = {part.name: part.value.value for part in parts} if close == "}" else [part.value.value for part in parts]
     return found
+
+
+def _with_yours(text: str, there: _Value, wanted: dict, levels: dict[str, int]) -> dict:
+    """wanted, and each object or list it's without that a comment of yours is in, empty. levels: as HOLDERS, for the members of this object."""
+    wanted = dict(wanted)
+    for part in there.parts:
+        level, value = levels.get(part.name, 0), part.value
+        if not level or not isinstance(value.value, (dict, list)) or not isinstance(wanted.get(part.name, {}), dict):
+            continue
+        inside = wanted.get(part.name, {})
+        if isinstance(value.value, dict):
+            inside = _with_yours(text, value, inside, {member.name: level - 1 for member in value.parts})
+        edges = [value.start, *(edge for inner in value.parts for edge in (inner.start, inner.value.end)), value.end]
+        if part.name in wanted or inside or any("/" in text[start:end] for start, end in zip(edges[::2], edges[1::2])):
+            wanted[part.name] = inside if isinstance(value.value, dict) else []
+    return wanted
 
 
 def _same(one: object, other: object) -> bool:

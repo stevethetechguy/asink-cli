@@ -20,7 +20,7 @@ Everything here is for your home folder only, as now. asink's rules stay: names 
 
 | Tool | MCP servers | `ask` and `deny` | Hooks before a shell command |
 |---|---|---|---|
-| Qwen Code | Build | Build. `--yolo` skips `ask`. | Build |
+| Qwen Code | Build | Build `deny`. Leave out `ask`: a project's settings can skip it. | Build |
 | OpenCode 1 | Build | Build, inside asink's plugin | Build, with the plugin |
 | OpenCode 2 | Build | Build, in `policies` | Build, with a plugin of its own |
 | Kilo Code | Build | Build, as in OpenCode 1 | Build, with OpenCode 1's plugin |
@@ -39,9 +39,9 @@ Everything here is for your home folder only, as now. asink's rules stay: names 
 | Tool | File at home | A local program | A remote server | A variable | If it's unset |
 |---|---|---|---|---|---|
 | Qwen Code | `.qwen/settings.json`, `mcpServers` | `command`, `args`, `env` | **`httpUrl`**, `headers`. `url` means the older SSE (D). | `${NAME}` | Sent as that text (T) |
-| OpenCode | `.config/opencode/opencode.jsonc` or `opencode.json`, `mcp` | `type: local`, `command` as one list, `environment` | `type: remote`, `url`, `headers` | `{env:NAME}` | Empty (T) |
+| OpenCode | `.config/opencode/opencode.jsonc` or `opencode.json`, `mcp` | `type: local`, `command` as one list. No `environment`, below. | `type: remote`, `url`, `headers` | `{env:NAME}` | Empty (T) |
 | Kilo Code | `.config/kilo/kilo.jsonc`, `kilo.json`, `opencode.jsonc` or `opencode.json`, `mcp` | The same | The same | The same | The same (T) |
-| oh-my-pi | `.omp/agent/mcp.json`, `mcpServers` | `command`, `args`, `env` | `type: http`, `url`, `headers` | `${NAME}` | Sent as that text (T) |
+| oh-my-pi | `.omp/agent/mcp.json`, `mcpServers` | `command`, `args`. No `env`, below. | `type: http`, `url`, `headers` | `${NAME}` | Sent as that text (T) |
 | Pi | `.pi/agent/mcp.json`, `mcpServers` | `command`, `args`, `env` | `url`, `headers` | `${NAME}` | That server fails, and Pi says why (T) |
 | Goose | `.agents/plugins/asink/.mcp.json`, a file of asink's own | `command`, `args` | None (S, T) | None | |
 | Hermes | `.hermes/config.yaml`, `mcp_servers` | `command`, `args`, `env` | `url`, `headers` | `${NAME}` | In a header, the server fails (T). In `env`, it's left out (D). |
@@ -52,7 +52,10 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 - **Kilo Code allows every command after asink makes its first settings file.** On its first start, Kilo Code takes a file with anything in it for an older user's, and writes `"bash": "allow"` into it, where a new user is asked (T). So where its settings hold nothing but `$schema`, and there's no `.bash-permission-migrated` beside them, asink also writes `"permission": {"bash": "ask"}`, and Kilo Code then leaves it (T). It stays when asink's servers go.
 - **OpenCode 1's form works in 2 as well** (T), so there's one form for both.
 - **Goose gives a server all of its own variables** (T), and reads none in the file (T). So `env` is left out with a `note`, as in Antigravity. One server with `url` stops every server in the file (T), so a remote one is never written. The plugin needs no manifest, and its server is `asink:files` there (T).
-- **A variable's value goes into the text** in OpenCode and Kilo Code, before it's read. With a `"` in it, OpenCode 1 and Kilo Code don't start (T), and print the whole file with every value (T in OpenCode 1, S in Kilo Code). OpenCode 2 takes that (T). A `\` arrives changed in all three (T).
+- **A variable's value goes into the text** in OpenCode and Kilo Code, before it's read. With a `"` in it, OpenCode 1 and Kilo Code don't start (T), and print the whole file with every value (T in OpenCode 1, S in Kilo Code). OpenCode 2 takes that (T). A `\` arrives changed in all three (T). So `environment` is left out, as in Goose: all three give a local server their own variables, and there such a value arrived whole (T). Only `bearer` and `headers` can still do this.
+- **oh-my-pi runs a value** of `env` or a header that starts with `!`, once it has filled in `${NAME}` (T), and puts a variable's value in the place of one that's only its name (S). So `env` is left out, since a server gets all of its variables (T), and a header is ` ${NAME}`, with a space first, which arrived as it was (T).
+- **Text in `command`, `args` and `url`** is filled in by OpenCode and Kilo Code (`{env:NAME}` and `{file:path}`), so that's an error there. Pi puts your home folder in the place of a `~` at the start (T), and no other tool does, so that's one too.
+- **Gemini CLI fills in a value twice,** so `$NAME` inside one is filled in too (T, 0.74.1). Nothing asink writes stops it.
 - **Names.** In OpenCode and Kilo Code, `servers` and `timeout` are settings in version 2, so they're an error. OpenCode 2.7.0 does take a server of that name in version 1's form (S), and Kilo Code listed one (T), so this is stricter than it has to be. Kilo Code refuses four variables of its own, such as `KILO_SERVER_PASSWORD`, in any case, and doesn't start (T). Pi takes `a-b` and `a_b` as one server (T), and oh-my-pi those and `A-b` (T). It's an error, since one of the two would be lost.
 - **oh-my-pi leaves out servers that do what it does itself,** and doesn't say so: `playwright` and `exa` (T), and others by name or program (S). The docs say so. asink can't see whether that's switched on.
 - **The sign-in:** a remote server with a token connected in OpenCode 1 and 2 and Kilo Code without `"oauth": false` (T), so asink doesn't write it.
@@ -61,7 +64,8 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 ### Changing each file
 
 - **JSON with comments** (OpenCode, Kilo Code, Qwen Code). asink finds the place of one member in the text, changes only that, reads the result again, and goes on until the file says what it should, or nothing is written. That's what it does for Codex's TOML (M5). OpenCode and Kilo Code also take a comma at the end. Qwen Code takes comments but no such comma: it then doesn't start (T).
-- **Which file,** if there are several: the one that has asink's servers, or else the first of them in the order above, which is the one the tool itself changes (S). That isn't always the last one read: Kilo Code reads `opencode.jsonc` after `kilo.jsonc`. But both tools mix servers of one name from all their files (S), so the same name in another file is an error, and the order doesn't matter. The older `config.json` isn't looked at.
+- **Which file,** if there are several: the one that has asink's servers, or else the first of them in the order above, which is the one the tool itself changes (S). That isn't always the last one read: Kilo Code reads `opencode.jsonc` after `kilo.jsonc`. But of two servers of one name, OpenCode 1 mixes the two, with the address of one and the token of the other (T), and Kilo Code and OpenCode 2 use the last (T). So the same name in another file is an error, and the order doesn't matter.
+- **Files that asink only reads,** for that: `config.json` in the same folder, `~/.opencode/`, `~/.kilo/` and `~/.kilocode/`, and the same names in your home folder itself, which count for a project below it that isn't in git (T in OpenCode 1). Left out: Kilo Code's `mcp_settings.json` of its VS Code extension, which it reads only when VS Code starts it, and before asink's (S), and OpenCode 2's `~/.config/opencode/project/` (S).
 - **Plain JSON** (oh-my-pi, Pi). As for Gemini CLI now. Neither loads a file with comments (T).
 - **Goose: no YAML at all.** Its `config.yaml` isn't touched. Goose itself took a comment out of it (T).
 - **Hermes: its own command,** as for Claude Code: `hermes config set mcp_servers.<name> '<JSON>'` and `hermes config unset`. Comments stay (T). Not `hermes mcp add`, which connects and asks questions (S). `hermes config get` prints the values of variables (T), so asink never runs it for servers. To see a change by hand, it compares the server's lines in the file with a fingerprint in its record, and a form it can't find is an error.
@@ -77,8 +81,23 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 | `git status; git push x` | Denied (T) | Denied (T) | Denied (T) | Denied (T) | Denied (T) |
 | `A=1 git push x` | Denied (T) | **Runs in OpenCode** (T). Kilo Code asks by default (T). | **Runs** (T) | Denied (T) | Denied (T) |
 | In a subagent | Holds (T) | Holds (T) | Holds (T) | Holds (T) | Holds (T) |
-| A project's settings can loosen it | No (T) | No (T) | No (T) | No (T), but for a line in `.env`, below | No (T) |
+| A project's settings can loosen it | **`ask`: yes** (T). `deny`: only with its safe mode (T), below. | No (T) | No (T) | No (T), but for a line in `.env`, below | No (T) |
 | A mode that asks nothing | `--yolo` skips `ask`, not `deny` (T) | `--auto`: the same (T, before the rules moved into the plugin). `--pure` skips both (T). | `--auto` skips neither (T) | `yolo` skips neither (T) | `--yolo` doesn't skip `deny` (D) |
+
+**Qwen Code.** An `ask` is an error, since a project can skip it and nothing at home that asink could use stops that. Tried in 0.36.0, each with an `ask` and a `deny` at home (T):
+
+| The project has | `ask` | `deny` |
+|---|---|---|
+| `"approvalMode": "auto-edit"` or `"auto"` | Held | Held |
+| `"approvalMode": "yolo"` | **Ran** | Held |
+| The same, with a hook of asink's at home that answers "ask" | Held, also with your `--yolo` | Held |
+| The same, and `"disableAllHooks": true`, which wins over `false` at home | **Ran** | Held |
+| `QWEN_HOME` or `QWEN_CODE_SYSTEM_SETTINGS_PATH` in `.env` | Not tried | Held: it ignores them there |
+| `QWEN_CODE_SAFE_MODE=1` or `QWEN_CODE_SIMPLE=1` in `.env`, `.qwen/.env` or the settings' `env` | **Ran** with your `--yolo`, past the hook too (one way tried) | It asked, and **ran** with your `--yolo` |
+
+- **What lost: a system settings file,** named by `QWEN_CODE_SYSTEM_SETTINGS_PATH` in `~/.qwen/.env`. It wins over a project's and held the `ask` (T). But it would take the place of a real one from whoever runs the computer, and override the mode you chose, and asink would edit a file that holds your keys. Safe mode drops the rules anyway.
+- **What lost: Qwen Code's trust in folders.** With it on, a folder you don't trust didn't loosen anything, but one you trust did (T).
+- **The safe mode** isn't closed by `advanced.excludedEnvVars` at home: that held for `.env`, but not for `.qwen/.env` or the settings' `env` (T).
 
 **OpenCode 1 and Kilo Code.** With the rules in your own settings, a project loosened both and both commands ran (T). So asink doesn't write them there. Its plugin puts them in after the tool has joined yours and the project's, and before anything reads them:
 
@@ -255,7 +274,7 @@ On 2027-01-01.
 |---|---|---|---|
 | OM1 | May a project loosen an `ask` or `deny` in OpenCode and Kilo Code, if you write `partial`? | **No.** No loosened rules: aligned and restricted. | Rules hold against a project's settings in all three. No `partial`. |
 | OM2 | May asink write JavaScript that runs inside four tools? | Yes | It now holds rules too, in OpenCode 1 and Kilo Code |
-| OM3 | `--yolo` in Qwen Code, and `--auto` in OpenCode and Kilo Code, skip `ask` | Accepted. `deny` holds. | In OpenCode 2 `ask` holds as well |
+| OM3 | `--yolo` in Qwen Code, and `--auto` in OpenCode and Kilo Code, skip `ask` | Accepted. `deny` holds. | In OpenCode 2 `ask` holds as well. In Qwen Code a project's settings can choose that mode too, which nobody had seen, so an `ask` is an error there now. Its `deny` doesn't hold in a safe mode that a project can set: a new risk, OM11. |
 | OM4 | A project can switch hooks off in Qwen Code, Goose, OpenCode 2 and oh-my-pi | Accepted for now, to look at again | Closed in OpenCode 2 and Goose, and in oh-my-pi but for `.env`. Left in Qwen Code. |
 | OM5 | Scripts in oh-my-pi and Hermes get past hooks and rules | Try to avoid it | Refused, with what that costs above |
 | OM6 | May asink run `omp` and `hermes` to change their settings? | Yes | |
@@ -270,6 +289,7 @@ None of these is accepted. Only the maintainer can. The [threat model](THREAT-MO
 | OM8 | `--pure` in OpenCode 1 and Kilo Code, and `--no-extensions` in oh-my-pi, switch asink's plugin off. In the first two, your `deny` then doesn't hold (T: `--pure`). | You type it yourself. It means "no plugins". |
 | OM9 | A project's own plugin code runs as you, without a question, in OpenCode 1 and 2, Kilo Code, oh-my-pi and Goose. It can do anything, so also undo a rule. | Opening such a project there is already running its code. The plugins that only took the rules out, asink's still beat. |
 | OM10 | If a new version stops loading asink's plugin, your rules in OpenCode 1 and Kilo Code are off, without a word | The plugin can't say that it didn't run. The trials before each release would show it, and not before. |
+| OM11 | In Qwen Code, `QWEN_CODE_SAFE_MODE` or `QWEN_CODE_SIMPLE` in a project's `.env` or settings drops your `deny`. It then asks, or with your `--yolo`, runs the command. | Qwen Code reads them before your rules, and nothing at home stops every way to set them. |
 
 ## Not tested
 

@@ -10,6 +10,7 @@ allow = ["git status", "git diff", "npm test"]
 ask = ["git push"]
 deny = ["npm publish"]
 partial = ["grok-build", "antigravity"]
+tools = ["claude-code", "codex", "gemini-cli", "grok-build", "antigravity"]
 
 [permissions.infra]
 deny = ["terraform destroy"]
@@ -54,7 +55,7 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 | Grok Build | None of its own: its Terminal UI reads Claude Code's | in the Terminal UI | in the Terminal UI, not the Agents Window |
 | Antigravity | `~/.gemini/antigravity-cli/settings.json`, beside your own rules | no | in the CLI, not the App |
 | OpenCode | Version 1: `~/.opencode/plugins/asink-rules.js`, asink's own file. Version 2: `policies` in `~/.config/opencode/opencode.json` or `opencode.jsonc`, beside your own | no | yes |
-| Qwen Code | `~/.qwen/settings.json`, beside your own rules | yes | yes |
+| Qwen Code | `~/.qwen/settings.json`, beside your own rules | yes | only `deny` |
 | Kilo Code | `~/.kilo/plugins/asink-rules.js`, asink's own file | no | yes |
 | Pi | None yet | no | no |
 | oh-my-pi | `bash.patterns` in `~/.omp/agent/config.yml`, before your own | no | yes |
@@ -63,6 +64,7 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 
 - **`allow` doesn't go to Codex or Antigravity,** where it would also let the command run outside the sandbox, or to OpenCode, Kilo Code or oh-my-pi, where it could undo a stricter rule of yours. They may still ask, and `asink check --global` says so.
 - **`ask` and `deny` can't reach Grok Build's Agents Window or the Antigravity App.** So a section with either is an error for those tools until you list them in `partial`, or leave them out with `tools`. `asink check --global` reminds you of what you accepted.
+- **`ask` is an error for Qwen Code.** A project's own settings can make it skip every `ask`. Use `deny` there, or leave it out with `tools`.
 - **asink doesn't write rules for Pi, Goose or Hermes yet.** So a section with `ask` or `deny` is an error there until you leave them out with `tools`. An `allow` is only a note.
 - **Grok Build needs Claude Code in the same section,** since it reads Claude Code's file. For the same reason, rules that go only to Claude Code reach Grok Build's Terminal UI too.
 - **`ask` or `deny` for only `timeout`, `description`, `run_in_background` or `dangerouslyDisableSandbox` is an error in Claude Code.** They're also options of its own tool for commands, so the rule would limit other commands too. Add the next word, such as `timeout 60`, or leave Claude Code out with `tools`.
@@ -79,7 +81,7 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 - **Grok Build may still ask about an allowed command with nothing after it,** such as a bare `git status`. Its `ask` and `deny` cover a little more than you wrote: `git push` covers `git pushx` there too.
 - **Grok Build's Agents Window lets a project add its own `allow`,** and asink can't limit that. Its workspace trust is off by default, so turn it on.
 - **Antigravity: run `asink check --global` after you change a setting in it.** Its CLI follows these rules, and starting and quitting it leaves them in its settings file. We haven't tested what happens when the CLI saves a setting there itself, which may drop them. `check` finds missing rules, and `asink sync --global` puts them back. With no one there to answer, `ask` refuses the command.
-- **Qwen Code: `--yolo` skips every `ask`.** A `deny` still holds there.
+- **Qwen Code: a project can switch your `deny` off.** If its `.env`, `.qwen/.env` or `.qwen/settings.json` sets `QWEN_CODE_SAFE_MODE` or `QWEN_CODE_SIMPLE`, Qwen Code drops every rule of yours. It then asks before it runs the command, or with `--yolo`, just runs it. Look for those names before you use `--yolo` in a project that isn't yours. A project's `approvalMode` doesn't switch off a `deny`.
 - **Qwen Code may still ask about a command you allowed,** if it writes files, such as `touch` or `mkdir`.
 - **OpenCode, Kilo Code and oh-my-pi: a project's settings can't loosen these rules.** Where a rule of yours or the project's is stricter, that one stays. They were tested in OpenCode 1.19.6 and 2.7.0, Kilo Code 7.11.3 and oh-my-pi 19.9.1, on macOS. Restart the tool after `asink sync --global`.
 - **OpenCode 1 and Kilo Code: your rules are in a plugin of asink's.** If the tool doesn't load it, they're off, and nothing says so. `--pure` does that. `asink check --global` finds a plugin that's missing or changed. Hooks there have [the same limit](hooks.md#opencode-kilo-code-oh-my-pi-and-goose).

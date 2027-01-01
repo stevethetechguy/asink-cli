@@ -12,7 +12,7 @@ from test_asink import symlink
 from test_hooks import home, run, terminal, write  # noqa: F401, home and terminal are fixtures
 from test_js_plugins import NODE, NO_HOOKS, TWO, files, in_node, omp, random_named  # noqa: F401, omp is a fixture
 
-from asink import cli, entries, hooks, permissions, plugins
+from asink import cli, entries, hooks, jsonc, permissions, plugins
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in for omp is a script that Windows can't start")
 IN_JS = ("opencode", "kilo-code", "oh-my-pi")
@@ -42,6 +42,10 @@ def define(home, *sections, tools=IN_JS):  # noqa: F811
 
 def policies(home, rel=JSONC):  # noqa: F811
     return json.loads((home / rel).read_text()).get("policies") if (home / rel).exists() else None
+
+
+def policies_with_comments(home):  # noqa: F811
+    return jsonc.parse((home / JSONC).read_text(), True)["policies"]
 
 
 def patterns(home):  # noqa: F811
@@ -237,6 +241,14 @@ def test_with_the_record_lost_every_rule_is_yours(synced, capsys):
         assert f"~/{rel} has rules that look like asink's but aren't in its record, so they're yours, and asink won't remove them: deny npm publish, deny git push --force, ask git push." in out
 
 
+def test_a_comment_of_yours_among_the_policies_stays(rules, capsys):
+    write(rules / JSONC, '{\n  "policies": [\n    // mine\n  ]\n}\n')
+    define(rules)
+    assert run(capsys, "sync")[0] == 0 and policies_with_comments(rules) == POLICIES
+    define(rules, "")
+    assert run(capsys, "sync")[0] == 0 and "// mine" in (rules / JSONC).read_text() and policies_with_comments(rules) == []
+
+
 @pytest.mark.parametrize("rules_there", [{OMP_SETTINGS: {"ask": ["git push *; x"]}}, {JSONC: {"allow": ["shell:ls *"]}}, {JSONC: {"ask": ["git push *"]}}, {ONE: {"ask": ["git push"]}}])
 def test_a_record_that_isnt_as_asink_writes_it_is_an_error(rules, capsys, rules_there):
     write(rules / RECORD, json.dumps({"rules": rules_there}))
@@ -358,7 +370,7 @@ def test_a_variable_that_moves_a_tools_folder_is_a_note(synced, monkeypatch, cap
 
 @pytest.mark.parametrize("tool", IN_JS)
 def test_partial_cant_accept_a_gap_in_these_tools(tool):
-    with pytest.raises(ValueError, match="has no gap to accept"):
+    with pytest.raises(ValueError, match="has no gap that partial can accept"):
         permissions.parse_permissions(f'[permissions.x]\ndeny = ["git push"]\npartial = ["{tool}"]\n')
 
 

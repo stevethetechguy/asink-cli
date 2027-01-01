@@ -59,10 +59,29 @@ def test_an_edit_changes_only_what_differs(text, wanted, changed):
     assert jsonc.edit(text, wanted, False) == changed
 
 
+@pytest.mark.parametrize("text, wanted, changed", [
+    ('{"mcp": {"x": {"a": 1}}, "b": 1}', {"b": 1}, '{"b": 1}'),
+    ('{"mcp": {"x": {"a": 1 /* in x */}}}', {}, "{}"),  # inside a server of asink's, it goes with the server
+    ('{\n  "mcpServers": {\n    // mine\n    "x": {"a": 1}\n  }\n}\n', {}, '{\n  "mcpServers": {\n    // mine\n  }\n}\n'),
+    ('{"mcpServers": {"x": {"a": 1}, /* mine */ "y": {}}}', {}, '{"mcpServers": {/* mine */}}'),
+    ('{"permissions": {"allow": ["a"], "deny": ["b" /* mine */]}}', {}, '{"permissions": {"deny": [/* mine */]}}'),
+    ('{"permissions": {"allow": ["a"], "deny": ["b" /* mine */]}}', {"permissions": {"allow": ["a"]}}, '{"permissions": {"allow": ["a"], "deny": [/* mine */]}}'),
+    ('{"permissions": { /* mine */ "deny": ["b"]}}', {}, '{"permissions": { /* mine */}}'),
+    ('{\n  "hooks": {\n    "Stop": [\n      // mine\n      {"hooks": [/* in it */]}\n    ],\n    "End": [1]\n  }\n}\n', {}, '{\n  "hooks": {\n    "Stop": [\n      // mine\n    ]\n  }\n}\n'),
+    ('{"policies": [/* mine */ {"a": 1}], "b": 1}', {"b": 1}, '{"policies": [/* mine */], "b": 1}'),
+    ('{"other": {"x": 1 /* c */}}', {}, "{}"), ('{"permissions": "/"}', {}, "{}"),  # not what asink empties
+])
+def test_what_asink_emptied_stays_if_a_comment_of_yours_is_in_it(text, wanted, changed):
+    assert jsonc.edit(text, wanted, False) == changed
+    assert jsonc.edit(changed, jsonc.parse(changed, False), False) == changed
+
+
 @pytest.mark.parametrize("text, line, column", [
     ("", 1, 1), ("// only\n", 2, 1), ("{", 1, 2), ('{"a": 1', 1, 8), ('{"a" 1}', 1, 6), ("{a: 1}", 1, 2), ("{'a': 1}", 1, 2), ('{"a": 1 "b": 2}', 1, 9), ("{1: 2}", 1, 2), ("[1 2]", 1, 4), ("[,]", 1, 2),
     ('{"a": 1} x', 1, 10), ("{} {}", 1, 4), ('{\n  "a": 01}', 2, 8), ('{"a": NaN}', 1, 7), ('{"a": "\n"}', 1, 7), (r'{"a": "\x"}', 1, 7), ("{} /* open", 1, 4), ("# no\n{}", 1, 1), ("\ufeff{}", 1, 1), ("[1, 2}", 1, 6),
     ('{\n  "a": 1, // c\n}', 3, 1), ("[1,]", 1, 4),  # only if a comma can't be there
+    # A lone \r ends such a comment in OpenCode, but not in Qwen Code, which would take in what's after it.
+    ('{\n  "a": 1 // c\r, "b": 2\n}', 2, 10), ("{} // c\r", 1, 4), ("// c\r\r\n{}", 1, 1),
 ])
 def test_text_it_cant_read_is_an_error_that_says_where(text, line, column):
     with pytest.raises(ValueError, match=f"^it goes wrong at line {line}, column {column}$"):
@@ -77,5 +96,5 @@ def test_a_name_twice_counts_as_the_last_and_stops_only_an_edit_of_that_object()
 
 
 def test_only_the_settings_of_tools_that_take_comments_can_have_them():
-    assert [jsonc.commas(rel) for rel in (".qwen/settings.json", "~/.qwen/settings.json", ".config/opencode/opencode.json", ".config/kilo/kilo.jsonc")] == [False, False, True, True]
-    assert all(jsonc.commas(rel) is None for rel in (".claude/settings.json", ".gemini/settings.json", ".asink/mcp.json", ".cursor/mcp.json", "settings.json"))
+    assert [jsonc.commas(rel) for rel in (".qwen/settings.json", "~/.qwen/settings.json", ".config/opencode/opencode.json", ".config/kilo/kilo.jsonc", "~/opencode.json")] == [False, False, True, True, True]
+    assert all(jsonc.commas(rel) is None for rel in (".claude/settings.json", ".gemini/settings.json", ".asink/mcp.json", ".cursor/mcp.json", "settings.json", ".claude.json"))
