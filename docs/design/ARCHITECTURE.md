@@ -220,10 +220,11 @@ Before hooks can work in a project, [three points](more-hooks.md#hooks-in-a-proj
 What you write, and where each server goes, is in [docs/mcp-servers.md](../mcp-servers.md). [`05-mcp-sequence.puml`](diagrams/05-mcp-sequence.puml) shows a sync with its errors.
 
 - **Home only.** A definition starts a program, so one in a project or a package is an error (M1).
-- **Names of variables, never values** (M2). `VARIABLES` in `mcp.py` has how each tool writes one. Antigravity reads none: it would send `${KEY}` as that text. So `bearer` and `headers` are an error there, and `env` is left out with a `note`, since a local server gets what Antigravity was started with (M7). Goose is the same for `env`, and its plugins take no remote server at all (`LOCAL_ONLY`), so one is a `note`.
+- **Names of variables, never values** (M2). `VARIABLES` in `mcp.py` has how each tool writes one. Antigravity reads none: it would send `${KEY}` as that text. So `bearer` and `headers` are an error there, and `env` is left out with a `note`, since a local server gets what Antigravity was started with (M7). Goose is the same for `env`, as are the others in `PASSES_ALL`, which would run or misread some values. A header for oh-my-pi starts with a space, or it would run a value that starts with `!`. Goose's plugins take no remote server at all (`LOCAL_ONLY`), so one is a `note`.
 - **The record, `~/.asink/mcp.json`** (mode 0600), says which servers are asink's, by file and name. Without it, every server is yours. It's written first with the old and new values, and tidied last, so a sync that stops halfway can be run again.
 - **What counts as a change by hand:** only the fields in `CODEX_FIELDS` and `JSON_FIELDS`. Any other setting on asink's server is yours or the tool's, and stays.
-- **Names:** two that a tool takes for one (`NAMED_AS`), one it keeps (`NOT_SERVERS`), or one that's also in another of OpenCode's or Kilo Code's files (`OTHER_FILES`), which the tool would mix, are an error.
+- **Names:** two that a tool takes for one (`NAMED_AS`), one it keeps (`NOT_SERVERS`), or one that's also in another of OpenCode's or Kilo Code's files (`OTHER_FILES`, and `READ_TOO`, which asink only reads), which the tool would mix, are an error.
+- **Text that a tool would fill in** in `command`, `args` or `url` is an error: `$` in any, and by tool what's in `FILLED_IN`.
 
 | File | How it's changed | Why |
 |---|---|---|
@@ -235,7 +236,7 @@ What you write, and where each server goes, is in [docs/mcp-servers.md](../mcp-s
 
 - **Claude Code:** `remove` also deletes the server's OAuth sign-in, and `add-json` doesn't bring it back. So asink does both only when the definition changed, puts back the settings that aren't its own, and says to sign in again.
 - **Codex:** the new text is parsed before it's written, and must equal the old settings plus asink's change. A table is found by its header, since `codex mcp add` moves comments. A sub-table left alone, such as Codex's own approvals, keeps Codex from starting.
-- **OpenCode and Kilo Code read several files.** asink changes the one that has its servers, or else the first that's there, in the order in which the tool itself picks one to change. The record always has the name in `SERVER_FILES`, so a server stays asink's if you rename the file.
+- **OpenCode and Kilo Code read several files.** asink changes the one that has its servers, or else the first that's there, in the order in which the tool itself picks one to change. The record always has the name in `SERVER_FILES`, so a server stays asink's if you rename the file. One it added that's now in another file is an error that names that file, or the record would lose it.
 - **JSON with comments:** `jsonc.edit` takes the settings as they should be, makes one change to the text, reads it back, and goes on until the text says just that. A name twice in an object that it has to change is an error. What asink emptied goes, unless a comment of yours is in it (`HOLDERS`).
 - **Grok Build's Terminal UI also reads `~/.claude.json`,** so a server that goes only to Claude Code turns up there. `check --global` has a `note`.
 
@@ -506,8 +507,9 @@ asink depends on how each tool behaves today. Run these again in the tools' curr
 | Gemini CLI | Does it still read only the top of its folder of agents? Does asink's `allow` lose to your own `deny`, a `tools.exclude` and plan mode? |
 | Grok Build | Does `readonly` refuse an MCP tool marked `readOnlyHint`? Can such an agent still use `SendToAgent`? With two copies, whose limits apply? What does each word of `can` do in Claude Code's copy? |
 | Antigravity | Does an agent with `tools` still get every MCP server? If not, it can take limits. |
-| OpenCode, Kilo Code | Do they still put a variable's value in the settings' text as it is, and read the same files in the same order? Does Kilo Code still refuse only the variables in `KILO_REFUSES`? |
-| Pi, oh-my-pi | Do they still take the names in `NAMED_AS` for one? |
+| OpenCode, Kilo Code | Do they still put a variable's value in the settings' text as it is, and read the same files in the same order, those in `READ_TOO` too? Do they still give a local server all their variables? Does Kilo Code still refuse only the variables in `KILO_REFUSES`? |
+| Pi, oh-my-pi | Do they still take the names in `NAMED_AS` for one? Does oh-my-pi still run a header's value that starts with `!`, not with a space first, and give a local server all its variables? |
+| Gemini CLI | Does it still fill in `$NAME` inside a variable's value? |
 | Goose | Does one server with `url` still stop every server in a plugin's file? If not, take it out of `LOCAL_ONLY`. |
 | OpenCode | Do an agent's own permissions still come after yours? If not, it can take limits. Are its own agents still those in `own_names`? Does it still read `.opencode/agent/`? |
 | Qwen Code | Does `mcp__github__*` in an agent's list give that server's tools now? Then it can take `mcp`. Does it load the names and instructions it didn't? Does it still ignore a comment, and an unknown tool, in an agent's file? Does a project's `approvalMode` still skip an `ask`, with `disableAllHooks` beside it? If not, take it out of `NO_ASK`. |

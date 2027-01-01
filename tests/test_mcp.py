@@ -388,7 +388,7 @@ READ_TOO = [(tool, rel) for tool, rels in mcp.READ_TOO.items() for rel in rels]
 
 
 def test_the_files_that_asink_only_reads():
-    # Each from the source. A server there gave asink's its address, and got asink's token, or its headers, in OpenCode 1.19.6 and Kilo Code 7.11.3.
+    # Each from the source, and most tried. A server there got asink's token in OpenCode 1.19.6, and took the place of asink's in Kilo Code 7.11.3.
     names = ("kilo.jsonc", "kilo.json", "opencode.jsonc", "opencode.json")
     assert {tool: {*rels} for tool, rels in mcp.READ_TOO.items()} == {
         "opencode": {".config/opencode/config.json", ".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"},

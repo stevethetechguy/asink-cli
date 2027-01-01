@@ -37,8 +37,8 @@ OTHER_FILES = {
     "kilo-code": (".config/kilo/kilo.json", ".config/kilo/opencode.jsonc", ".config/kilo/opencode.json"),
 }
 # Those where they only look, from their source: asink changes none, and takes none for its own. The older config.json comes first, and the rest after
-# asink's, so a server of the same name there gives its address to asink's, with asink's token. Those in your home folder itself count as a project's do,
-# for a folder below it. OpenCode 2.7.0 reads the same, but for config.json, and uses only the last of two servers.
+# asink's, so a server of the same name there takes the place of asink's, or in OpenCode 1.19.6 gets asink's token. Those in your home folder itself count
+# as a project's do, for a folder below it. OpenCode 2.7.0 reads the same, but for config.json.
 READ_TOO = {
     "opencode": (".config/opencode/config.json", *(f"{folder}{name}" for folder in ("", ".opencode/") for name in ("opencode.jsonc", "opencode.json"))),
     "kilo-code": (

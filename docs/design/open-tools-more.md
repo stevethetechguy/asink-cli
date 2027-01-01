@@ -39,9 +39,9 @@ Everything here is for your home folder only, as now. asink's rules stay: names 
 | Tool | File at home | A local program | A remote server | A variable | If it's unset |
 |---|---|---|---|---|---|
 | Qwen Code | `.qwen/settings.json`, `mcpServers` | `command`, `args`, `env` | **`httpUrl`**, `headers`. `url` means the older SSE (D). | `${NAME}` | Sent as that text (T) |
-| OpenCode | `.config/opencode/opencode.jsonc` or `opencode.json`, `mcp` | `type: local`, `command` as one list, `environment` | `type: remote`, `url`, `headers` | `{env:NAME}` | Empty (T) |
+| OpenCode | `.config/opencode/opencode.jsonc` or `opencode.json`, `mcp` | `type: local`, `command` as one list. No `environment`, below. | `type: remote`, `url`, `headers` | `{env:NAME}` | Empty (T) |
 | Kilo Code | `.config/kilo/kilo.jsonc`, `kilo.json`, `opencode.jsonc` or `opencode.json`, `mcp` | The same | The same | The same | The same (T) |
-| oh-my-pi | `.omp/agent/mcp.json`, `mcpServers` | `command`, `args`, `env` | `type: http`, `url`, `headers` | `${NAME}` | Sent as that text (T) |
+| oh-my-pi | `.omp/agent/mcp.json`, `mcpServers` | `command`, `args`. No `env`, below. | `type: http`, `url`, `headers` | `${NAME}` | Sent as that text (T) |
 | Pi | `.pi/agent/mcp.json`, `mcpServers` | `command`, `args`, `env` | `url`, `headers` | `${NAME}` | That server fails, and Pi says why (T) |
 | Goose | `.agents/plugins/asink/.mcp.json`, a file of asink's own | `command`, `args` | None (S, T) | None | |
 | Hermes | `.hermes/config.yaml`, `mcp_servers` | `command`, `args`, `env` | `url`, `headers` | `${NAME}` | In a header, the server fails (T). In `env`, it's left out (D). |
@@ -52,7 +52,10 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 - **Kilo Code allows every command after asink makes its first settings file.** On its first start, Kilo Code takes a file with anything in it for an older user's, and writes `"bash": "allow"` into it, where a new user is asked (T). So where its settings hold nothing but `$schema`, and there's no `.bash-permission-migrated` beside them, asink also writes `"permission": {"bash": "ask"}`, and Kilo Code then leaves it (T). It stays when asink's servers go.
 - **OpenCode 1's form works in 2 as well** (T), so there's one form for both.
 - **Goose gives a server all of its own variables** (T), and reads none in the file (T). So `env` is left out with a `note`, as in Antigravity. One server with `url` stops every server in the file (T), so a remote one is never written. The plugin needs no manifest, and its server is `asink:files` there (T).
-- **A variable's value goes into the text** in OpenCode and Kilo Code, before it's read. With a `"` in it, OpenCode 1 and Kilo Code don't start (T), and print the whole file with every value (T in OpenCode 1, S in Kilo Code). OpenCode 2 takes that (T). A `\` arrives changed in all three (T).
+- **A variable's value goes into the text** in OpenCode and Kilo Code, before it's read. With a `"` in it, OpenCode 1 and Kilo Code don't start (T), and print the whole file with every value (T in OpenCode 1, S in Kilo Code). OpenCode 2 takes that (T). A `\` arrives changed in all three (T). So `environment` is left out, as in Goose: all three give a local server their own variables, and there such a value arrived whole (T). Only `bearer` and `headers` can still do this.
+- **oh-my-pi runs a value** of `env` or a header that starts with `!`, once it has filled in `${NAME}` (T), and puts a variable's value in the place of one that's only its name (S). So `env` is left out, since a server gets all of its variables (T), and a header is ` ${NAME}`, with a space first, which arrived as it was (T).
+- **Text in `command`, `args` and `url`** is filled in by OpenCode and Kilo Code (`{env:NAME}` and `{file:path}`), so that's an error there. Pi puts your home folder in the place of a `~` at the start (T), and no other tool does, so that's one too.
+- **Gemini CLI fills in a value twice,** so `$NAME` inside one is filled in too (T, 0.74.1). Nothing asink writes stops it.
 - **Names.** In OpenCode and Kilo Code, `servers` and `timeout` are settings in version 2, so they're an error. OpenCode 2.7.0 does take a server of that name in version 1's form (S), and Kilo Code listed one (T), so this is stricter than it has to be. Kilo Code refuses four variables of its own, such as `KILO_SERVER_PASSWORD`, in any case, and doesn't start (T). Pi takes `a-b` and `a_b` as one server (T), and oh-my-pi those and `A-b` (T). It's an error, since one of the two would be lost.
 - **oh-my-pi leaves out servers that do what it does itself,** and doesn't say so: `playwright` and `exa` (T), and others by name or program (S). The docs say so. asink can't see whether that's switched on.
 - **The sign-in:** a remote server with a token connected in OpenCode 1 and 2 and Kilo Code without `"oauth": false` (T), so asink doesn't write it.
@@ -61,7 +64,8 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 ### Changing each file
 
 - **JSON with comments** (OpenCode, Kilo Code, Qwen Code). asink finds the place of one member in the text, changes only that, reads the result again, and goes on until the file says what it should, or nothing is written. That's what it does for Codex's TOML (M5). OpenCode and Kilo Code also take a comma at the end. Qwen Code takes comments but no such comma: it then doesn't start (T).
-- **Which file,** if there are several: the one that has asink's servers, or else the first of them in the order above, which is the one the tool itself changes (S). That isn't always the last one read: Kilo Code reads `opencode.jsonc` after `kilo.jsonc`. But both tools mix servers of one name from all their files (S), so the same name in another file is an error, and the order doesn't matter. The older `config.json` isn't looked at.
+- **Which file,** if there are several: the one that has asink's servers, or else the first of them in the order above, which is the one the tool itself changes (S). That isn't always the last one read: Kilo Code reads `opencode.jsonc` after `kilo.jsonc`. But of two servers of one name, OpenCode 1 mixes the two, with the address of one and the token of the other (T), and Kilo Code and OpenCode 2 use the last (T). So the same name in another file is an error, and the order doesn't matter.
+- **Files that asink only reads,** for that: `config.json` in the same folder, `~/.opencode/`, `~/.kilo/` and `~/.kilocode/`, and the same names in your home folder itself, which count for a project below it that isn't in git (T in OpenCode 1). Left out: Kilo Code's `mcp_settings.json` of its VS Code extension, which it reads only when VS Code starts it, and before asink's (S), and OpenCode 2's `~/.config/opencode/project/` (S).
 - **Plain JSON** (oh-my-pi, Pi). As for Gemini CLI now. Neither loads a file with comments (T).
 - **Goose: no YAML at all.** Its `config.yaml` isn't touched. Goose itself took a comment out of it (T).
 - **Hermes: its own command,** as for Claude Code: `hermes config set mcp_servers.<name> '<JSON>'` and `hermes config unset`. Comments stay (T). Not `hermes mcp add`, which connects and asks questions (S). `hermes config get` prints the values of variables (T), so asink never runs it for servers. To see a change by hand, it compares the server's lines in the file with a fingerprint in its record, and a form it can't find is an error.
@@ -87,7 +91,7 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 | `"approvalMode": "auto-edit"` or `"auto"` | Held | Held |
 | `"approvalMode": "yolo"` | **Ran** | Held |
 | The same, with a hook of asink's at home that answers "ask" | Held, also with your `--yolo` | Held |
-| The same, and `"disableAllHooks": true`, which wins over `false` at home | **Ran** | Not tried |
+| The same, and `"disableAllHooks": true`, which wins over `false` at home | **Ran** | Held |
 | `QWEN_HOME` or `QWEN_CODE_SYSTEM_SETTINGS_PATH` in `.env` | Not tried | Held: it ignores them there |
 | `QWEN_CODE_SAFE_MODE=1` or `QWEN_CODE_SIMPLE=1` in `.env`, `.qwen/.env` or the settings' `env` | **Ran** with your `--yolo`, past the hook too (one way tried) | It asked, and **ran** with your `--yolo` |
 
