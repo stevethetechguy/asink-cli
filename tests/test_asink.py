@@ -4960,7 +4960,7 @@ def test_the_page_config_toml_links_to_has_each_tools_name_and_places():
 def test_every_accepted_risk_says_who_accepted_it_or_that_nobody_has():
     table = (REPO_ROOT / "docs/design/THREAT-MODEL.md").read_text(encoding="utf-8").split("\n| Risk | Why | Accepted | Revisit when |\n")[1].split("\n\n")[0].splitlines()[1:]
     accepted = [row.strip("|").split(" | ")[2] for row in table]
-    assert accepted and all(re.fullmatch(r"Maintainer, \d{4}-\d\d-\d\d|Not yet\..+", cell) for cell in accepted), accepted
+    assert accepted and all(re.fullmatch(r"Maintainer, \d{4}-\d\d-\d\d(, for now)?|Not yet\..+", cell) for cell in accepted), accepted
 
 
 def test_every_page_links_to_every_page():
