@@ -253,7 +253,7 @@ def test_servers_rules_and_hooks_leave_your_comments_and_all_else_as_they_were(h
     (home / ".qwen").mkdir()
     (home / SETTINGS).write_bytes(mine)
     hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n" * (os.name != "nt")
-    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\nallow = ['git status']\nask = ['git tag']\ndeny = ['git push']\n" + hook)
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\nallow = ['git status']\ndeny = ['git push']\n" + hook)
     cli.main(["init", "--global", "--tools", "qwen-code"])
     now = (home / SETTINGS).read_bytes()
     said = jsonc.parse(now.decode(), False)

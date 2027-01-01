@@ -10,6 +10,7 @@ allow = ["git status", "git diff", "npm test"]
 ask = ["git push"]
 deny = ["npm publish"]
 partial = ["grok-build", "antigravity"]
+tools = ["claude-code", "codex", "gemini-cli", "grok-build", "antigravity"]
 
 [permissions.infra]
 deny = ["terraform destroy"]
@@ -54,7 +55,7 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 | Grok Build | None of its own: its Terminal UI reads Claude Code's | in the Terminal UI | in the Terminal UI, not the Agents Window |
 | Antigravity | `~/.gemini/antigravity-cli/settings.json`, beside your own rules | no | in the CLI, not the App |
 | OpenCode | None yet | no | no |
-| Qwen Code | `~/.qwen/settings.json`, beside your own rules | yes | yes |
+| Qwen Code | `~/.qwen/settings.json`, beside your own rules | yes | only `deny` |
 | Kilo Code | None yet | no | no |
 | Pi | None yet | no | no |
 | oh-my-pi | None yet | no | no |
@@ -63,6 +64,7 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 
 - **`allow` doesn't go to Codex or Antigravity,** where it would also let the command run outside the sandbox. They may still ask, and `asink check --global` says so.
 - **`ask` and `deny` can't reach Grok Build's Agents Window or the Antigravity App.** So a section with either is an error for those tools until you list them in `partial`, or leave them out with `tools`. `asink check --global` reminds you of what you accepted.
+- **`ask` is an error for Qwen Code.** A project's own settings can make it skip every `ask`. Use `deny` there, or leave it out with `tools`.
 - **asink doesn't write rules for OpenCode, Kilo Code, Pi, oh-my-pi, Goose or Hermes yet.** So a section with `ask` or `deny` is an error there until you leave them out with `tools`. An `allow` is only a note.
 - **Grok Build needs Claude Code in the same section,** since it reads Claude Code's file. For the same reason, rules that go only to Claude Code reach Grok Build's Terminal UI too.
 - **`ask` or `deny` for only `timeout`, `description`, `run_in_background` or `dangerouslyDisableSandbox` is an error in Claude Code.** They're also options of its own tool for commands, so the rule would limit other commands too. Add the next word, such as `timeout 60`, or leave Claude Code out with `tools`.
@@ -79,7 +81,7 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 - **Grok Build may still ask about an allowed command with nothing after it,** such as a bare `git status`. Its `ask` and `deny` cover a little more than you wrote: `git push` covers `git pushx` there too.
 - **Grok Build's Agents Window lets a project add its own `allow`,** and asink can't limit that. Its workspace trust is off by default, so turn it on.
 - **Antigravity: run `asink check --global` after you change a setting in it.** Its CLI follows these rules, and starting and quitting it leaves them in its settings file. We haven't tested what happens when the CLI saves a setting there itself, which may drop them. `check` finds missing rules, and `asink sync --global` puts them back. With no one there to answer, `ask` refuses the command.
-- **Qwen Code: `--yolo` skips every `ask`.** A `deny` still holds there.
+- **Qwen Code: a project can switch your `deny` off.** If its `.env`, `.qwen/.env` or `.qwen/settings.json` sets `QWEN_CODE_SAFE_MODE` or `QWEN_CODE_SIMPLE`, Qwen Code drops every rule of yours. It then asks before it runs the command, or with `--yolo`, just runs it. Look for those names before you use `--yolo` in a project that isn't yours. A project's `approvalMode` doesn't switch off a `deny`.
 - **Qwen Code may still ask about a command you allowed,** if it writes files, such as `touch` or `mkdir`.
 - **Windows: not tested in any tool.** There, Antigravity gets a `regex:` rule. Try a rule with a harmless command before you count on it.
 

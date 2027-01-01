@@ -94,7 +94,7 @@ Commit `.asink/`, the copies and the settings files `init` changed, so every too
 | Skills | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | MCP servers | yes | yes | yes | yes | no `bearer` or `headers` | yes | yes | yes | yes | yes | only with `command` | no |
 | Your own hooks, on macOS and Linux | yes | yes | no | Terminal UI | yes | no | yes | no | no | no | no | no |
-| Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` | no | yes | no | no | no | no | no |
+| Permissions | yes | no `allow` | yes | Terminal UI | CLI, no `allow` | no | no `ask` | no | no | no | no | no |
 
 To limit an agent, list what it can do: `can = ["read"]` for one that only reads, or `can = ["read", "shell"]` for one that also runs commands. With `shell`, a command can still change files and reach the network. In Claude Code and Qwen Code, `"agents"` lets it start other agents, even ones with fewer limits, so it can get done what it can't do itself. Where a tool can't enforce that, asink stops with an error. An agent with no limits can use every tool its session has. [More on limits, models and local agents](https://github.com/stevethetechguy/asink-cli/blob/main/docs/agents.md). Grok Build's limits have gaps: it also reads Claude Code's copies, without all their limits, and a limit has no effect when a whole session runs as that agent. Goose reads those copies too, without any of their limits.
 

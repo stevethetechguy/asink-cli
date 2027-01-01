@@ -20,7 +20,7 @@ Everything here is for your home folder only, as now. asink's rules stay: names 
 
 | Tool | MCP servers | `ask` and `deny` | Hooks before a shell command |
 |---|---|---|---|
-| Qwen Code | Build | Build. `--yolo` skips `ask`. | Build |
+| Qwen Code | Build | Build `deny`. Leave out `ask`: a project's settings can skip it. | Build |
 | OpenCode 1 | Build | Build, inside asink's plugin | Build, with the plugin |
 | OpenCode 2 | Build | Build, in `policies` | Build, with a plugin of its own |
 | Kilo Code | Build | Build, as in OpenCode 1 | Build, with OpenCode 1's plugin |
@@ -77,8 +77,23 @@ Each row's form connected, and its bearer variable arrived with its value (T).
 | `git status; git push x` | Denied (T) | Denied (T) | Denied (T) | Denied (T) | Denied (T) |
 | `A=1 git push x` | Denied (T) | **Runs in OpenCode** (T). Kilo Code asks by default (T). | **Runs** (T) | Denied (T) | Denied (T) |
 | In a subagent | Holds (T) | Holds (T) | Holds (T) | Holds (T) | Holds (T) |
-| A project's settings can loosen it | No (T) | No (T) | No (T) | No (T), but for a line in `.env`, below | No (T) |
+| A project's settings can loosen it | **`ask`: yes** (T). `deny`: only with its safe mode (T), below. | No (T) | No (T) | No (T), but for a line in `.env`, below | No (T) |
 | A mode that asks nothing | `--yolo` skips `ask`, not `deny` (T) | `--auto`: the same (T, before the rules moved into the plugin). `--pure` skips both (T). | `--auto` skips neither (T) | `yolo` skips neither (T) | `--yolo` doesn't skip `deny` (D) |
+
+**Qwen Code.** An `ask` is an error, since a project can skip it and nothing at home that asink could use stops that. Tried in 0.36.0, each with an `ask` and a `deny` at home (T):
+
+| The project has | `ask` | `deny` |
+|---|---|---|
+| `"approvalMode": "auto-edit"` or `"auto"` | Held | Held |
+| `"approvalMode": "yolo"` | **Ran** | Held |
+| The same, with a hook of asink's at home that answers "ask" | Held, also with your `--yolo` | Held |
+| The same, and `"disableAllHooks": true`, which wins over `false` at home | **Ran** | Not tried |
+| `QWEN_HOME` or `QWEN_CODE_SYSTEM_SETTINGS_PATH` in `.env` | Not tried | Held: it ignores them there |
+| `QWEN_CODE_SAFE_MODE=1` or `QWEN_CODE_SIMPLE=1` in `.env`, `.qwen/.env` or the settings' `env` | **Ran** with your `--yolo`, past the hook too (one way tried) | It asked, and **ran** with your `--yolo` |
+
+- **What lost: a system settings file,** named by `QWEN_CODE_SYSTEM_SETTINGS_PATH` in `~/.qwen/.env`. It wins over a project's and held the `ask` (T). But it would take the place of a real one from whoever runs the computer, and override the mode you chose, and asink would edit a file that holds your keys. Safe mode drops the rules anyway.
+- **What lost: Qwen Code's trust in folders.** With it on, a folder you don't trust didn't loosen anything, but one you trust did (T).
+- **The safe mode** isn't closed by `advanced.excludedEnvVars` at home: that held for `.env`, but not for `.qwen/.env` or the settings' `env` (T).
 
 **OpenCode 1 and Kilo Code.** With the rules in your own settings, a project loosened both and both commands ran (T). So asink doesn't write them there. Its plugin puts them in after the tool has joined yours and the project's, and before anything reads them:
 
@@ -236,7 +251,7 @@ On 2027-01-01.
 |---|---|---|---|
 | OM1 | May a project loosen an `ask` or `deny` in OpenCode and Kilo Code, if you write `partial`? | **No.** No loosened rules: aligned and restricted. | Rules hold against a project's settings in all three. No `partial`. |
 | OM2 | May asink write JavaScript that runs inside four tools? | Yes | It now holds rules too, in OpenCode 1 and Kilo Code |
-| OM3 | `--yolo` in Qwen Code, and `--auto` in OpenCode and Kilo Code, skip `ask` | Accepted. `deny` holds. | In OpenCode 2 `ask` holds as well |
+| OM3 | `--yolo` in Qwen Code, and `--auto` in OpenCode and Kilo Code, skip `ask` | Accepted. `deny` holds. | In OpenCode 2 `ask` holds as well. In Qwen Code a project's settings can choose that mode too, which nobody had seen, so an `ask` is an error there now. Its `deny` doesn't hold in a safe mode that a project can set: a new risk, OM11. |
 | OM4 | A project can switch hooks off in Qwen Code, Goose, OpenCode 2 and oh-my-pi | Accepted for now, to look at again | Closed in OpenCode 2, and in oh-my-pi but for `.env`. Left in Qwen Code and Goose. |
 | OM5 | Scripts in oh-my-pi and Hermes get past hooks and rules | Try to avoid it | Refused, with what that costs above |
 | OM6 | May asink run `omp` and `hermes` to change their settings? | Yes | |
@@ -247,6 +262,7 @@ None of these is accepted. Only the maintainer can.
 
 | # | Proposed risk | Why asink can't close it |
 |---|---|---|
+| OM11 | In Qwen Code, `QWEN_CODE_SAFE_MODE` or `QWEN_CODE_SIMPLE` in a project's `.env` or settings drops your `deny`. It then asks, or with your `--yolo`, runs the command. | Qwen Code reads them before your rules, and nothing at home stops every way to set them. |
 | OM7 | In oh-my-pi, `PI_CONFIG_DIR` in a project's `.env` switches off your rules and hooks, without a word | oh-my-pi reads that file before it knows where your settings are. `check` can look for it in the folder you're in. |
 | OM8 | `--pure` in OpenCode 1 and Kilo Code, and `--no-extensions` in oh-my-pi, switch asink's plugin off. In the first two, your `deny` then doesn't hold (T: `--pure`). | You type it yourself. It means "no plugins". |
 | OM9 | A project's own plugin code runs as you, without a question, in OpenCode 1, Kilo Code and oh-my-pi. It can do anything, so also undo a rule. | Opening such a project there is already running its code. The plugins that only took the rules out, asink's still beat. |

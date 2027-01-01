@@ -244,7 +244,7 @@ What you write, and where each server goes, is in [docs/mcp-servers.md](../mcp-s
 What you write, where it goes and the gaps are in [docs/permissions.md](../permissions.md). They're rules for the commands a tool's main AI runs.
 
 - **A command is whole words from the start,** the one meaning every tool can take. No `*`, quote or `&&` can be in it, so it can't break out of a rule in any tool's file.
-- **Only `ask` and `deny` are limits.** One that a tool can't follow is an error, unless `partial` names the tool (P4). A missing `allow` is a `note`, since the tool then asks more often.
+- **Only `ask` and `deny` are limits.** One that a tool can't follow is an error, unless `partial` names the tool (P4). `partial` is only for the gaps in `GAPS`, not for an `ask` in Qwen Code (`NO_ASK`), which a project's settings can skip. A missing `allow` is a `note`, since the tool then asks more often.
 - **`allow` never comes from a project or a package** (P3). For a shell, or a program that starts others, it's refused (`STARTERS`, `START_ANYTHING`). That list can't be complete.
 - **asink writes rules only.** Never a permission mode, a sandbox setting or a folder's trust.
 
@@ -255,7 +255,7 @@ What you write, where it goes and the gaps are in [docs/permissions.md](../permi
 | Gemini CLI | `commandPrefix`, with priority 999 for `deny`, 998 for `ask` and 0 for `allow`, in a file of asink's own | The highest number wins there, whatever the decision. `allow` has only the modes `default`, `autoEdit` and `yolo`, so it never beats plan mode or a `deny` of yours. |
 | Grok Build | Nothing: its Terminal UI reads Claude Code's file | Its own `config.toml` can't be written back with your comments. asink never writes `~/.cursor/permissions.json`, since a list there hides the one you made in the app. |
 | Antigravity | `command(git push)`. On Windows, a `regex:` form that hasn't been run. | No `allow`, as in Codex |
-| Qwen Code | `Bash(git push *)` | It covers both of its tools for commands, and `git push` with nothing after it |
+| Qwen Code | `Bash(git push *)`, in `allow` or `deny` | It covers both of its tools for commands, and `git push` with nothing after it. No `ask`: a project's `approvalMode` skips it. |
 
 - **Which rules are asink's:** its own two files have a header and fingerprint. In Claude Code's, Antigravity's and Qwen Code's settings, a rule has no room for a mark, so `~/.asink/permissions.json` records each one asink added (P5). It's written before the settings: a recorded rule that isn't there does no harm.
 - **Only a person can loosen a rule.** With no terminal, or with a variable that an AI tool sets, `sync` and `init` add no `allow`, and take out or weaken no `ask` or `deny`. They make the stricter changes, say what's left, and exit 1.
@@ -510,7 +510,7 @@ asink depends on how each tool behaves today. Run these again in the tools' curr
 | Pi, oh-my-pi | Do they still take the names in `NAMED_AS` for one? |
 | Goose | Does one server with `url` still stop every server in a plugin's file? If not, take it out of `LOCAL_ONLY`. |
 | OpenCode | Do an agent's own permissions still come after yours? If not, it can take limits. Are its own agents still those in `own_names`? Does it still read `.opencode/agent/`? |
-| Qwen Code | Does `mcp__github__*` in an agent's list give that server's tools now? Then it can take `mcp`. Does it load the names and instructions it didn't? Does it still ignore a comment, and an unknown tool, in an agent's file? |
+| Qwen Code | Does `mcp__github__*` in an agent's list give that server's tools now? Then it can take `mcp`. Does it load the names and instructions it didn't? Does it still ignore a comment, and an unknown tool, in an agent's file? Does a project's `approvalMode` still skip an `ask`, with `disableAllHooks` beside it? If not, take it out of `NO_ASK`. |
 | Kilo Code | The questions for OpenCode. Which folders does it read? Does it still ignore a comment in an agent's file? What does it fill in, in a project and at home? Does it still stop at the name `constructor`? |
 | Pi | In its most used extensions: do they still read `.pi/agents/` alike, and which other folders? Does each still ignore a comment? Does a limited agent get an MCP server's tools? If none gives it any, Pi can take limits. |
 | oh-my-pi | Does an agent with `tools` still get an extension's tools? If not, it can take limits. Does it still keep `main` and `sub`, and start `task` when the AI names none? Does it still ignore a comment, and read only its own folder? |

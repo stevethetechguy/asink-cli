@@ -28,6 +28,9 @@ OWN_FILES = {"codex": ".codex/rules/asink.rules", "gemini-cli": ".gemini/policie
 ALLOWS = ("claude-code", "gemini-cli", "qwen-code")
 # The part of a tool that can't be given ask or deny, which you accept with partial.
 GAPS = {"grok-build": "Grok Build's Agents Window", "antigravity": "the Antigravity App"}
+# The tools that take no ask, and why. Qwen Code 0.36.0 skips each one where a project's settings have "approvalMode": "yolo". A hook of asink's
+# that answers "ask" holds there, but not once the same settings have "disableAllHooks": true, whatever yours say.
+NO_ASK = {"qwen-code": "a project's own settings can make Qwen Code skip every ask"}
 RULED = {*SETTINGS, *OWN_FILES, *GAPS}  # the tools that follow these rules, at least in part
 
 # What asink writes for a command. In Claude Code, allow is written with " *", since Grok Build reads ":*" as the start of a word too, so
@@ -155,7 +158,7 @@ def _check_partial(partial: object, where: str) -> None:
         if tool not in RULED:
             raise Problem(f"{where}: partial has {tool}, but {not_yet([tool], 'write permission rules for')}. Take it out of partial, and leave {TOOLS[tool][0]} out with tools.")
         if tool not in GAPS:
-            raise Problem(f"{where}: partial has {tool}, which has no gap to accept, since {TOOLS[tool][0]} takes every rule here. Take it out of partial.")
+            raise Problem(f"{where}: partial has {tool}, which has no gap that partial can accept. Take it out of partial.")
 
 
 def _goes_to(item: Permissions, tools: list[str]) -> list[str]:
@@ -169,11 +172,20 @@ def check_permissions(permissions: list[Permissions], tools: list[str]) -> None:
     problems = []
     for item in permissions:
         where, goes = f"{HOME_SOURCE}: [permissions.{item.name}]", _goes_to(item, tools)
+        asks = item.commands["ask"]
+        rest = [tool for tool in dict.fromkeys(item.tools or tools) if tool in RULED and not (asks and tool in NO_ASK)]
         if (missing := [tool for tool in goes if tool not in RULED]) and item.limits:  # allow is only a note, since it's no limit
-            goes, rest = [tool for tool in goes if tool in RULED], [tool for tool in dict.fromkeys(item.tools or tools) if tool in RULED]
+            goes = [tool for tool in goes if tool in RULED]
             problems.append(
                 f"{where}: {not_yet(missing, 'write permission rules for')}, so {_listed(item.limits)} {'isn' if len(item.limits) == 1 else 'aren'}'t limited there. "
                 + (f"Leave {'it' if len(missing) == 1 else 'them'} out with tools = {json.dumps(rest)}." if rest else "Give the section another tool, or remove it.")
+            )
+        for tool in [tool for tool in goes if tool in NO_ASK and asks]:
+            goes.remove(tool)
+            others = " and ".join(kind for kind in ("allow", "deny") if item.commands[kind])
+            problems.append(
+                f"{where}: {NO_ASK[tool]}, so {_listed(list(asks))} {'isn' if len(asks) == 1 else 'aren'}'t limited there. "
+                + (f"Leave it out with tools = {json.dumps(rest)}{f', and repeat its {others} in a section for {TOOLS[tool][0]} alone' if others else ''}." if rest else "Use deny there, or give the section another tool.")
             )
         if "grok-build" in goes and "claude-code" not in goes:
             goes.remove("grok-build")

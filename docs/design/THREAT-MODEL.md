@@ -105,6 +105,7 @@ Yours are in your home folder only, on macOS and Linux. They run before a shell 
 | A command breaks out of its rule and allows more, or an `allow` lets one leave the sandbox | Only characters that mean nothing special in any tool's rules. No `allow` goes to Codex or Antigravity. | Mitigated |
 | An `allow` covers more than it seems to | Shells, and programs that start others, are refused unless what they run follows | Partly |
 | asink removes or loosens a rule of yours | A record says which are asink's. Without it, all are yours. | Partly |
+| A project's settings make Qwen Code skip each `ask` of yours, with `"approvalMode": "yolo"` | An `ask` is an error there. A hook that answers "ask" didn't hold, since the same settings can switch hooks off. A `deny` held in that mode. | Mitigated |
 | A tool ignores a rule that asink reports as set | `check` compares files, not what a tool does: see [the known cases](../permissions.md#limits-of-permissions) | Partly |
 
 ### Programs asink runs (B5)
@@ -191,7 +192,7 @@ Only the maintainer accepts a risk. One that says "Not yet" is only proposed. "T
 | A project's environment can take over asink's Python in a home hook | By then the tool trusts the project, which can run its own hooks anyway. asink starts it with `-I`, which stops most. | Maintainer, 2026-12-23 | A tool applies a project's variables before you trust it, or while its hooks stay off |
 | A project's settings can switch your hooks off, without the tool saying so | The switch is the tool's, and a hook can't report that it didn't run | Maintainer, 2026-12-23 | A tool lets your own settings win, or hooks start in projects |
 | The same in Qwen Code, with `disableAllHooks` in the folder you start it in (OM4) | As in Claude Code. `sync` and `check` print a note. | Maintainer, 2027-01-01, for now | The maintainer wants to look at it again. Also as there. |
-| `--yolo` in Qwen Code skips each `ask` of yours (OM3) | You chose that mode, and a `deny` still holds. The docs say so. | Maintainer, 2027-01-01 | Qwen Code lets an `ask` hold there |
+| A project's `.env` or settings can start Qwen Code in its safe mode, which drops your rules. A `deny` of yours then only asks, and with your `--yolo`, the command runs (OM11) | The switches, `QWEN_CODE_SAFE_MODE` and `QWEN_CODE_SIMPLE`, are the tool's, and no setting at home stopped all the ways to set them. The docs say to look for them first. | Not yet. Proposed on 2027-01-01. | Qwen Code ignores them from a project |
 | Codex before 0.173.0 lets a command through if asink can't start | It ignores the setting that blocks. asink warns. | Maintainer, 2026-12-23 | Few people use those versions |
 | Claude Code before 2.1.295 lets a command through if asink can't start | As for Codex | Maintainer, 2026-12-23 | Few people use those versions |
 | Antigravity lets a command through if asink can't start | It has no setting for it. The docs and `check` say so. | Maintainer, 2026-12-23 | Antigravity adds one |
