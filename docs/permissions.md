@@ -53,21 +53,21 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 | Gemini CLI | `~/.gemini/policies/asink.toml`, asink's own file | yes | yes |
 | Grok Build | None of its own: its Terminal UI reads Claude Code's | in the Terminal UI | in the Terminal UI, not the Agents Window |
 | Antigravity | `~/.gemini/antigravity-cli/settings.json`, beside your own rules | no | in the CLI, not the App |
-| OpenCode | None yet | no | no |
+| OpenCode | Version 1: `~/.opencode/plugins/asink-rules.js`, asink's own file. Version 2: `policies` in `~/.config/opencode/opencode.json` or `opencode.jsonc`, beside your own | no | yes |
 | Qwen Code | `~/.qwen/settings.json`, beside your own rules | yes | yes |
-| Kilo Code | None yet | no | no |
+| Kilo Code | `~/.kilo/plugins/asink-rules.js`, asink's own file | no | yes |
 | Pi | None yet | no | no |
-| oh-my-pi | None yet | no | no |
+| oh-my-pi | `bash.patterns` in `~/.omp/agent/config.yml`, before your own | no | yes |
 | Goose | None yet | no | no |
 | Hermes | None yet | no | no |
 
-- **`allow` doesn't go to Codex or Antigravity,** where it would also let the command run outside the sandbox. They may still ask, and `asink check --global` says so.
+- **`allow` doesn't go to Codex or Antigravity,** where it would also let the command run outside the sandbox, or to OpenCode, Kilo Code or oh-my-pi, where it could undo a stricter rule of yours. They may still ask, and `asink check --global` says so.
 - **`ask` and `deny` can't reach Grok Build's Agents Window or the Antigravity App.** So a section with either is an error for those tools until you list them in `partial`, or leave them out with `tools`. `asink check --global` reminds you of what you accepted.
-- **asink doesn't write rules for OpenCode, Kilo Code, Pi, oh-my-pi, Goose or Hermes yet.** So a section with `ask` or `deny` is an error there until you leave them out with `tools`. An `allow` is only a note.
+- **asink doesn't write rules for Pi, Goose or Hermes yet.** So a section with `ask` or `deny` is an error there until you leave them out with `tools`. An `allow` is only a note.
 - **Grok Build needs Claude Code in the same section,** since it reads Claude Code's file. For the same reason, rules that go only to Claude Code reach Grok Build's Terminal UI too.
 - **`ask` or `deny` for only `timeout`, `description`, `run_in_background` or `dangerouslyDisableSandbox` is an error in Claude Code.** They're also options of its own tool for commands, so the rule would limit other commands too. Add the next word, such as `timeout 60`, or leave Claude Code out with `tools`.
 - **Claude Code has a second tool for commands, PowerShell,** which you can turn on outside Windows too. `ask` and `deny` cover both tools everywhere, and `allow` covers PowerShell only on Windows.
-- These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `QWEN_HOME`, so a tool that does won't see the rules. `asink check --global` prints a note if one is set.
+- These are always the files in your home folder. asink doesn't follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `QWEN_HOME`, `XDG_CONFIG_HOME`, which moves OpenCode's, or oh-my-pi's `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR` and `OMP_PROFILE`, so a tool that does won't see the rules. `asink check --global` prints a note if one is set.
 
 ## Limits of permissions
 
@@ -81,6 +81,12 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 - **Antigravity: run `asink check --global` after you change a setting in it.** Its CLI follows these rules, and starting and quitting it leaves them in its settings file. We haven't tested what happens when the CLI saves a setting there itself, which may drop them. `check` finds missing rules, and `asink sync --global` puts them back. With no one there to answer, `ask` refuses the command.
 - **Qwen Code: `--yolo` skips every `ask`.** A `deny` still holds there.
 - **Qwen Code may still ask about a command you allowed,** if it writes files, such as `touch` or `mkdir`.
+- **OpenCode, Kilo Code and oh-my-pi: a project's settings can't loosen these rules.** Where a rule of yours or the project's is stricter, that one stays. They were tested in OpenCode 1.19.6 and 2.7.0, Kilo Code 7.11.3 and oh-my-pi 19.9.1, on macOS. Restart the tool after `asink sync --global`.
+- **OpenCode 1 and Kilo Code: your rules are in a plugin of asink's.** If the tool doesn't load it, they're off, and nothing says so. `--pure` does that. `asink check --global` finds a plugin that's missing or changed. Hooks there have [the same limit](hooks.md#opencode-kilo-code-oh-my-pi-and-goose).
+- **OpenCode 1 and Kilo Code: `--auto` skips every `ask`.** A `deny` still holds there. In OpenCode 2, both hold. If you answer a question with "always" in OpenCode 1 or Kilo Code, it means once, or a later `deny` would be lost.
+- **OpenCode misses a command with a variable before it,** such as `A=1 git push`.
+- **oh-my-pi: with an `ask` or `deny`, asink's plugin refuses its scripts,** since no rule sees what they run. [What that costs you](hooks.md#opencode-kilo-code-oh-my-pi-and-goose), and what a project's `.env` file can switch off, is the same as for hooks.
+- **oh-my-pi: asink changes your settings with its own command, `omp`,** so it has to be on your PATH. It keeps your comments, and may change the spaces in a line.
 - **Windows: not tested in any tool.** There, Antigravity gets a `regex:` rule. Try a rule with a harmless command before you count on it.
 
 ## What asink changes
@@ -88,9 +94,9 @@ To stop a program, deny the program itself, not a wrapper around it such as `noh
 - **Only in your home folder.** `[permissions.<name>]` in a project is an error, since a cloned repository could allow its own code to run without asking you.
 - **Only by hand.** A hook, or `asink watch`, never changes the rules. If they're out of date as a session starts, a hook tells you, in the tools that can show you a line.
 - **Only you can loosen them.** Without a terminal, or where a variable that an AI tool sets is found, such as `CLAUDECODE`, `sync` and `init` never add an `allow`, or take out or weaken an `ask` or `deny`. They make the stricter changes, say what they left as it was, and exit with 1. Run `asink sync --global` in a terminal of your own to finish. Like a deny, this catches mistakes. An AI that sets out to get around it can.
-- **Your own rules stay yours.** asink keeps a list of the rules it added in `~/.asink/permissions.json`, and takes out only those. A rule that was already there isn't on the list, so it stays even if you take it out of `agents.toml`. Don't delete the list: without it, asink takes every rule in Claude Code's, Antigravity's and Qwen Code's settings for yours, and removes none. `asink check --global` then lists those that look like its own, but only while `agents.toml` has a `[permissions.<name>]` section. So if the list is lost, run it before you delete the sections, then take out by hand the rules you don't want.
+- **Your own rules stay yours.** asink keeps a list of the rules it added in `~/.asink/permissions.json`, and takes out only those. A rule that was already there isn't on the list, so it stays even if you take it out of `agents.toml`. Don't delete the list: without it, asink takes every rule in your tools' settings for yours, and removes none. `asink check --global` then lists those that look like its own, but only while `agents.toml` has a `[permissions.<name>]` section. So if the list is lost, run it before you delete the sections, then take out by hand the rules you don't want.
 - **A rule you delete by hand comes back** at the next `asink sync --global`. Delete it in `~/.asink/agents.toml`.
-- **asink's own two files are only asink's.** If you edit one, asink stops with an error. Put your own rules in another file in the same folder.
+- **asink's own files are only asink's.** If you edit one, asink stops with an error. In Codex and Gemini CLI, put your own rules in another file in the same folder.
 - **A problem stops the permissions in every tool** before one is changed. Your agents, skills and MCP servers are still synced.
 
 To remove the rules, delete the sections and run `asink sync --global` in a terminal.

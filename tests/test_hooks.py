@@ -927,6 +927,8 @@ def test_the_docs_table_of_entries_is_what_sync_writes():
     for setting, (tool, _, closed) in hooks.GATES.items():
         files, _ = written.get(cli.TOOLS[tool][0], ([], None))
         written[cli.TOOLS[tool][0]] = [*files, f"`~/{paths.HOME_PATHS.get(setting, setting)}`"], bool(closed)
+    for path, (tool, _) in hooks.PLUGINS.items():
+        written[cli.TOOLS[tool][0]] = [*written.get(cli.TOOLS[tool][0], ([],))[0], f"`~/{path}`"], True
     assert {row.split(" | ")[0].strip("| "): (row.split(" | ")[1].removesuffix(", in a group of its own").split(" and "), "is blocked" in row) for row in rows} == written
 
 

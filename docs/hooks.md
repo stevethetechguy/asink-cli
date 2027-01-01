@@ -2,9 +2,9 @@
 
 [README](../README.md) · [Install](install.md) · [Agents](agents.md) · [Import](import.md) · [Packages](packages.md) · [Open models](open-models.md) · [Every project](global.md) · [Skills](skills.md) · [MCP servers](mcp-servers.md) · **Hooks** · [Permissions](permissions.md) · [Files](files.md) · [Commands](commands.md) · [Stability](stability.md)
 
-A hook is a script of yours that runs before the AI's shell commands, and can block one. Write it once, and asink runs it in Claude Code, Codex, Grok Build, Antigravity and Qwen Code, in every project. It needs macOS or Linux. On Windows, a `[hooks.<name>]` section is an error for now, and everything else asink does there still works.
+A hook is a script of yours that runs before the AI's shell commands, and can block one. Write it once, and asink runs it in Claude Code, Codex, Grok Build, Antigravity, OpenCode, Qwen Code, Kilo Code, oh-my-pi and Goose, in every project. It needs macOS or Linux. On Windows, a `[hooks.<name>]` section is an error for now, and everything else asink does there still works.
 
-A hook catches mistakes, such as an AI running `git push --force`. It isn't a security boundary. A project's own settings can switch your hooks off in Claude Code, Codex, Antigravity and Qwen Code, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the tool's own permissions and sandbox.
+A hook catches mistakes, such as an AI running `git push --force`. It isn't a security boundary. A project's own settings can switch your hooks off in Claude Code, Codex, Antigravity and Qwen Code, and its `.env` file in oh-my-pi, and the tool may not tell you. The AI can also get around a hook. In a project you don't trust, use the tool's own permissions and sandbox.
 
 If a project switches hooks off, run `asink sync --global` yourself after a change.
 
@@ -14,7 +14,9 @@ When you run `asink sync` or `asink check` yourself, asink looks at the folder y
 note   Claude Code: this project's .claude/settings.json switches your own hooks off
 ```
 
-The exit code stays the same. You get it only for a tool that has asink's hooks in your home folder. **No note doesn't mean your hooks are on.** asink doesn't see a setting given for one run, one an administrator makes, or every other case, and says nothing about a file it can't read safely. A note can be wrong too: Claude Code ignores a settings file with some other mistakes in it, which asink doesn't look for.
+It does the same for a `.env` file that can switch them off in oh-my-pi, [below](#opencode-kilo-code-oh-my-pi-and-goose).
+
+The exit code stays the same. You get it only for a tool that has asink's hooks in your home folder. **No note doesn't mean your hooks are on.** asink doesn't see a setting given for one run, one an administrator makes, or every other case, and says nothing about a file it can't read safely, unless it's a `.env`. A note can be wrong too: Claude Code ignores a settings file with some other mistakes in it, which asink doesn't look for.
 
 Hooks need `asink init --global` first, as in [Agents for every project](global.md). Then define one in `~/.asink/agents.toml`. In a project, `[hooks.<name>]` is an error, so a cloned project can't bring its own through asink.
 
@@ -56,8 +58,8 @@ asink sync --global      # adds an entry to each tool's settings
 | `event` | required | `before-tool`, the only one so far. |
 | `actions` | required | `["shell"]`, the only one so far. |
 | `run` | required | The program, then its arguments, as a list. There's no shell, so put a pipe or `&&` in a script. It runs in your home folder. |
-| `timeout` | optional | Seconds, from 1 to 590. Without it, 30. All the hooks for one tool can add up to 590. |
-| `tools` | optional | The tools that get the hook. Without it, every tool in `~/.asink/config.toml`. asink doesn't add hooks to Gemini CLI, OpenCode, Kilo Code, Pi, oh-my-pi, Goose or Hermes yet, so any of them is an error. If you use one, list the others here. |
+| `timeout` | optional | Seconds, from 1 to 590. Without it, 30. All the hooks for one tool can add up to 590. In oh-my-pi, they get 25 in all, whatever you write. |
+| `tools` | optional | The tools that get the hook. Without it, every tool in `~/.asink/config.toml`. asink doesn't add hooks to Gemini CLI, Pi or Hermes yet, so any of them is an error. If you use one, list the others here. |
 
 ## What a script gets, and what it can answer
 
@@ -95,11 +97,33 @@ asink runs only what you approved. If a hook changes, or a file in `~/.asink/hoo
 | Grok Build | `~/.grok/hooks/asink.json` and `~/.cursor/hooks.json` | The command is blocked |
 | Antigravity | `~/.gemini/config/hooks.json`, in a group of its own | The command goes ahead, and nothing says so |
 | Qwen Code | `~/.qwen/settings.json` | The command is blocked from 0.30.0, by its docs. Before that, it may go ahead |
+| OpenCode | `~/.opencode/plugins/asink-hooks.js` and `~/.config/opencode/plugins/asink-hooks.js` | The command is blocked |
+| Kilo Code | `~/.kilo/plugins/asink-hooks.js` | The command is blocked |
+| oh-my-pi | `~/.omp/asink/asink-hooks-*/index.js` | The command is blocked |
+| Goose | `~/.agents/plugins/asink-hooks-*/hooks/hooks.json` | The command is blocked |
 
 - **Codex relies on a setting its docs don't describe,** `onFailure`. It was last tested in Codex 0.180.0.
 - **Codex trusts a hook by its place in the file.** If you add one before asink's, or remove one, `sync` and `check` say so until you open `/hooks`, review asink's, and run `asink approve`.
 - **After you update Codex, open `/hooks`.** It can skip a hook you reviewed before, without telling you. `sync` and `check` warn you if your Codex is older than 0.173.0, your Claude Code older than 2.1.295, or your Qwen Code older than 0.30.0.
 - **Grok Build's Agents Window hasn't been tested.** Its Terminal UI has. Without `grok-build` in `~/.asink/config.toml`, asink's hooks don't run in Grok Build, though it reads Claude Code's settings.
+
+## OpenCode, Kilo Code, oh-my-pi and Goose
+
+These four run hooks only from a plugin, so asink writes one in your home folder. Each is a small file of asink's own, which starts asink before each shell command and blocks it unless asink says it may go on. They were tested in OpenCode 1.19.6 and 2.7.0, Kilo Code 7.11.3, oh-my-pi 19.9.1 and Goose 1.64.0, on macOS.
+
+- **Restart the tool after `asink sync --global`.** It loads plugins as it starts.
+- **If the tool doesn't load the plugin, every command goes through,** and OpenCode, Kilo Code and Goose say nothing. `--pure` does that in OpenCode 1 and Kilo Code, and `--no-extensions` in oh-my-pi. `asink check --global` finds a plugin that's missing, changed, or no longer on oh-my-pi's list, and can't see more.
+- **OpenCode has two files,** one for each of its versions. For version 2, asink also adds a policy to your `~/.config/opencode/opencode.json` or `opencode.jsonc`, so no project can keep the plugin from loading.
+- **The first start of OpenCode 1 after that can take a minute or more.** Once there's a plugin, it installs a package of its own in its folders first. Kilo Code does too, and was quicker.
+- **In oh-my-pi and Goose, the plugin has a random name,** shown as `*` here, since a project can switch off one whose name it knows. asink never prints it. Goose does, to the AI, when it blocks a command. If that name gets out, delete `~/.agents/plugins/asink-hooks-*/` and run `asink sync --global`, which makes up a new one.
+- **asink uses oh-my-pi's own command, `omp`,** to add its plugin and take it out. So it has to be on your PATH.
+- **oh-my-pi waits 30 seconds for a hook,** so asink blocks after 25.
+
+**What you lose in oh-my-pi, with a hook or an `ask` or `deny` rule there:** asink's plugin refuses `eval` and `debug`, and text that's typed into a program that's running, since those run commands that no hook or rule sees. With `eval` go its quick Python and JavaScript, and its browser, desktop and image helpers. The AI is told to write a script to a file and run it with the shell instead. In Goose, asink refuses only `execute_javascript`, part of its Code Mode. Without a hook or rule, nothing is refused.
+
+**A `.env` file in a project can switch everything of asink's off in oh-my-pi,** which reads it before your own settings. asink's plugin refuses every command where such a file moves your settings, and says which lines to take out. But with `PI_CONFIG_DIR`, `OMP_PROFILE` or `XDG_DATA_HOME` in it, oh-my-pi may not load the plugin at all, and says nothing. `asink sync` and `asink check` print a note if they see one in the folder you're in. In a project you don't trust, don't start oh-my-pi.
+
+**A project's own plugins run as you,** without a question, in all four. In a project you don't trust, they can do anything, so also switch a hook off.
 
 ## What a hook doesn't see
 
@@ -107,9 +131,10 @@ asink runs only what you approved. If a hook changes, or a file in `~/.asink/hoo
 - **A skill's `!` commands in Claude Code,** by its docs.
 - **Commands of Claude Code's Monitor tool before 2.1.314,** by its docs.
 - **The command that decides if a scheduled task runs in Qwen Code,** its `gate`, by its source.
+- **What Goose's AI does on your screen,** if you turn on its Computer Controller, which could type in a terminal window.
 
 ## Removing a hook
 
 Delete its section, then run `asink sync --global` and `asink approve` in a terminal. `sync` takes an entry out only in a terminal, and not where it finds a variable that an AI tool sets, so an AI doesn't do it by accident. Restart the sessions you have open, since they may keep the old entry.
 
-If asink is gone or broken and every command is blocked, take the entries out by hand: in each file in the table above, delete the `PreToolUse` or `preToolUse` entry whose command ends in `asink hook --global <tool> before-tool`.
+If asink is gone or broken and every command is blocked, take the entries out by hand: in each file in the table above, delete the `PreToolUse` or `preToolUse` entry whose command ends in `asink hook --global <tool> before-tool`. In OpenCode, Kilo Code and Goose, delete asink's file instead. In oh-my-pi, run `omp plugin list`, then `omp plugin uninstall` with the name that starts with `asink-hooks-`.

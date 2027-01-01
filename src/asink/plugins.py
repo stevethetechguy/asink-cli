@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 from pathlib import Path
 
 from .paths import _apply, _check_way, _command, _find_program, _read
@@ -138,6 +137,8 @@ def change(root: Path, rel: str, files: dict[str, str | None], relink: bool, wan
 
 def run_omp(root: Path, *args: str) -> str:
     """Run omp on your own settings, and return what it prints. What it says of an error isn't repeated, since it could hold your settings."""
+    import subprocess  # here, since asink hook loads this module before each command, and never runs omp
+
     program, name = _find_program("omp"), " ".join(args[:2])
     if program is None:
         raise ValueError(

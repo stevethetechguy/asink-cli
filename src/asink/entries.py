@@ -804,13 +804,13 @@ def report_gates(root: Path) -> tuple[list[str], bool]:
         problems.append(problem)
     lines = [escaped(f"ok     hook {hook.name}: {_described(hook)}") for hook in hooks]  # shown() would write ~/ before a path in what it runs
     goes = {_gate_tool(setting) for setting in gates if gates[setting].change != "removed"}
-    notes = [*([LIMITS] if hooks else []), *notes, *(GATE_NOTES[tool] for tool in GATE_NOTES if tool in goes)]
+    notes = [*notes, *(GATE_NOTES[tool] for tool in GATE_NOTES if tool in goes)]
     notes += [f"{name} is set, so {TOOLS[tool][0]} may use another folder, where it won't see asink's hook." for name, tool in moved_folders() if tool in goes & PLUGIN_TOOLS]
     codex = gates.get(".codex/hooks.json")
     if codex and codex.place and not codex.change:
         notes += _review_note(root, codex)
     notes += _old_tools(root, gates)
-    lines += [f"note   {shown(note, root)}" for note in notes] + [f"error  {shown(problem, root)}" for problem in problems]
+    lines += [f"note   {LIMITS}"] * bool(hooks) + [f"note   {shown(note, root)}" for note in notes] + [f"error  {shown(problem, root)}" for problem in problems]
     if hooks and not problems:
         one, count = len(hooks) == 1, len(files)
         lines.append(shown(f"ok     The {len(hooks)} hook{'' if one else 's'} and {count} file{'' if count == 1 else 's'} in {SCRIPTS}/ are the ones you approved.", root))

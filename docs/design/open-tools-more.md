@@ -1,6 +1,6 @@
 # MCP servers, permissions and hooks in the seven open-source tools
 
-A plan. Steps 1 to 3 are built: Qwen Code, and MCP servers in all but Hermes. **The maintainer decided on 2027-01-01 that nothing gets looser rules,** so the parts on permissions and hooks were tried again that day with hostile projects, and changed. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
+A plan. Steps 1 to 5 are built: Qwen Code, MCP servers in all but Hermes, hooks in Goose, and hooks and permissions in OpenCode, Kilo Code and oh-my-pi. What turned out different in steps 4 and 5 is in [its own part](#what-building-steps-4-and-5-changed). **The maintainer decided on 2027-01-01 that nothing gets looser rules,** so the parts on permissions and hooks were tried again that day with hostile projects, and changed. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
 
 | Tool | Tested here | asink 1.5.0 was tested on |
 |---|---|---|
@@ -115,11 +115,11 @@ An empty cell wasn't tried.
 | | How asink's hook gets in | Blocks on exit 2 | On a crash, or if asink can't start | On a timeout | A project's settings can switch it off |
 |---|---|---|---|---|---|
 | Qwen Code | `PreToolUse` in `settings.json`, `"onFailure": "block"` | Yes (T) | Blocks (T) | Blocks (T) | `disableAllHooks` (T). Accepted for now (OM4). |
-| Goose | `hooks/hooks.json` in asink's own plugin, `"on_failure": "block"` | Yes (T) | Blocks (T: a crash) | Blocks (T) | `disabledPlugins`, or a plugin of its own named `asink` (T). Accepted for now (OM4). |
-| OpenCode 1 | `~/.opencode/plugins/asink.js` | Yes (T) | Blocks (T) | The plugin sets it | No (T) |
-| OpenCode 2 | `~/.config/opencode/plugins/asink.js` | Yes (T) | Blocks (T) | The plugin sets it | No (T). `"-*"` stops OpenCode itself. |
-| Kilo Code | `~/.kilo/plugins/asink.js` | Yes (T) | Blocks (T) | The plugin sets it | No (T) |
-| oh-my-pi | A package, linked with `omp plugin link` | Yes (T) | Blocks (T: a crash) | Blocks at 30 seconds (T) | Only with `PI_CONFIG_DIR` in `.env` (T) |
+| Goose | `hooks/hooks.json` in asink's own plugin, `"on_failure": "block"` | Yes (T) | Blocks (T: a crash) | Blocks (T) | No, with a random name (T). With one it knew, `disabledPlugins`, or a plugin of its own named `asink` (T). |
+| OpenCode 1 | `~/.opencode/plugins/asink-hooks.js` | Yes (T) | Blocks (T) | The plugin sets it | No (T) |
+| OpenCode 2 | `~/.config/opencode/plugins/asink-hooks.js` | Yes (T) | Blocks (T) | The plugin sets it | No (T). `"-*"` stops OpenCode itself. |
+| Kilo Code | `~/.kilo/plugins/asink-hooks.js` | Yes (T) | Blocks (T) | The plugin sets it | No (T) |
+| oh-my-pi | A package, linked with `omp plugin link` | Yes (T) | Blocks (T: a crash) | Blocks at 30 seconds (T) | Only with `PI_CONFIG_DIR`, `OMP_PROFILE` or `XDG_DATA_HOME` in `.env` (T) |
 | Pi | An extension in `extensions/asink.js` | Yes (T) | Blocks (T: a crash) | The plugin sets it | Four ways tried, none did (T) |
 | Hermes | asink's plugin there, which gets a second part | Yes (T) | Blocks (T: a crash) | Blocks at 30 seconds (T) | No (T) |
 
@@ -130,16 +130,17 @@ In asink's own agent as a subagent, the hook held in all but Pi (T).
 
 ### The small plugins
 
-For OpenCode, Kilo Code, oh-my-pi and Pi, asink writes JavaScript (OM2). For each shell command, a plugin starts asink, gives it the command, and blocks on any answer but exit 0. The one for OpenCode 1 and Kilo Code also holds your `ask` and `deny` rules.
+For OpenCode, Kilo Code, oh-my-pi and Pi, asink writes JavaScript (OM2). For each shell command, a plugin starts asink, gives it the command, and blocks on any answer but exit 0. A second one for OpenCode 1 and Kilo Code holds your `ask` and `deny` rules.
 
 | File | For | Lines |
 |---|---|---|
-| The rules and the hook | OpenCode 1 and Kilo Code | 46 |
-| The hook | OpenCode 2 | 21 |
-| The hook, and no scripts | oh-my-pi. Pi gets the same way in (T), in step 7. | 17 |
+| The rules | OpenCode 1 and Kilo Code | 46 |
+| The hook | The same two | 23 |
+| The hook | OpenCode 2 | 23 |
+| The hook, and no scripts | oh-my-pi. Pi gets the same way in (T), in step 7. | 36 |
 
 - **Two files for OpenCode,** since version 2 doesn't read `~/.opencode/plugins/`, and version 1 reads both folders. Each file does nothing in the other version, and the hook ran once in each (T).
-- **A random name** in OpenCode 2 and oh-my-pi, such as `asink-7f3a9c`, since a project can switch off a plugin whose name it knows. asink makes it up once and reads it back from its own file. OpenCode 2 also gets a policy that allows `plugin.use` for that file, before yours, or a project's policy could switch it off (T).
+- **A random name** in OpenCode 2, oh-my-pi and Goose, such as `asink-7f3a9c`, since a project can switch off a plugin whose name it knows. asink makes it up once and reads it back from its own file. OpenCode 2 also gets a policy that allows `plugin.use` for that file, after yours, or a project's policy could switch it off (T).
 - **A package in oh-my-pi, not a file in `extensions/`.** There a project switched it off in three ways: its own settings, `disabledProviders`, and a file with the same name (T).
 - **It's asink's file,** with its usual comment and fingerprint. A file of yours with that name is an error.
 - **It names asink's Python in full,** so nothing in a project's `PATH` takes its place.
@@ -189,14 +190,32 @@ Lines are estimates, without tests and docs.
 | 1, built | **Qwen Code, all three.** Its forms are nearly Claude Code's, so it's mostly rows in tables. | 70 |
 | 2, built | **MCP servers in oh-my-pi, Pi and Goose.** Files in plain JSON. | 80 |
 | 3, built | **MCP servers in OpenCode and Kilo Code,** with the editor for JSON with comments, which Qwen Code then uses too | 150 |
-| 4 | **Hooks in Goose, OpenCode, Kilo Code and oh-my-pi,** with the plugins, their random names, and scripts refused in oh-my-pi | 190 |
-| 5 | **Permissions in OpenCode, Kilo Code and oh-my-pi.** In OpenCode 1 and Kilo Code they go in the plugin of step 4, so this can't come first. | 120 |
+| 4, built | **Hooks in Goose, OpenCode, Kilo Code and oh-my-pi,** with the plugins, their random names, and scripts refused in oh-my-pi | 190 |
+| 5, built | **Permissions in OpenCode, Kilo Code and oh-my-pi.** In OpenCode 1 and Kilo Code they go in a plugin, as in step 4. | 120 |
 | 6 | **Hermes:** servers, `deny`, the hook in its plugin, and scripts refused | 140 |
 | 7 | **Hooks in Pi,** if its subagents can be held | 40 |
 
-Each can be released by itself, in this order. Steps 4 to 7 were 430 lines and are now 490: no order of rules and no `partial`, but a second plugin, the random names and the scripts.
+Each can be released by itself, in this order. Steps 4 to 7 were 430 lines and then 490: no order of rules and no `partial`, but a second plugin, the random names and the scripts.
 
-**In step 4, also try a random name for Goose's plugin.** It may close OM4 there, as it did in OpenCode 2 and oh-my-pi.
+**A random name for Goose's plugin closes OM4 there** (T). With its exact name in `disabledPlugins`, the hook was off. With every guess at it, and with plugins of a similar name, it held.
+
+### What building steps 4 and 5 changed
+
+Tried on 2027-01-01 with asink's real output, in the versions above.
+
+- **Two plugins in OpenCode 1 and Kilo Code, not one:** `asink-hooks.js` and `asink-rules.js`. You approve hooks and not rules, and each can be there without the other. So can each of two packages in oh-my-pi.
+- **The key `bas?` could be taken.** A project that has it already kept it in its place, so its own `bash` after it won. asink's plugin then uses `bas?*`, and so on (T).
+- **asink's policy for its plugin in OpenCode 2 goes after yours, not before,** since the last one that fits wins.
+- **oh-my-pi reads more files than `.env`.** Installed with npm or Bun, it also reads `.env.local`, and `.env` with a mode, such as `.env.development`. `PI_CONFIG_FILES` in `.env.local` loosened the rules (T). The plugin now looks in all of them, and refuses every command if it can't read one.
+- **Three more names in such a file get past asink's plugin in oh-my-pi:** `OMP_PROFILE` (T) and `PI_PROFILE` (S), if that profile can reach a model, and `XDG_DATA_HOME` (T). With the last, the rules for the shell hold. They're part of OM7 now, and `check` looks for each.
+- **`PI_SHELL_PREFIX` there** runs a program of the project's before each command that's allowed (T). That's in OM9.
+- **The variables of such a file don't reach asink's Python,** since one could choose what code it loads.
+- **`proc://` with a `?` or `#` in it** got past the first pattern for text to a running program. Only the exact `kill` and `mode` get through now.
+- **Goose's Code Mode** ran a command that the hook didn't see, and the AI can switch it on by itself (T). asink refuses its `execute_javascript`. `automation_script` is gone in 1.64.0. `computer_control` isn't refused.
+- **Goose takes `{}` for a hook that failed,** and blocks (T). So asink prints nothing there when it has nothing to say.
+- **Goose shows the plugin's random name to the AI** as it blocks (T). That's a risk of its own in the [threat model](THREAT-MODEL.md).
+- **A project's own plugin runs unasked in OpenCode 2 and Goose too** (T). OM9 names them now.
+- **The first start of OpenCode 1** with a plugin took 99 seconds, and 73 without a network, since it installs a package first. Then the plugin held (T).
 
 ## What changes in the code
 
@@ -206,7 +225,7 @@ Each can be released by itself, in this order. Steps 4 to 7 were 430 lines and a
 | `permissions.py` | Rows in `SETTINGS`, and none in `GAPS`. OpenCode 2's `policies`. Two lists that go through a tool's own command. The rules for the plugin of OpenCode 1 and Kilo Code. |
 | `hooks.py` | Rows in `GATES`, `SHELL_TOOLS` and `GATE_NOTES`. An answer that's only exit 2 and a reason. A `note` on what oh-my-pi and Hermes lose. |
 | `entries.py` | asink's own files: the plugins, and Goose's three. The random name, and `omp plugin link`. Each new switch in `switched_off`. |
-| `plugins/*.js`, new | The three files above, with places for asink's Python, the rules and the name |
+| `plugins.py` and `js/*.js`, new | The files above, with places for asink's Python, the rules and the name |
 | `hermes-plugin/` | The hook, the tools it refuses, a line in `plugin.yaml`, and its version |
 
 ## Tests to write
@@ -237,32 +256,29 @@ On 2027-01-01.
 | OM1 | May a project loosen an `ask` or `deny` in OpenCode and Kilo Code, if you write `partial`? | **No.** No loosened rules: aligned and restricted. | Rules hold against a project's settings in all three. No `partial`. |
 | OM2 | May asink write JavaScript that runs inside four tools? | Yes | It now holds rules too, in OpenCode 1 and Kilo Code |
 | OM3 | `--yolo` in Qwen Code, and `--auto` in OpenCode and Kilo Code, skip `ask` | Accepted. `deny` holds. | In OpenCode 2 `ask` holds as well |
-| OM4 | A project can switch hooks off in Qwen Code, Goose, OpenCode 2 and oh-my-pi | Accepted for now, to look at again | Closed in OpenCode 2, and in oh-my-pi but for `.env`. Left in Qwen Code and Goose. |
+| OM4 | A project can switch hooks off in Qwen Code, Goose, OpenCode 2 and oh-my-pi | Accepted for now, to look at again | Closed in OpenCode 2 and Goose, and in oh-my-pi but for `.env`. Left in Qwen Code. |
 | OM5 | Scripts in oh-my-pi and Hermes get past hooks and rules | Try to avoid it | Refused, with what that costs above |
 | OM6 | May asink run `omp` and `hermes` to change their settings? | Yes | |
 
 ## Risks that are left
 
-None of these is accepted. Only the maintainer can.
+None of these is accepted. Only the maintainer can. The [threat model](THREAT-MODEL.md) has them as they are since steps 4 and 5 were built.
 
 | # | Proposed risk | Why asink can't close it |
 |---|---|---|
-| OM7 | In oh-my-pi, `PI_CONFIG_DIR` in a project's `.env` switches off your rules and hooks, without a word | oh-my-pi reads that file before it knows where your settings are. `check` can look for it in the folder you're in. |
+| OM7 | In oh-my-pi, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE` or `XDG_DATA_HOME` in a project's `.env` switches off your hooks, and all but the last your rules, without a word | oh-my-pi reads that file before it knows where your settings are. `check` can look for it in the folder you're in. |
 | OM8 | `--pure` in OpenCode 1 and Kilo Code, and `--no-extensions` in oh-my-pi, switch asink's plugin off. In the first two, your `deny` then doesn't hold (T: `--pure`). | You type it yourself. It means "no plugins". |
-| OM9 | A project's own plugin code runs as you, without a question, in OpenCode 1, Kilo Code and oh-my-pi. It can do anything, so also undo a rule. | Opening such a project there is already running its code. The plugins that only took the rules out, asink's still beat. |
+| OM9 | A project's own plugin code runs as you, without a question, in OpenCode 1 and 2, Kilo Code, oh-my-pi and Goose. It can do anything, so also undo a rule. | Opening such a project there is already running its code. The plugins that only took the rules out, asink's still beat. |
 | OM10 | If a new version stops loading asink's plugin, your rules in OpenCode 1 and Kilo Code are off, without a word | The plugin can't say that it didn't run. The trials before each release would show it, and not before. |
 
 ## Not tested
 
 - Windows and Linux, a real model, and the tools' own screens: every run was without a person. Only in OpenCode 1 and Kilo Code was a question answered, through their server.
 - The desktop apps and editor extensions of OpenCode, Kilo Code, Goose and Hermes.
-- asink's own code for steps 4 to 7, which doesn't exist yet. The hook was a script that gives asink's answers. Steps 1 to 3 were tried with asink's real output.
+- asink's own code for steps 6 and 7, which doesn't exist yet. There, the hook was a script that gives asink's answers. Steps 1 to 5 were tried with asink's real output.
 - A malformed server in Hermes.
-- A missing program from Goose, and from oh-my-pi's plugin. In Qwen Code, OpenCode 1 and 2, and Kilo Code it blocks (T). A plugin that doesn't load in Kilo Code.
-- `--auto` in OpenCode 1 and Kilo Code, since the rules moved into the plugin.
-- Taking oh-my-pi's package out again with its own command. A second sync over it.
-- `computer_use` in Hermes, which could type in a terminal window, and scheduled jobs there that start a session. `attach` and the rest of `debug` in oh-my-pi.
-- Scripts in Goose, such as its `automation_script`, and in Qwen Code and Pi. Nobody looked for them.
+- `computer_use` in Hermes, which could type in a terminal window, and scheduled jobs there that start a session. `vibe_*` and `security_scan` in oh-my-pi, and OpenCode 2's `automation_create` with the file asink writes: that was tried with the trial's plugin, and in Node.
+- Scripts in Qwen Code and Pi. Nobody looked for them.
 - An `ask` in Hermes. Its plugins can ask for an approval (S), so it may be possible there too.
 - `monitor` in Qwen Code.
 - In the three newer tools: agents with a model, copies at home in OpenCode and oh-my-pi, skills, and Qwen Code's sync after an edit.
