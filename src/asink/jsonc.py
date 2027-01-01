@@ -13,7 +13,8 @@ from difflib import SequenceMatcher
 FOLDERS = {".qwen": False, ".config/opencode": True, ".config/kilo": True}
 
 SPACE = " \t\r\n"
-SKIPPED = re.compile(r"(?:[ \t\r\n]++|//[^\r\n]*+|/\*(?s:.*?)\*/)*+")
+# A // comment with a \r alone in it is an error: to Qwen Code it goes on after that, and to the others it ends there.
+SKIPPED = re.compile(r"(?:[ \t\r\n]++|//[^\r\n]*+(?!\r(?!\n))|/\*(?s:.*?)\*/)*+")
 TOKEN = re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*+"|-?\d[\d.eE+-]*+|true|false|null|[{\[]')
 LAST_THERE = re.compile(r"[ \t]*(?=[\r\n}\]])")  # nothing more on the line, or in the object or list
 

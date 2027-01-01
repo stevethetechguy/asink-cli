@@ -63,6 +63,8 @@ def test_an_edit_changes_only_what_differs(text, wanted, changed):
     ("", 1, 1), ("// only\n", 2, 1), ("{", 1, 2), ('{"a": 1', 1, 8), ('{"a" 1}', 1, 6), ("{a: 1}", 1, 2), ("{'a': 1}", 1, 2), ('{"a": 1 "b": 2}', 1, 9), ("{1: 2}", 1, 2), ("[1 2]", 1, 4), ("[,]", 1, 2),
     ('{"a": 1} x', 1, 10), ("{} {}", 1, 4), ('{\n  "a": 01}', 2, 8), ('{"a": NaN}', 1, 7), ('{"a": "\n"}', 1, 7), (r'{"a": "\x"}', 1, 7), ("{} /* open", 1, 4), ("# no\n{}", 1, 1), ("\ufeff{}", 1, 1), ("[1, 2}", 1, 6),
     ('{\n  "a": 1, // c\n}', 3, 1), ("[1,]", 1, 4),  # only if a comma can't be there
+    # A lone \r ends such a comment in OpenCode, but not in Qwen Code, which would take in what's after it.
+    ('{\n  "a": 1 // c\r, "b": 2\n}', 2, 10), ("{} // c\r", 1, 4), ("// c\r\r\n{}", 1, 1),
 ])
 def test_text_it_cant_read_is_an_error_that_says_where(text, line, column):
     with pytest.raises(ValueError, match=f"^it goes wrong at line {line}, column {column}$"):
