@@ -281,9 +281,9 @@ On 2027-01-01.
 
 ## Risks that are left
 
-None of these is accepted. Only the maintainer can. The [threat model](THREAT-MODEL.md) has them as they are since steps 4 and 5 were built.
+The maintainer accepted all five on 2027-01-02, for now. The [threat model](THREAT-MODEL.md) has them as they are since steps 4 and 5 were built.
 
-| # | Proposed risk | Why asink can't close it |
+| # | Risk | Why asink can't close it |
 |---|---|---|
 | OM7 | In oh-my-pi, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE` or `XDG_DATA_HOME` in a project's `.env` switches off your hooks, and all but the last your rules, without a word | oh-my-pi reads that file before it knows where your settings are. `check` can look for it in the folder you're in. |
 | OM8 | `--pure` in OpenCode 1 and Kilo Code, and `--no-extensions` in oh-my-pi, switch asink's plugin off. In the first two, your `deny` then doesn't hold (T: `--pure`). | You type it yourself. It means "no plugins". |
