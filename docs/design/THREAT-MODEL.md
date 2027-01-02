@@ -150,11 +150,11 @@ Only `asink add` and `asink update` use the network for this, when you run them 
 
 ### Releases (B9)
 
-GitHub Actions is off here since 2026-12-28. Its workflows published the releases up to 1.1.0. Later ones are published by hand, from the maintainer's own computer.
+On GitHub, the tests run once a month. The `release` workflow published the releases up to 1.1.0, and now starts only by hand. Later ones are published from the maintainer's own computer.
 
 | Threat | What stops it | Status |
 |---|---|---|
-| A pull request publishes a release or reads a secret | Nothing in it runs on GitHub, and no PyPI token is stored there | Mitigated |
+| A pull request publishes a release or reads a secret | No workflow here starts for a pull request, and no PyPI token is stored on GitHub | Mitigated |
 | A pull request's code runs on the maintainer's computer, with the tests | None, but reading it first | Open |
 | A build tool turns hostile | `setuptools` is pinned to a version. A hostile one could still change the package unseen. | Partly |
 | The maintainer's GitHub or PyPI account is taken over | Release tags can't be moved or deleted. Someone in the account could still change `main`, or switch Actions on and publish. | Open |
@@ -265,7 +265,7 @@ Tests keep each of these, unless it says otherwise. The maintainer runs them on 
 
 - **One runtime dependency,** `questionary`, and what it needs, never loaded in a hook. Users get the newest version that fits, not the one in `uv.lock`.
 - **Links need the `git` you have.** asink doesn't install it, or check its version.
-- **The build** uses a pinned `setuptools`. The workflows pin their actions to commits, for when they run.
+- **The build** uses a pinned `setuptools`. The workflows pin their actions to commits.
 - **`main`** takes changes only through a pull request. It needs no second reviewer, since there's one maintainer.
 
 ## Deliberately not

@@ -31,7 +31,7 @@ How asink is put together, and why, is in [docs/design/ARCHITECTURE.md](docs/des
 
 `plugin/` is a Claude Code plugin that holds only a skill, `plugin/skills/asink/SKILL.md`. It tells an AI tool when to use asink, and how. `npx skills add stevethetechguy/asink-cli` installs the same file from `main`, so a change to it reaches people as soon as it's merged. Make one only in a release pull request, and read the whole file before you merge. In Anthropic's plugin directory, keep automatic publishing off, and publish each version by hand. Keep it the only `SKILL.md` in the repository, since `npx skills add` offers every one it finds. The package on PyPI doesn't include `plugin/`. Its tests are in `tests/test_plugin.py`, and `claude plugin validate plugin --strict` checks the plugin itself.
 
-Work on a branch, and open a pull request against `main`. GitHub Actions is switched off here, so nothing runs on GitHub. Run the tests yourself, on macOS and on Linux, with the oldest and the newest Python that asink supports. Say in the pull request what you ran, and what you couldn't, such as Windows.
+Work on a branch, and open a pull request against `main`. No tests run on GitHub for a pull request. Run them yourself, on Linux, with the oldest and the newest Python that asink supports, and say in the pull request what you ran. Once a month, the `monthly` workflow runs them on Linux, macOS and Windows, and opens an issue if any fail. It can also be started by hand, from the Actions tab.
 
 Before a release, `uv audit --locked` must find no known vulnerability in `uv.lock`. If it names a package, run `uv lock --upgrade-package <package>`, and open a separate pull request with the new `uv.lock`.
 
@@ -48,6 +48,6 @@ Before a release, `uv audit --locked` must find no known vulnerability in `uv.lo
    ```
 4. Once the plugin is in Anthropic's directory, publish the new version in its [developer portal](https://claude.ai/directory/manage).
 
-Up to 1.1.0, a workflow then ran the tests, built the package and published it. With GitHub Actions off, a tag publishes nothing.
+Up to 1.1.0, a workflow then ran the tests, built the package and published it. Now a tag publishes nothing by itself: releases are published by hand.
 
 Versions follow [Semantic Versioning](https://semver.org). [docs/stability.md](docs/stability.md) says what every 1.x keeps, and what may change in any release.
