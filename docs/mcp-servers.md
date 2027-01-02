@@ -24,7 +24,7 @@ Then run this in a terminal:
 asink sync --global
 ```
 
-It prints each server it adds, updates or removes, with what it runs. `asink init --global` does the same. `asink check --global` says what's out of date, and changes nothing.
+It prints each server it adds, updates or removes, with what it runs, and [asks you first](#asking-before-a-token-goes-somewhere-new) if one is sent a token. `asink init --global` does the same. `asink check --global` says what's out of date, and changes nothing.
 
 | Field | | |
 |---|---|---|
@@ -68,6 +68,22 @@ Write the name of a variable, never the secret itself. asink writes only that na
 - **Set the variable where you start the tool.** An app you open from the Dock may not have your shell's variables. A confusing 401 usually means the variable isn't set there. Claude Code and Grok Build then send its name, as in `${GITHUB_TOKEN}`. Codex leaves out the variable or header, and doesn't start a server whose `bearer` variable isn't set.
 - **Antigravity can't read variables from its settings.** `bearer` and `headers` are an error there, so leave Antigravity out with `tools`. `env` works only for variables that are set where you start Antigravity, and asink prints a note that says so.
 - **Claude Code sends some variables as empty** to remote servers, such as `ANTHROPIC_API_KEY` and `NPM_TOKEN`. Use another name for those.
+
+## Asking before a token goes somewhere new
+
+A server with `bearer` or `headers` gets a token from your environment, at the address in `url`. So before asink adds one, or changes its `url` or the variables it's sent, it shows you where the token would go, and asks:
+
+```console
+$ asink sync --global
+github will send GITHUB_TOKEN to https://mcp.example.com/github
+Before: https://mcp.other.example/github, with GITHUB_TOKEN
+Change it? [y/N]
+```
+
+- **Without a yes, that server stays as it was,** or stays out if it's new. Everything else is still synced, and asink exits with 1.
+- **Only you can say yes.** Without a terminal, or where a variable that an AI tool sets is found, such as `CLAUDECODE`, asink asks nothing, leaves the server as it was, and says which command to run yourself. This catches mistakes. An AI with a shell can get past it.
+- **It asks only about something new.** Removing a server, adding it to one more tool, or sending it less needs no question. Nor does a server with only `url`, or one with `command`, even with `env`: that's a program on your machine, so check it yourself.
+- **For a script of yours,** name each server: `asink sync --global --accept-server github`. Repeat the option for more than one. It accepts whatever address `~/.asink/agents.toml` has by then, and does nothing where an AI tool's variable is set.
 
 ## Limits
 

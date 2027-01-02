@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from asink import cli, mcp
+from asink import cli, hooks, mcp
 from asink.mcp import parse_servers
 
 GITHUB = "[mcp.github]\nurl = 'https://api.example.com/mcp/'\nbearer = 'GITHUB_TOKEN'\n"
@@ -76,6 +76,10 @@ def home(tmp_path, monkeypatch):
         return real(command, **options)
 
     monkeypatch.setattr(mcp.subprocess, "run", run)
+    monkeypatch.setattr(mcp, "_ask", lambda senders: [])  # a yes to every server, and nothing printed. The tests of asking undo it.
+    monkeypatch.setattr(mcp, "by_hand", lambda: True)
+    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
+        monkeypatch.delenv(mark, raising=False)
     return home
 
 
@@ -629,7 +633,7 @@ def test_a_name_in_the_record_that_asink_never_writes_goes_nowhere(home, capsys,
 
 def test_lines_about_servers_are_escaped_but_not_rewritten(home, monkeypatch, capsys):
     define(home)
-    monkeypatch.setattr(cli, "sync_servers", lambda root: (["added x: .config\x1b[2J\nasink: fake"], []))
+    monkeypatch.setattr(cli, "sync_servers", lambda root, **_: (["added x: .config\x1b[2J\nasink: fake"], []))
     assert run(capsys, "sync")[1] == "added x: .config\\x1b[2J\\nasink: fake\n"
 
 
@@ -1085,3 +1089,175 @@ def test_a_bad_server_never_stops_the_copies_of_agents_and_skills(home, capsys):
     assert code == 1 and "unknown field 'nope'" in err and all(copy.exists() for copy in copies)
     code, out, _ = run(capsys, "check")
     assert code == 1 and "ok     ~/.agents/skills: 1 skill" in out and "ok     The copies in each tool's folder are up to date." in out and "unknown field 'nope'" in out
+
+
+# Asking before a server is sent a variable somewhere new.
+
+ASK = mcp._ask
+MOVED = GITHUB.replace("api.example.com", "elsewhere.example.net")
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """What you answer, in turn, and what you were asked. One that isn't there is an error."""
+    given, asked = [], []
+    monkeypatch.setattr(mcp, "_ask", ASK)
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or given.pop(0))
+    return given, asked
+
+
+def test_a_new_server_with_a_variable_is_added_only_after_a_yes(home, capsys, answers):
+    given, asked = answers
+    define(home, GITHUB, tools=NOT_ANTIGRAVITY)
+    given.append("y")
+    code, out, err = run(capsys, "sync")
+    assert (code, err, asked) == (0, "", ["Add it? [y/N] "])
+    assert out.startswith("github will send GITHUB_TOKEN to https://api.example.com/mcp/\nadded MCP server github")  # before any change
+    assert sync(capsys) == ""  # and it's asked once
+
+
+@pytest.mark.parametrize("answer", ["", "n", "no", "yess"])
+def test_without_a_yes_a_server_stays_out_and_the_others_dont_wait(home, capsys, answers, answer):
+    given, _ = answers
+    define(home, GITHUB, PLAIN, OPEN, tools=NOT_ANTIGRAVITY)
+    given.append(answer)
+    code, out, err = run(capsys, "sync")
+    assert code == 1 and err == "asink: you didn't say yes to github, so asink didn't add or change it. Change ~/.asink/agents.toml, or run asink sync --global to be asked again.\n"
+    for rel in (".claude.json", ".codex/config.toml", *JSON_FILES[:2]):
+        assert servers_in(home, rel).keys() == {"plain", "open"}
+    assert "github" not in (home / mcp.RECORD).read_text()
+    given.append("yes")
+    assert run(capsys, "sync")[0] == 0 and "github" in servers_in(home, ".codex/config.toml")
+
+
+def test_no_more_input_is_a_no(home, monkeypatch, capsys, answers):
+    def ended(question):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", ended)
+    define(home, GITHUB, tools=NOT_ANTIGRAVITY)
+    assert run(capsys, "sync")[0] == 1 and not (home / ".cursor/mcp.json").exists()
+
+
+def test_ctrl_c_at_the_question_changes_nothing(home, monkeypatch, capsys, answers):
+    def stopped(question):
+        raise KeyboardInterrupt
+
+    define(home, PLAIN, tools=NOT_ANTIGRAVITY)
+    sync(capsys)
+    before = everything(home)
+    monkeypatch.setattr("builtins.input", stopped)
+    define(home, GITHUB, tools=NOT_ANTIGRAVITY)
+    assert run(capsys, "sync")[0] == 130
+    assert {path: text for path, text in everything(home).items() if path.name != "agents.toml"} == {path: text for path, text in before.items() if path.name != "agents.toml"}
+
+
+@pytest.mark.parametrize("before, after, lines", [
+    (GITHUB, MOVED, "github will send GITHUB_TOKEN to https://elsewhere.example.net/mcp/\nBefore: https://api.example.com/mcp/, with GITHUB_TOKEN\n"),
+    (GITHUB, GITHUB.replace("GITHUB_TOKEN", "OTHER"), "github will send OTHER to https://api.example.com/mcp/\nBefore: https://api.example.com/mcp/, with GITHUB_TOKEN\n"),
+    (SEARCH, SEARCH.replace("}", ", X-Org = 'ORG_KEY' }"), "search will send SEARCH_KEY and ORG_KEY to https://search.example.com/mcp\nBefore: https://search.example.com/mcp, with SEARCH_KEY\n"),
+    (OPEN, f"{OPEN}bearer = 'KEY'\n", "open will send KEY to https://open.example.com/mcp\nBefore: https://open.example.com/mcp\n"),
+    (PLAIN, GITHUB.replace("github", "plain"), "plain will send GITHUB_TOKEN to https://api.example.com/mcp/\nBefore: a program on your machine\n"),
+])
+def test_a_new_address_or_variable_is_asked_about_and_a_no_keeps_the_server_as_it_was(home, capsys, answers, before, after, lines):
+    given, asked = answers
+    define(home, before, tools=NOT_ANTIGRAVITY)
+    given.append("y")
+    run(capsys, "sync")
+    given[:], asked[:] = ["n"], []
+    there = everything(home)
+    define(home, after, tools=NOT_ANTIGRAVITY)
+    code, out, _ = run(capsys, "sync")
+    assert code == 1 and out.startswith(lines) and asked == ["Change it? [y/N] "]
+    source = home / ".asink/agents.toml"
+    assert {**everything(home), source: b""} == {**there, source: b""}  # the record too, so it's still asink's
+    given.append("y")
+    assert run(capsys, "sync")[0] == 0
+    define(home)
+    assert "removed MCP server" in sync(capsys)  # which needs no question
+
+
+def test_what_sends_nothing_new_is_never_asked_about(home, capsys, answers):
+    given, asked = answers
+    both = SEARCH.replace("}", ", X-Org = 'ORG_KEY' }")
+    define(home, both, FILES, PLAIN, OPEN, tools=("codex",))
+    given.append("y")
+    sync(capsys)
+    for servers, tools in [
+        ((both, FILES, PLAIN, OPEN), NOT_ANTIGRAVITY),  # more tools
+        ((both.replace("X-Org", "X-Team"), FILES, PLAIN, OPEN), NOT_ANTIGRAVITY),  # another header, with the same variable
+        ((SEARCH, FILES, PLAIN, OPEN), NOT_ANTIGRAVITY),  # one variable less
+        ((SEARCH, FILES.replace("npx", "other"), PLAIN, OPEN.replace("/mcp", "/other")), NOT_ANTIGRAVITY),  # no variable sent to an address
+        ((SEARCH,), ("gemini-cli",)),
+        ((), NOT_ANTIGRAVITY),
+    ]:
+        define(home, *servers, tools=tools)
+        assert sync(capsys)
+    assert asked == ["Add it? [y/N] "]
+
+
+def test_each_server_is_asked_about_by_itself(home, capsys, answers):
+    given, asked = answers
+    define(home, GITHUB, SEARCH, tools=NOT_ANTIGRAVITY)
+    given += ["n", "y"]
+    assert run(capsys, "sync")[0] == 1 and len(asked) == 2
+    assert servers_in(home, ".cursor/mcp.json").keys() == {"search"}
+
+
+def test_every_variable_is_named_in_the_question(home, capsys, answers):
+    answers[0].append("n")
+    names = [f"KEY_{letter}" for letter in "ABCDEFGHIJKLMNOP"]
+    define(home, f"[mcp.many]\nurl = 'https://many.example.com'\nheaders = {{ {', '.join(f'X-{name[-1]} = {name!r}' for name in names)} }}\n", tools=NOT_ANTIGRAVITY)
+    asked = run(capsys, "sync")[1].splitlines()[0]
+    assert all(name in asked for name in names)
+
+
+@pytest.mark.parametrize("mark", [None, *hooks.AI_MARKS])
+@pytest.mark.parametrize("command", ["sync", "init"])
+def test_without_a_terminal_or_for_an_ai_tool_a_server_with_a_variable_is_left_as_it_is(home, monkeypatch, capsys, answers, command, mark):
+    if mark:
+        monkeypatch.setenv(mark, "1")
+    else:
+        monkeypatch.setattr(mcp, "by_hand", lambda: False)
+    define(home, GITHUB, PLAIN, tools=NOT_ANTIGRAVITY)
+    code, _, err = run(capsys, command)
+    do = f"{mark} is set here, as an AI tool sets it for the commands it runs. Run asink sync --global yourself, in a terminal of your own." if mark else "Run asink sync --global in one."
+    assert code == 1 and answers[1] == []
+    assert ("asink asks you in a terminal before an MCP server is sent a variable at a new address, so it didn't add or change "
+            f"github, which would send GITHUB_TOKEN to https://api.example.com/mcp/. {do}") in err
+    assert servers_in(home, ".cursor/mcp.json").keys() == {"plain"}
+
+
+def test_a_problem_is_found_before_anything_is_asked(home, capsys, answers):
+    define(home, GITHUB, tools=NOT_ANTIGRAVITY)
+    write(home / ".cursor/mcp.json", '{"mcpServers": {"github": {"url": "https://mine.example.com"}}}')
+    assert run(capsys, "sync")[0] == 1 and answers[1] == []
+
+
+def test_a_script_accepts_a_server_by_name(home, monkeypatch, capsys, answers):
+    monkeypatch.setattr(mcp, "by_hand", lambda: False)
+    define(home, GITHUB, SEARCH, tools=NOT_ANTIGRAVITY)
+    code, _, err = run(capsys, "sync", "--accept-server", "github")
+    assert code == 1 and "search, which would send" in err and "github" not in err
+    assert servers_in(home, ".cursor/mcp.json").keys() == {"github"}
+    assert run(capsys, "sync", "--accept-server", "github", "--accept-server", "search")[0] == 0 and answers[1] == []
+
+
+def test_an_ai_tool_cant_accept_a_server(home, monkeypatch, capsys, answers):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    define(home, GITHUB, tools=NOT_ANTIGRAVITY)
+    code, _, err = run(capsys, "sync", "--accept-server", "github")
+    assert code == 1 and "CLAUDECODE is set here" in err and not (home / ".cursor/mcp.json").exists()
+
+
+def test_accepting_a_server_that_isnt_there_is_an_error(home, capsys):
+    define(home, GITHUB, tools=NOT_ANTIGRAVITY)
+    code, _, err = run(capsys, "sync", "--accept-server", "githib")
+    assert code == 1 and "--accept-server names githib, and there's no MCP server with that name" in err and not (home / ".cursor/mcp.json").exists()
+
+
+@pytest.mark.parametrize("command", [["sync"], ["sync", "--global", "--hook", "SessionStart"]])
+def test_accepting_a_server_goes_only_with_global_by_hand(home, capsys, command):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main([*command, "--accept-server", "github"])
+    assert stopped.value.code == 2
