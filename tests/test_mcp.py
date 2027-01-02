@@ -1157,6 +1157,7 @@ def test_ctrl_c_at_the_question_changes_nothing(home, monkeypatch, capsys, answe
     (GITHUB, GITHUB.replace("GITHUB_TOKEN", "OTHER"), "github will send OTHER to https://api.example.com/mcp/\nBefore: https://api.example.com/mcp/, with GITHUB_TOKEN\n"),
     (SEARCH, SEARCH.replace("}", ", X-Org = 'ORG_KEY' }"), "search will send SEARCH_KEY and ORG_KEY to https://search.example.com/mcp\nBefore: https://search.example.com/mcp, with SEARCH_KEY\n"),
     (OPEN, f"{OPEN}bearer = 'KEY'\n", "open will send KEY to https://open.example.com/mcp\nBefore: https://open.example.com/mcp\n"),
+    (PLAIN, GITHUB.replace("github", "plain"), "plain will send GITHUB_TOKEN to https://api.example.com/mcp/\nBefore: a program on your machine\n"),
 ])
 def test_a_new_address_or_variable_is_asked_about_and_a_no_keeps_the_server_as_it_was(home, capsys, answers, before, after, lines):
     given, asked = answers

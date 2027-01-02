@@ -446,7 +446,7 @@ def _new_senders(servers: list[Server], plans: dict[str, FilePlan], record: dict
             continue
         before = [_sent(entry) for entries in record.values() for entry in entries.get(server.name, [])]
         if {(server.url, name) for name in names} - {(url, name) for url, sent in before for name in sent}:
-            found[server.name] = server, dict.fromkeys(f"{url}{f', with {_every(sent)}' if sent else ''}" for url, sent in before if url)
+            found[server.name] = server, dict.fromkeys(f"{url}{f', with {_every(sent)}' if sent else ''}" if url else "a program on your machine" for url, sent in before)
     return found
 
 
