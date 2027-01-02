@@ -109,7 +109,7 @@ asink runs only what you approved. If a hook changes, or a file in `~/.asink/hoo
 
 ## OpenCode, Kilo Code, oh-my-pi and Goose
 
-These four run hooks only from a plugin, so asink writes one in your home folder. Each is a small file of asink's own, which starts asink before each shell command and blocks it unless asink says it may go on. They were tested in OpenCode 1.19.6 and 2.7.0, Kilo Code 7.11.3, oh-my-pi 19.9.1 and Goose 1.64.0, on macOS.
+These four run hooks only from a plugin, so asink writes one in your home folder. Each is a small file of asink's own, which starts asink before each shell command and blocks it unless asink says it may go on. They were tested in OpenCode 1.19.6 and 2.7.0, Kilo Code 7.11.3, oh-my-pi 19.9.1 and Goose 1.64.0, on macOS, and OpenCode 1.19.6 and Kilo Code on Linux too.
 
 - **Restart the tool after `asink sync --global`.** It loads plugins as it starts.
 - **If the tool doesn't load the plugin, every command goes through,** and OpenCode, Kilo Code and Goose say nothing. `--pure` does that in OpenCode 1 and Kilo Code, and `--no-extensions` in oh-my-pi. `asink check --global` finds a plugin that's missing, changed, or no longer on oh-my-pi's list, and can't see more.

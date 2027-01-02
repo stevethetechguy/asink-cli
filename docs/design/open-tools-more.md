@@ -1,6 +1,6 @@
 # MCP servers, permissions and hooks in the seven open-source tools
 
-A plan. Steps 1 to 5 are built: Qwen Code, MCP servers in all but Hermes, hooks in Goose, and hooks and permissions in OpenCode, Kilo Code and oh-my-pi. What turned out different in steps 4 and 5 is in [its own part](#what-building-steps-4-and-5-changed). **The maintainer decided on 2027-01-01 that nothing gets looser rules,** so the parts on permissions and hooks were tried again that day with hostile projects, and changed. Checked on 2027-01-01 with asink 1.5.0, on macOS only. **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
+A plan. Steps 1 to 5 are built: Qwen Code, MCP servers in all but Hermes, hooks in Goose, and hooks and permissions in OpenCode, Kilo Code and oh-my-pi. What turned out different in steps 4 and 5 is in [its own part](#what-building-steps-4-and-5-changed). **The maintainer decided on 2027-01-01 that nothing gets looser rules,** so the parts on permissions and hooks were tried again that day with hostile projects, and changed. Checked on 2027-01-01 with asink 1.5.0, on macOS, and since then in part [on Linux](#tried-on-linux). **(T)** is tested in the real tool with stand-ins for the model, the MCP servers and `asink hook`, **(S)** read in the source, **(D)** from the docs.
 
 | Tool | Tested here | asink 1.5.0 was tested on |
 |---|---|---|
@@ -293,7 +293,7 @@ None of these is accepted. Only the maintainer can. The [threat model](THREAT-MO
 
 ## Not tested
 
-- Windows and Linux, a real model, and the tools' own screens: every run was without a person. Only in OpenCode 1 and Kilo Code was a question answered, through their server.
+- Windows, Linux but for [what's below](#tried-on-linux), a real model, and the tools' own screens: every run was without a person. Only in OpenCode 1 and Kilo Code was a question answered, through their server.
 - The desktop apps and editor extensions of OpenCode, Kilo Code, Goose and Hermes.
 - asink's own code for steps 6 and 7, which doesn't exist yet. There, the hook was a script that gives asink's answers. Steps 1 to 5 were tried with asink's real output.
 - A malformed server in Hermes.
@@ -303,3 +303,10 @@ None of these is accepted. Only the maintainer can. The [threat model](THREAT-MO
 - `monitor` in Qwen Code.
 - In the three newer tools: agents with a model, copies at home in OpenCode and oh-my-pi, skills, and Qwen Code's sync after an edit.
 - In Pi, Goose and Hermes, the agent was written by hand in asink's form.
+
+## Tried on Linux
+
+On 2027-01-02, in OpenCode 1.19.6 and Kilo Code 7.11.3, with asink's real output from steps 4 and 5, a stand-in for the model, and a project whose settings allow every command and already have the key `bas?`.
+
+- **Both plugins loaded, and all three limits held:** the hook blocked its command, `npm publish` was denied, and `git push` asked. Without asink's files, all three commands ran.
+- **Not tried on Linux:** OpenCode 2, oh-my-pi, Goose and Qwen Code, MCP servers in any of them, subagents, and the other hostile projects.
