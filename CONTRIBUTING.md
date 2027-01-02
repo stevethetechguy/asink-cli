@@ -21,7 +21,7 @@ The code is in `src/asink/`. Each of these modules imports only from those above
 - `permissions.py`: the permissions in `~/.asink/agents.toml`: reading and checking them, and putting them in each tool's own rules. Its tests are in `tests/test_permissions.py`. Never try it against your real home folder.
 - `links.py`: for a package from a link, running your git under limits, and reading the package's files without checking anything out. Only `asink add` and `asink update` load it. Its tests are in `tests/test_links.py`. They need git, `openssl` and `sshd`, use only servers on your computer, and never your real git settings or `~/.ssh`.
 - `packages.py`: for `asink add` and `asink update`, reading a package's folder or its repository, showing its text and what changed, and copying it once you agree. Its tests, and those of what `source.py` does with packages, are in `tests/test_packages.py`.
-- `cli.py`: the commands, and working out and checking each tool's copies.
+- `cli.py`: the commands, and working out and checking each tool's copies. The tests of `asink check --json` are in `tests/test_check_json.py`. Give a new problem a code (`Coded`), from or added to the table in `docs/commands.md`, and a code never changes.
 
 It uses only the Python standard library and questionary, for the questions in `asink init`, `asink import`, `asink add` and `asink update`. Please don't add other dependencies. It also runs programs you may have: git for a package from a link, uv or pipx for `asink upgrade`, and the tools themselves for MCP servers and hooks.
 

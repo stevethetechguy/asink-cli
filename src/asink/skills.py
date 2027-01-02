@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from .paths import SKILL_COPIES, _apply, _command, _contents, _copy_folders, _from_home, _inside, _is_link, _message, _named, _real, _remove, _write
+from .paths import SKILL_COPIES, Coded, _apply, _command, _contents, _copy_folders, _from_home, _inside, _is_link, _message, _named, _real, _remove, _write, error_line
 from .source import CONFIG, CONFLICT_MARKER, NAME, SOURCE, WINDOWS_DEVICE, _read_source, hidden_characters, named_character, parse_sections, problems_in, refuse
 
 SKILLS = ".agents/skills"
@@ -83,7 +83,9 @@ def read_skills(root: Path) -> dict[str, Files]:
                 _check_skill(path.name, where, files)
                 skills[path.name] = files
         except ValueError as error:
-            problems.append(str(error))
+            # The file is the one the words start with, or else the skill's folder.
+            named = re.match(rf"{re.escape(where)}/[A-Za-z0-9_./~-]+", str(error))
+            problems.append(Coded(str(error), "skill-invalid", SKILLS if min(left) < 0 else named[0] if named else where))
             if min(left) < 0:
                 break
     refuse(problems)
@@ -309,24 +311,27 @@ def plan_skills(root: Path, tools: list[str]) -> dict[str, str | None]:
         changes |= {f"{where}/{rel}": _text(file[0]) for rel, file in wanted.items() if current.get(rel) != file}
     if links:
         one = len(links) == 1
-        raise ValueError(
+        raise ValueError(Coded(
             f"{', '.join(map(_named, links))} {'is a link' if one else 'are links'}, and asink puts its own copy there. Remove only the link{'' if one else 's'}, "
-            f"with no / after the name, and not what {'it leads' if one else 'they lead'} to, then run {_command(root, 'sync')}."
-        )
+            f"with no / after the name, and not what {'it leads' if one else 'they lead'} to, then run {_command(root, 'sync')}.",
+            "path-unsafe", places=[(rel, None) for rel in links],
+        ))
     if theirs:
         one = len(theirs) == 1
-        raise ValueError(
+        raise ValueError(Coded(
             f"{', '.join(map(_named, theirs))} {'is' if one else 'are'} not asink's, so asink won't overwrite {'it' if one else 'them'}. "
-            f"Rename the skill in {SKILLS}, or delete {'the one' if one else 'those'} in {SKILL_COPIES}, then run {_command(root, 'sync')}."
-        )
+            f"Rename the skill in {SKILLS}, or delete {'the one' if one else 'those'} in {SKILL_COPIES}, then run {_command(root, 'sync')}.",
+            "not-asinks", places=[(rel, None) for rel in theirs],
+        ))
     if edited:
         one = len(edited) == 1
         headers = [_header_in(where.rpartition("/")[2], _skill_file(root / where))[0] for where in edited]
         unfinished = any(header and header[2].startswith(UNFINISHED) for header in headers)
-        raise ValueError(
+        raise ValueError(Coded(
             f"{', '.join(map(_named, edited))} {'was' if one else 'were'} edited after asink wrote {'it' if one else 'them'}. "
-            f"{'Move any file of your own out first. ' if unfinished else ''}To keep the change{'' if one else 's'}, make {'it' if one else 'them'} in {SKILLS}. Then delete {'the copy' if one else 'those copies'} and run {_command(root, 'sync')}."
-        )
+            f"{'Move any file of your own out first. ' if unfinished else ''}To keep the change{'' if one else 's'}, make {'it' if one else 'them'} in {SKILLS}. Then delete {'the copy' if one else 'those copies'} and run {_command(root, 'sync')}.",
+            "edited-by-hand", places=[(rel, None) for rel in edited],
+        ))
     return changes
 
 
@@ -336,10 +341,10 @@ def _own_folder(root: Path, tools: list[str]) -> Path:
     folder = _inside(root, SKILL_COPIES)
     fix = f"Remove the link, or take [skills] out of {SOURCE}, then run {_command(root, 'sync')}."
     if _overlap(folder, _inside(root, SKILLS)):
-        raise ValueError(f"{SKILL_COPIES} and {SKILLS} lead to the same place through a link, so a copy would overwrite your skills. {fix}")
+        raise ValueError(Coded(f"{SKILL_COPIES} and {SKILLS} lead to the same place through a link, so a copy would overwrite your skills. {fix}", "path-unsafe", SKILL_COPIES))
     others = [_real(root / rel) for rel in (*_copy_folders(root, tools), ".asink")]  # plan() has checked where they lead
     if any(_overlap(folder, other) for other in others) or folder != _real(root) / SKILL_COPIES and not _only_skills(folder):
-        raise ValueError(f"{SKILL_COPIES} leads to {_named(_from_home(folder))}, which isn't a folder only for skills, through a link, so asink won't touch it. {fix}")
+        raise ValueError(Coded(f"{SKILL_COPIES} leads to {_named(_from_home(folder))}, which isn't a folder only for skills, through a link, so asink won't touch it. {fix}", "path-unsafe", SKILL_COPIES))
     return folder
 
 
@@ -587,7 +592,7 @@ def report_skills(root: Path, tools: list[str]) -> list[str]:
     try:
         skills = read_skills(root)
     except (OSError, ValueError) as error:
-        return [f"error  {problem}" for problem in problems_in(error)]
+        return [error_line(problem, "skill-invalid", SKILLS) for problem in problems_in(error)]
     return [f"ok     {SKILLS}: {len(skills)} skill{'' if len(skills) == 1 else 's'}"] + [
         f"note   {SKILLS}/{name}/{SKILL_FILE}: has $ARGUMENTS, which Claude Code and Grok Build's Terminal UI fill in. The other tools' docs don't mention it."
         for name, files in skills.items() if b"$ARGUMENTS" in files[SKILL_FILE][0]

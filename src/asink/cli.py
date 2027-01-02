@@ -24,8 +24,8 @@ from .importer import IMPORTED, Found, Original, added_text, check_same, find_ag
 from .mcp import report_servers, server_notice, sync_servers
 from .packages import Unchanged, _own_rows, _say, add_package, update_packages
 from .paths import (
-    FORMATS, PACKAGES, READS_CLAUDE, SKILL_COPIES, TOOLS, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
-    _from_home, _inside, _is_link, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, escaped,
+    FORMATS, PACKAGES, READS_CLAUDE, SKILL_COPIES, TOOLS, Coded, _apply, _at, _check_way, _command, _contents, _copy_folders, _copy_path, _find_program,
+    _from_home, _inside, _is_link, _message, _named, _read, _real, _short, _to_paste, _where, _whole, _windows_order, _write, check_version, error_line, escaped,
     find_root, formats_for, hook_files_for, is_home, leads_away, read_folders, shown,
 )
 from .permissions import permission_notice, report_permissions, sync_permissions
@@ -154,7 +154,7 @@ def _check_set_up(root: Path) -> None:
     for rel in (SOURCE, CONFIG):
         _inside(root, rel)  # an error if a link or permissions hide it
     fix = "To set up every project at once, run asink init --global. For one project, run asink init in it." if is_home(root) else "Run asink init here, or go to the project where you did."
-    raise ValueError(f"asink isn't set up in {_where(root)}. {fix}")
+    raise ValueError(Coded(f"asink isn't set up in {_where(root)}. {fix}", "not-set-up"))
 
 
 def plan(
@@ -205,7 +205,7 @@ def plan(
             if not skipped(folder, rel := f"{folder}/{path.name}") and (folder in used or _old_copy(root, folder, path)):
                 current[rel] = _read(path)
     writes = {rel: text for rel, text in wanted.items() if current.get(rel) != text}
-    needed, folded = _check_links(root, wanted), {rel.casefold(): rel for rel in wanted}
+    needed, folded = _check_links(root, wanted, agents), {rel.casefold(): rel for rel in wanted}
 
     def can_go(rel: str) -> bool:
         """Whether a file no longer wanted can go: not if a symlink makes it the only file of a copy that is
@@ -231,12 +231,13 @@ def plan(
     if theirs:  # such as your own agent with the same name, or a copy whose header was lost
         one = len(theirs) == 1
         packages = [f"{package} without {_and(names)}" for package, (_, names) in _by_package(agents, theirs).items() if package]
-        raise ValueError(
+        raise ValueError(Coded(
             f"{', '.join(map(_named, theirs))} {'has' if one else 'have'} no asink header, so asink won't overwrite {'it' if one else 'them'}. "
             + (f"Move or delete {'it' if one else 'them'}, then run {_command(root, 'import')} again." if originals else  # the agent may not be in agents.toml yet
                f"Move {'the file' if one else 'those files'} out, or take {_and(packages)}." if packages else
-               f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}.")
-        )
+               f"Rename the agent in {SOURCE}, take it out of there, or move {'the file' if one else 'those files'} out, then run {_command(root, 'sync')}."),
+            "not-asinks", places=_places(agents, theirs),
+        ))
     refuse(_check_older(root, older, wanted, needed, f"{_command(root, 'import')} again" if originals else _command(root, "sync")))
     edited = [rel for rel in [*writes, *stale] if generated(current.get(rel)) and edited_by_hand(current[rel])]
     if edited:
@@ -283,7 +284,13 @@ def _check_older(root: Path, older: list[tuple[str, str, str]], wanted: Collecti
             link = next((step for way in (rel, theirs) for step in reversed(_links_on(root, way)) if step not in _links_on(root, copy)), None)
         fix = f"Remove the link {_named(link)}" if link else "Move the file out"
         kind = "another folder of agents" if any(rel.rpartition("/")[0] in FORMATS[fmt].others for fmt in TOOLS[tool][1]) else "its older folder"
-        yield f"{TOOLS[tool][0]} may read {_named(rel)}, in {kind}, instead of asink's copy of that agent. {fix}, then run {again}."
+        yield Coded(f"{TOOLS[tool][0]} may read {_named(rel)}, in {kind}, instead of asink's copy of that agent. {fix}, then run {again}.", "file-hides-copy", rel, Path(rel).stem)
+
+
+def _places(agents: list[Agent], rels: Iterable[str]) -> list[tuple[str, str | None]]:
+    """Each of these copies, with the name of its agent, or None if that's gone."""
+    known = {agent.stem: agent.name for agent in agents}
+    return [(rel, known.get(Path(rel).stem.casefold())) for rel in rels]
 
 
 def _by_package(agents: list[Agent], rels: list[str]) -> dict[str, tuple[list[str], list[str]]]:
@@ -308,11 +315,12 @@ def _say_edited(root: Path, edited: list[str], agents: list[Agent], new: dict[st
         # The fingerprint doesn't say who edited it: you, a teammate, an AI or a formatter.
         if not package:
             sources = dict.fromkeys(LOCAL_SOURCE if Path(rel).stem.endswith(LOCAL) and not is_home(root) else SOURCE for rel in rels)
-            yield f"{start} {keep} {' and '.join(sources)}. Then delete {copies} and run {_command(root, 'sync')}."
+            yield Coded(f"{start} {keep} {' and '.join(sources)}. Then delete {copies} and run {_command(root, 'sync')}.", "edited-by-hand", places=_places(agents, rels))
             continue
-        yield (
+        yield Coded(
             f"{start} {"It's" if one else "They're"} from the package {package}. {keep} {replace(origins[package], rev='').short()}, delete {copies} and run {_command(root, 'update')}. "
-            f"If that package isn't yours, make {f'{names[0]} your own agent' if len(names) == 1 else 'them your own agents'}: {OWN_AGENT}"
+            f"If that package isn't yours, make {f'{names[0]} your own agent' if len(names) == 1 else 'them your own agents'}: {OWN_AGENT}",
+            "edited-by-hand", places=_places(agents, rels),
         )
 
 
@@ -324,7 +332,7 @@ def _old_packages(root: Path, new: dict[str, str | None]) -> dict[str, str | Non
     for name in sorted(old):
         if (text := package_text(root, name)) is not None:
             if text_sum(text) != lock[name].sum:
-                raise ValueError(f"{package_rel(name)} isn't as asink copied it, so asink won't remove it. Move it out or delete it, then run {_command(root, 'sync')}.")
+                raise ValueError(Coded(f"{package_rel(name)} isn't as asink copied it, so asink won't remove it. Move it out or delete it, then run {_command(root, 'sync')}.", "edited-by-hand", package_rel(name)))
             changes[package_rel(name)] = None
     return changes | {LOCK: lock_text({name: entry for name, entry in lock.items() if name in packages})} if old else {}
 
@@ -369,7 +377,7 @@ def _check_limits(root: Path, agents: list[Agent], tools: list[str], chosen: boo
         if (readers := [tool for tool in READS_CLAUDE if tool in unmet]) and "claude-code" in rest and "claude-code" in tools:
             without = "their own copies" if len(readers) > 1 else "its own copy"
             fix += f". Without {without}, {_and([TOOLS[tool][0] for tool in readers])} can still load {agent.name}'s Claude Code copy, without {'any of' if readers == ['goose'] else 'all'} its limits"
-        yield f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {reason}, so {agent.name} can't {limit} there. {fix[0].upper()}{fix[1:]}."
+        yield Coded(f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {reason}, so {agent.name} can't {limit} there. {fix[0].upper()}{fix[1:]}.", "limit-unenforced", LOCAL_SOURCE if agent.local else SOURCE, agent.name, "mcp" if only_mcp else "readonly" if agent.readonly else "can")
 
 
 def _refused(agent: Agent, tool: str, why: str, rest: list[str]) -> str:
@@ -381,10 +389,11 @@ def _refused(agent: Agent, tool: str, why: str, rest: list[str]) -> str:
     fixes = [] if agent.package else [change]  # you can't change a package's, only choose where it goes
     fixes += [f"leave {name} out with tools = {json.dumps(rest)}"] if rest else []
     fix = ", or ".join(fixes) or f"list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}"
-    return f"{LOCAL_SOURCE if agent.local else SOURCE}: [agents.{agent.name}]: {problem}. {fix[0].upper()}{fix[1:]}."
+    source = LOCAL_SOURCE if agent.local else SOURCE
+    return Coded(f"{source}: [agents.{agent.name}]: {problem}. {fix[0].upper()}{fix[1:]}.", "agent-refused", source, agent.name)
 
 
-def _check_links(root: Path, wanted: dict[str, str]) -> set[tuple[int, int, str]]:
+def _check_links(root: Path, wanted: dict[str, str], agents: list[Agent]) -> set[tuple[int, int, str]]:
     """An error if symlinks lead two copies that differ to one file, where each would replace the other.
     Returns each place a wanted copy's path goes through (_hops), where nothing may be removed."""
     needed, found = set(), {}
@@ -394,10 +403,11 @@ def _check_links(root: Path, wanted: dict[str, str]) -> set[tuple[int, int, str]
         needed.update(hops)
         other = found.setdefault(_folded(hops[-1]), rel)
         if wanted[other] != text:
-            raise ValueError(
+            raise ValueError(Coded(
                 f"{_named(other)} and {_named(rel)} lead to the same file{_joined(root, rel, other)}, but each needs a copy of its own. "
-                f"Remove the link, then run {_command(root, 'sync')}."
-            )
+                f"Remove the link, then run {_command(root, 'sync')}.",
+                "file-shared", places=_places(agents, [other, rel]),
+            ))
     return needed
 
 
@@ -437,10 +447,11 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                         continue
                     if owner != tool and (deep or found.parent == folder) and not any(_passed_over(root, fmt, folder, step) for step in (found, *found.parents)):
                         found = found.as_posix()
-                        raise ValueError(
+                        raise ValueError(Coded(
                             f"{TOOLS[tool][0]} would read {TOOLS[owner][0]}'s copy of {agent}, {_named(rel)}, as {_named(found)}{_joined(root, found, rel)}, "
-                            f"and may ignore its limits. Remove the link, then run {_command(root, 'sync')}."
-                        )
+                            f"and may ignore its limits. Remove the link, then run {_command(root, 'sync')}.",
+                            "limit-may-be-ignored", found, agent,
+                        ))
                 agent = names.get(real.name.casefold())
                 if agent and path.parent != written and place not in known and generated(_read(real)):
                     # The first link below the tool's folder. Never one above it, such as ~/.claude to your dotfiles, which holds far more, unless
@@ -451,10 +462,11 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
                         link = next((Path(step) for step in _links_on(root, path.as_posix())), None)
                     # Through a link, it may be another project's, which still updates it, so it's not for you to delete.
                     origin = f"elsewhere, through the link {_named(link.as_posix())}" if link else "but no longer updates"
-                    raise ValueError(
+                    raise ValueError(Coded(
                         f"{TOOLS[tool][0]} would read {_named(path.as_posix())}, a copy of {agent} that asink wrote {origin}, "
-                        f"which may not have its limits. {'Remove the link' if link else 'Delete it'}, then run {_command(root, 'sync')}."
-                    )
+                        f"which may not have its limits. {'Remove the link' if link else 'Delete it'}, then run {_command(root, 'sync')}.",
+                        "limit-may-be-ignored", path.as_posix(), agent,
+                    ))
                 if place in seen or not real.is_dir() or not deep and path != folder:
                     continue
                 seen.add(place)
@@ -470,10 +482,11 @@ def _check_reach(root: Path, tools: list[str], limited: dict[str, tuple[str, str
             if entries > MOST_ENTRIES:
                 if all(owner == tool for owner, _ in limited.values()):  # no other tool's copy to find, so your own files never stop a sync
                     break
-                raise ValueError(
+                raise ValueError(Coded(
                     f"{_named(folder.as_posix())} holds, or links to, more than {MOST_ENTRIES:,} files and folders, too many for asink to check that no link there "
-                    f"leads to another tool's copy of an agent with limits. Move some of them out, or remove a link in it that leads to so many, then run {_command(root, 'sync')}."
-                )
+                    f"leads to another tool's copy of an agent with limits. Move some of them out, or remove a link in it that leads to so many, then run {_command(root, 'sync')}.",
+                    "too-many", folder.as_posix(),
+                ))
 
 
 def _passed_over(root: Path, fmt: str, folder: Path, path: Path) -> bool:
@@ -569,11 +582,12 @@ def _no_stand_ins(root: Path) -> None:
             pass
     if found:
         one = len(found) == 1
-        raise ValueError(
+        raise ValueError(Coded(
             f"{', '.join(map(_named, found))} {'is' if one else 'are'} in the project. On Windows, cmd.exe, which Antigravity runs hooks through, and Codex and Qwen Code may, "
             f"runs a program named asink from the current folder before the asink on your PATH, so {'it' if one else 'they'} could run in asink's place. "
-            f"Rename or delete {'it' if one else 'them'}, then run {_command(root, 'sync')}."
-        )
+            f"Rename or delete {'it' if one else 'them'}, then run {_command(root, 'sync')}.",
+            "stand-in-program", places=[(rel, None) for rel in found],
+        ))
 
 
 def _stand_ins(windows: bool = os.name == "nt") -> set[str]:
@@ -587,7 +601,12 @@ def sync(root: Path) -> list[str]:
 
 
 def check(root: Path) -> list[str]:
-    return [f"{'should be removed' if text is None else 'out of date'}: {_named(rel)}" for rel, text in plan(root).items()]
+    changes = plan(root)
+    copied = {_copy_path(root, fmt, agent.stem): agent.name for agent in load_agents(root) for fmt in FORMATS}
+    return [
+        Coded(f"should be removed: {_named(rel)}", "should-be-removed", rel, copied.get(rel)) if text is None else
+        Coded(f"out of date: {_named(rel)}", "out-of-date", rel, copied.get(rel)) for rel, text in changes.items()
+    ]
 
 
 def _unused(root: Path) -> bool:
@@ -609,28 +628,28 @@ def report(root: Path) -> tuple[list[str], bool]:
     def ready(lines: list[str]) -> list[str]:
         return [shown(line, root) for line in lines]
 
-    def errors(error: Exception) -> list[str]:
-        return [f"error  {problem}" for problem in problems_in(error)]
+    def errors(error: Exception, file: str | None = None) -> list[str]:
+        return [error_line(problem, "other", file) for problem in problems_in(error)]
 
-    def status(describe: Callable[[], str]) -> list[str]:
+    def status(file: str, describe: Callable[[], str]) -> list[str]:
         try:
-            return [f"ok     {describe()}"]
+            return [f"ok     {file}: {describe()}"]
         except (OSError, ValueError) as error:
-            return errors(error)
+            return errors(error, file)
 
     lines = []
     try:
         _check_set_up(root)
     except ValueError as error:
-        return ready([f"error  {_message(error)}"]), False
+        return ready(errors(error)), False
     try:
         _no_stand_ins(root)  # whether or not asink's files are fine, since it's about what a hook runs
     except ValueError as error:
-        lines.append(f"error  {_message(error)}")
-    lines += status(lambda: f"{SOURCE}: {_count(read_agents(root), 'agent')}")
+        lines += errors(error)
+    lines += status(SOURCE, lambda: _count(read_agents(root), "agent"))
     if (root / LOCAL_SOURCE).is_file() and not is_home(root):
-        lines += status(lambda: f"{LOCAL_SOURCE}: {_count(read_agents(root, local=True), 'local agent')}")
-    lines += status(lambda: f"{CONFIG}: {', '.join(load_config(root))}")
+        lines += status(LOCAL_SOURCE, lambda: _count(read_agents(root, local=True), "local agent"))
+    lines += status(CONFIG, lambda: ", ".join(load_config(root)))
     if not any(line.startswith("error") for line in lines):
         lines += report_skills(root, load_config(root))
     if any(line.startswith("error") for line in lines):
@@ -650,10 +669,52 @@ def report(root: Path) -> tuple[list[str], bool]:
     gates, gates_ok = report_gates(root) if is_home(root) else ([], True)
     permissions, permissions_ok = report_permissions(root) if is_home(root) else ([], True)
     if problems:
-        copies = [*(f"error  {problem}" for problem in problems), f"       Run {_command(root, 'sync')} to update them."]
+        copies = [*(error_line(problem, "out-of-date") for problem in problems), f"       Run {_command(root, 'sync')} to update them."]
     else:
         copies = ["ok     The copies in each tool's folder are up to date."]
     return ready([*lines, *copies, *hooks]) + gates + ready(servers) + permissions, not problems and not hooks and gates_ok and servers_ok and permissions_ok
+
+
+def _could_read(root: Path) -> list[Agent]:
+    """The agents asink could read: all of them, or else your own in each file with nothing wrong in it. No agents if asink may not open the files."""
+    try:
+        _check_set_up(root)
+    except (OSError, ValueError):
+        return []
+    try:
+        return load_agents(root)
+    except (OSError, ValueError):
+        pass
+    agents = []
+    for local in (False,) if is_home(root) else (False, True):
+        try:
+            agents += read_agents(root, local)
+        except (OSError, ValueError):
+            continue
+    return agents
+
+
+def as_json(root: Path | None, lines: list[str], ok: bool) -> str:
+    """What asink check --json prints, from the lines report() gives. root is None if asink couldn't tell which project it's in."""
+    def placed(file: str | None) -> str | None:
+        """A problem's file, from root if it's in there, as most are."""
+        path = Path(file or "")
+        if root and path.is_absolute():
+            return path.relative_to(root).as_posix() if path.is_relative_to(root) else _from_home(path)
+        return file.removeprefix("~/") if file and root and is_home(root) else file
+
+    problems = [
+        {"code": line.code, "file": placed(file), "agent": agent, "field": line.field, "message": line.removeprefix("error  ")}
+        for line in lines if isinstance(line, Coded) for file, agent in line.places
+    ]
+    agents = [
+        {
+            "name": agent.name, "description": agent.description, "instructions": agent.instructions, "local": agent.local, "package": agent.package or None,
+            "readonly": agent.readonly, "can": agent.can, "mcp": agent.mcp, "model": agent.model, "tools": agent.tools or None,
+        }
+        for agent in (_could_read(root) if root else [])
+    ]
+    return json.dumps({"ok": ok, "root": root and _from_home(root), "problems": problems, "agents": agents}, indent=2)  # in ASCII, so nothing in it reaches your terminal
 
 
 def watch(root: Path, interval: float = 0.5, should_stop: Callable[[], bool] = lambda: False) -> None:
@@ -978,7 +1039,8 @@ Start here:
   sync      copy the agents in .asink/agents.toml into each tool's folder
 
 Also:
-  check     report on asink's files and copies, and exit 1 if anything is wrong
+  check     report on asink's files and copies, and exit 1 if anything is wrong.
+            With --json, as JSON for scripts
   watch     sync on every change to .asink/agents.toml, or to a skill it copies
   add       choose agents from a git repository or a folder, and copy them into
             .asink/. It asks before it changes anything
@@ -1020,7 +1082,9 @@ def main(argv: list[str] | None = None) -> int:
     init_command.add_argument("--tools", metavar="NAMES", help=f"comma-separated, instead of checkboxes: {','.join(TOOLS)}")
     sync_command = commands.add_parser("sync", parents=[home])
     sync_command.add_argument("--hook", metavar="EVENT", help="for the tools' hooks, with the tool's event or antigravity: print nothing, or a problem as JSON for the AI and you, and exit 0")
-    for name in ("import", "check", "watch", "approve", "help"):
+    check_command = commands.add_parser("check", parents=[home])
+    check_command.add_argument("--json", action="store_true", help="print the result as JSON, for scripts: ok, the problems, each with a code, and the agents")
+    for name in ("import", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
     add_command = commands.add_parser("add", parents=[home])
     add_command.add_argument("folder", metavar="LINK_OR_FOLDER", help="where the agents are: a git repository's address, such as https://github.com/you/my-agents, or a folder, such as ../my-agents")
@@ -1039,12 +1103,16 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, "hook", None):
             print(hook_reply(args.hook, error))
             return 0
+        if getattr(args, "json", False):  # before there's a report, so this is all of it
+            print(as_json(root, [error_line(problem, "other") for problem in problems_in(error)], False))
+            return 1
         if args.command in ("add", "update"):  # it can have a package's words in it
             _say(f"asink: {error}", sys.stderr, command, rows)
         else:
             print(*_own_rows(f"asink: {error}"), sep="\n ", file=sys.stderr)
         return 1
 
+    root = None
     try:
         check_version()
     except ValueError as error:
@@ -1080,7 +1148,6 @@ def main(argv: list[str] | None = None) -> int:
             failed(ValueError(problem))
         return 1 if problems or wrong or refused else 0
 
-    root = None
     try:
         # approve is for the hooks in your home folder, the only place they can go for now, so it needs no --global.
         root = Path.home() if getattr(args, "home", False) or args.command == "approve" else find_root(Path.cwd())
@@ -1088,6 +1155,9 @@ def main(argv: list[str] | None = None) -> int:
             _check_set_up(root)
         if args.command == "check":
             lines, ok = report(root)
+            if args.json:
+                print(as_json(root, lines, ok))
+                return 0 if ok else 1
             print("\n".join("\n ".join(_own_rows(line)) for line in [*lines, *(f"note   {note}" for note in switched_off())]))  # which leaves ok as it is
             if not ok:
                 return 1
@@ -1156,6 +1226,8 @@ def main(argv: list[str] | None = None) -> int:
             if len(problems) > MOST_TOLD:
                 problems[MOST_TOLD:] = [f"There are more problems. Run {_command(root, 'check')} to see them."]
             return failed(ValueError("\n".join(problems)))
+        if getattr(args, "json", False):
+            return failed(Problems(problems))
         for problem in problems:
             failed(ValueError(problem), getattr(error, "command", ""), getattr(error, "rows", ()))
         if args.command == "init" and isinstance(error, Unenforced):  # which init finds before it changes any file
