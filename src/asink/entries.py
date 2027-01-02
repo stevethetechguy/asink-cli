@@ -22,10 +22,10 @@ from .hooks import (
     by_hand, check_hooks, check_scripts, load_hooks, own_terminal, read_scripts,
 )
 from .paths import (
-    FLAT_HOOK_FILE, GROUPED_HOOK_FILE, HOOK_FILES, HOOK_GROUP, TOOLS, _apply, _at, _check_way, _command, _contents, _find_program, _from_home,
-    _inside, _message, _named, _read, _reason, escaped, hook_files_for, is_home, leads_away, project_here, shown,
+    FLAT_HOOK_FILE, GROUPED_HOOK_FILE, HOOK_FILES, HOOK_GROUP, TOOLS, Coded, _apply, _at, _check_way, _command, _contents, _find_program, _from_home,
+    _inside, _message, _named, _read, _reason, error_line, escaped, hook_files_for, is_home, leads_away, project_here, shown,
 )
-from .source import CONFIG, MOST_SOURCE, load_config, load_toml
+from .source import CONFIG, MOST_SOURCE, SOURCE, load_config, load_toml
 
 # In a project, each hook runs "asink sync --hook <event>": plain words, so it runs the same in sh, bash,
 # cmd and PowerShell. In your home folder, it runs asink's Python by its full path (_hook_command).
@@ -63,17 +63,17 @@ def _hook_problems(root: Path) -> list[str]:
     try:
         changed = _hook_files(root, load_config(root))
     except (OSError, ValueError) as error:
-        return [f"error  {_message(error)}"]
+        return [error_line(_message(error), "python-unsuitable" if isinstance(error, HookCommandError) else "settings-invalid")]
     if _user_installed():  # which init would refuse, so not a line that says to run it
         try:
             _check_python()
         except ValueError as error:
-            return [f"error  {error}"]
+            return [error_line(_message(error), "python-unsuitable")]
     by_name = [rel for rel, (_, stale) in changed.items() if any(command.startswith(HOOK_COMMAND) for command in stale)]
     moved = [rel for rel, (_, stale) in changed.items() if stale and rel not in by_name]
     other = [rel for rel in changed if rel not in by_name + moved]
     fix, names = _command(root, "init"), lambda rels: ", ".join(map(_named, rels))
-    return [f"error  {problem}" for rels, problem in [
+    return [error_line(Coded(problem, "out-of-date", places=[(rel, None) for rel in rels]), "out-of-date") for rels, problem in [
         (by_name, f"asink's hooks in {names(by_name)} run asink by name, as asink wrote them before 0.15.1, so on Windows a tool could run "
                   f"a program named asink from a project's folder instead. Run {fix} to name asink's Python by its full path."),
         (moved, f"asink's hooks in {names(moved)} run asink on another Python than this asink's, {_named(_from_home(Path(_python())))}, such as one "
@@ -115,7 +115,7 @@ def _hook_files(root: Path, tools: list[str], had: Collection[str] = ()) -> dict
         else:
             hooks = settings.setdefault("hooks", {})
             if not isinstance(hooks, dict) or not all(isinstance(entries, list) for entries in hooks.values()):
-                raise ValueError(f'{rel}: "hooks" must be an object with a list of hooks for each event, such as {{"Stop": [...]}}.')
+                raise ValueError(Coded(f'{rel}: "hooks" must be an object with a list of hooks for each event, such as {{"Stop": [...]}}.', "settings-invalid", rel))
             was = dict(hooks)  # each event's hooks before init
             for event in list(hooks):  # take out asink's hooks first, so running it again adds nothing
                 hooks[event] = [kept for entry in hooks[event] if (kept := _without_asink(entry, event, taken))]
@@ -228,7 +228,7 @@ def _read_settings(path: Path, rel: str) -> str:
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as error:
-        raise ValueError(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
+        raise ValueError(Coded(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.", "file-not-utf8", rel)) from None
 
 
 def _settings(raw: str, rel: str) -> dict:
@@ -236,9 +236,9 @@ def _settings(raw: str, rel: str) -> dict:
     try:
         settings = json.loads(raw, parse_float=_number, parse_constant=_number)
     except (ValueError, RecursionError) as error:
-        raise ValueError(f"{rel} isn't valid JSON: {_reason(error)}") from None
+        raise ValueError(Coded(f"{rel} isn't valid JSON: {_reason(error)}", "settings-invalid", rel)) from None
     if not isinstance(settings, dict):
-        raise ValueError(f"{rel} must hold a JSON object, between {{ and }}.")
+        raise ValueError(Coded(f"{rel} must hold a JSON object, between {{ and }}.", "settings-invalid", rel))
     return settings
 
 
@@ -514,7 +514,7 @@ def _gate(root: Path, setting: str, wanted: bool) -> Gate | None:
     events = settings.setdefault(key, {})
     entries = events.setdefault(event, []) if isinstance(events, dict) else None
     if not isinstance(entries, list):
-        raise ValueError(f'{rel}: "{key}" must be an object with a list of hooks for each event, such as {{"Stop": [...]}}.')
+        raise ValueError(Coded(f'{rel}: "{key}" must be an object with a list of hooks for each event, such as {{"Stop": [...]}}.', "settings-invalid", rel))
     if grouped:  # and no other field
         events = settings[key] = {name: there for name, there in events.items() if isinstance(there, list)}
     found = _asinks_hooks(entries, event, _is_gate)
@@ -693,14 +693,15 @@ def report_gates(root: Path) -> tuple[list[str], bool]:
     try:
         hooks, files, tools, notes = _checked(root)
     except (OSError, ValueError) as error:
-        return [f"error  {shown(_message(error), root)}"], False
+        problem = _message(error)
+        return [shown(error_line(problem, "hook-invalid", SOURCE if problem.startswith(SOURCE) else None), root)], False
     gates, problems = _gates(root, hooks, tools)
-    problems += [
-        f"{'should be removed' if gate.change == 'removed' else 'missing' if gate.change == 'added' else 'out of date'}: asink's hook in {_named(gate.rel)}. "
-        f"Run {_command(root, 'sync')} in a terminal." for gate in gates.values() if gate.change
-    ]
+    for gate in gates.values():
+        if gate.change:
+            state = {"removed": "should be removed", "added": "missing"}.get(gate.change, "out of date")
+            problems.append(Coded(f"{state}: asink's hook in {_named(gate.rel)}. Run {_command(root, 'sync')} in a terminal.", state.replace(" ", "-"), gate.rel))
     if hooks and (problem := approval_problem(root, hooks, files)):
-        problems.append(problem)
+        problems.append(Coded(problem, "hooks-not-approved"))
     lines = [escaped(f"ok     hook {hook.name}: {_described(hook)}") for hook in hooks]  # shown() would write ~/ before a path in what it runs
     goes = {GATES[setting][0] for setting in gates if gates[setting].change != "removed"}
     notes = [*([LIMITS] if hooks else []), *notes, *(GATE_NOTES[tool] for tool in GATE_NOTES if tool in goes)]
@@ -708,7 +709,7 @@ def report_gates(root: Path) -> tuple[list[str], bool]:
     if codex and codex.place and not codex.change:
         notes += _review_note(root, codex)
     notes += _old_tools(root, gates)
-    lines += [f"note   {shown(note, root)}" for note in notes] + [f"error  {shown(problem, root)}" for problem in problems]
+    lines += [f"note   {shown(note, root)}" for note in notes] + [shown(error_line(problem, "settings-invalid"), root) for problem in problems]
     if hooks and not problems:
         one, count = len(hooks) == 1, len(files)
         lines.append(shown(f"ok     The {len(hooks)} hook{'' if one else 's'} and {count} file{'' if count == 1 else 's'} in {SCRIPTS}/ are the ones you approved.", root))

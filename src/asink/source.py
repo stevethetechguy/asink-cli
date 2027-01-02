@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path
 
-from .paths import FIRST_TOOLS, FORMATS, PACKAGES, READS_CLAUDE, TOOLS, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home
+from .paths import FIRST_TOOLS, FORMATS, PACKAGES, READS_CLAUDE, TOOLS, Coded, _command, _from_home, _inside, _message, _named, _reason, _short, _start, is_home, reworded
 
 SOURCE = ".asink/agents.toml"
 # Agents in .asink/agents.local.toml are synced like the others, with .local in each
@@ -131,6 +131,11 @@ def _safe(name: str, quote: str = "") -> str:
     return "(not shown, in case it's a key)" if hidden else _named(name, quote)
 
 
+def told(name: str) -> str:
+    """A name from asink's own files, for asink check --json: as it is, unless it's long or could be a key, and then as a message gives it."""
+    return name if _safe(_short(name)) == _named(name) else _safe(_short(name))
+
+
 def named_character(char: str) -> str:
     """A character you can't see, by its code and its name in Unicode, if it has one."""
     import unicodedata  # only here, since asink hook loads this module before every shell command
@@ -161,7 +166,7 @@ def hidden_characters(text: str, where: str) -> Iterator[str]:
         start = len(text) if start < 0 else start
         more = sum(1 for _ in HIDDEN.finditer(text, found.end(), start))
         others = f", and {more:,} more like it" if more else ""
-        yield f"line {line}{where} has {named_character(found.group())}{others}, which an AI reads but you can't see. Take {'them' if more else 'it'} out."
+        yield Coded(f"line {line}{where} has {named_character(found.group())}{others}, which an AI reads but you can't see. Take {'them' if more else 'it'} out.", "hidden-character")
         found = HIDDEN.search(text, start)
 
 
@@ -204,9 +209,9 @@ def load_own(text: str, filename: str) -> dict:
         bare = TOML_TEXT.sub("", text.split("\n")[int(line[1]) - 1]) if line else ""
         lower = ", and write true or false in lowercase" if re.search(r"\b(True|False)\b", bare) else ""
         hint = "" if reason.startswith(("Cannot", "Duplicate")) else f"Check its quotes and brackets{lower}. "  # those are for a name that's there twice
-        raise ValueError(f"{filename}: {f'line {line[1]}' if line else 'this'} isn't valid TOML. {hint}{reason[0].upper()}{reason[1:]}") from None
+        raise ValueError(Coded(f"{filename}: {f'line {line[1]}' if line else 'this'} isn't valid TOML. {hint}{reason[0].upper()}{reason[1:]}", "toml-invalid", filename)) from None
     except ValueError as error:
-        raise ValueError(f"{filename}: {error}") from None
+        raise ValueError(Coded(f"{filename}: {error}", "toml-invalid", filename)) from None
 
 
 # Problems, which are reported together.
@@ -228,9 +233,9 @@ def refuse(problems: Iterable[str], kind: type[Problems] = Problems) -> None:
     """An error if there are any problems, with the first MOST_PROBLEMS. It looks for no more, so a file full of them takes no longer."""
     found = list(islice(problems, MOST_PROBLEMS + 1))
     if len(found) > MOST_PROBLEMS:
-        found[MOST_PROBLEMS:] = [f"There are more than {MOST_PROBLEMS} problems. Fix these to see the rest."]
+        found[MOST_PROBLEMS:] = [Coded(f"There are more than {MOST_PROBLEMS} problems. Fix these to see the rest.", "more-problems")]
     if found:
-        raise kind([problem if len(problem) <= MOST_SAID else f"{problem[:MOST_SAID]}..." for problem in found])
+        raise kind([problem if len(problem) <= MOST_SAID else reworded(problem, f"{problem[:MOST_SAID]}...") for problem in found])
 
 
 def problems_in(error: Exception) -> list[str]:
@@ -271,7 +276,7 @@ def parse_sections(text: str, filename: str, fix: str = "Resolve the conflict, t
     """An agents file's TOML, or an error that says what's wrong with it. fix is what to do about a merge conflict."""
     text = text.replace("\r\n", "\n")
     if CONFLICT_MARKER.search(text):
-        raise ValueError(f"{filename}: has merge conflict markers. {fix}")
+        raise ValueError(Coded(f"{filename}: has merge conflict markers. {fix}", "merge-conflict", filename))
     return load_own(text, filename)
 
 
@@ -286,7 +291,7 @@ def parse_agents(text: str, filename: str = SOURCE, local: bool = False, home: b
     """The agents in an agents file, or an error with every problem in it. Only the one in your home folder can have [mcp.<name>],
     [hooks.<name>] and [permissions.<name>] sections too, which mcp.py, hooks.py and permissions.py read."""
     data = parse_sections(text, filename)
-    refuse(_problems(data, filename, local, home))
+    refuse(problem.within(filename) for problem in _problems(data, filename, local, home))
     agents = []
     for name, fields in data.get("agents", {}).items():
         if "from" in fields:  # it only changes a package's agent, which load_agents reads
@@ -327,63 +332,72 @@ def _problems(data: dict, filename: str, local: bool, home: bool) -> Iterator[st
         elif key in ("mcp", "hooks", "permissions") and home:
             continue
         elif key == "mcp":
-            yield (
+            yield Coded(
                 f"{filename}: MCP servers can't be defined in a project, since a definition starts a program, and a cloned repository could "
-                "bring one. Define them in [mcp.<name>] sections in ~/.asink/agents.toml, then run asink sync --global."
+                "bring one. Define them in [mcp.<name>] sections in ~/.asink/agents.toml, then run asink sync --global.",
+                "section-not-allowed",
             )
         elif key == "hooks":
-            yield (
+            yield Coded(
                 f"{filename}: hooks can't be defined in a project yet. Define them in [hooks.<name>] sections in ~/.asink/agents.toml, "
-                "then run asink sync --global."
+                "then run asink sync --global.",
+                "section-not-allowed",
             )
         elif key == "permissions":
-            yield (
+            yield Coded(
                 f"{filename}: permissions can't be set in a project, since a cloned repository could allow its own code to run without asking you. "
-                "Set them in [permissions.<name>] sections in ~/.asink/agents.toml, then run asink sync --global."
+                "Set them in [permissions.<name>] sections in ~/.asink/agents.toml, then run asink sync --global.",
+                "section-not-allowed",
             )
         elif key != "agents" and _near(key, ["agents"]):
-            yield f"{filename}: unknown section {_safe(key, "'")}. An agent starts with [agents.<name>], such as [agents.reviewer]."
+            yield Coded(f"{filename}: unknown section {_safe(key, "'")}. An agent starts with [agents.<name>], such as [agents.reviewer].", "section-unknown")
         elif key != "agents" and _like_an_agent(key, data[key]):
-            yield f"{filename}: unknown section {_safe(key, "'")}. For an agent, write [agents.{key.lower()}]."
+            yield Coded(f"{filename}: unknown section {_safe(key, "'")}. For an agent, write [agents.{key.lower()}].", "section-unknown")
         elif key != "agents":
-            yield (
+            yield Coded(
                 f"{filename}: unknown section {_safe(key, "'")}. Agents go in [agents.<name>] sections, [skills] turns on copying skills, "
-                f"packages go in [packages.<name>] sections, and MCP servers, hooks and permissions go in [mcp.<name>], [hooks.<name>] and [permissions.<name>] sections in ~/.asink/agents.toml. {NEWER}"
+                f"packages go in [packages.<name>] sections, and MCP servers, hooks and permissions go in [mcp.<name>], [hooks.<name>] and [permissions.<name>] sections in ~/.asink/agents.toml. {NEWER}",
+                "section-unknown",
             )
     sections = data.get("agents", {})
     if not isinstance(sections, dict):
-        yield f"{filename}: agents must be [agents.<name>] sections"
+        yield Coded(f"{filename}: agents must be [agents.<name>] sections", "section-invalid")
         return
     for name, fields in sections.items():
         where = f"{filename}: [agents.{_safe(_short(name))}]"
-        if problem := name_problem(name):
-            yield f"{where}: {problem}"
-        if not isinstance(fields, dict):
-            yield f"{where}: must be a section, with fields on the lines below it"
-            continue
-        if "from" in fields:
-            yield from _check_from(_safe(_short(name)), fields, where, data.get("packages"), local)
-            continue
-        missing, meant = [key for key in FIELDS if key not in fields], set()
-        for key, value in fields.items():
-            if key not in FIELDS and (near := _near(key, missing)):
-                meant.add(near)
-                yield f"{where}: unknown field {_safe(key, "'")}. Did you mean {near}?"
-            elif key not in FIELDS:
-                yield f"{where}: unknown field {_safe(key, "'")}. The fields are {', '.join(FIELDS)}. {NEWER}"
-            elif key in FIELD_CHECKS:
-                yield from FIELD_CHECKS[key](value, where)
-            elif not isinstance(value, FIELDS[key]):
-                yield f"{where}: {key} must be {'true or false' if FIELDS[key] is bool else 'text'}"
-            elif FIELDS[key] is str:
-                yield from (f"{where}: {problem}" for problem in hidden_characters(value, f" of {key}"))
-        for key in REQUIRED:
-            if key not in meant and isinstance(value := fields.get(key, ""), str) and not value.strip():
-                yield f"{where}: needs {key}"
-        if "readonly" in fields and "can" in fields:
-            yield f"{where}: {ONE_LIMIT}"
-        if "mcp" in fields and fields.get("readonly", False) is False and "can" not in fields and not meant & {"readonly", "can"}:
-            yield f"{where}: {NEEDS_CAN}"
+        yield from (problem.within(agent=told(name)) for problem in _check_agent(name, fields, where, data.get("packages"), local))
+
+
+def _check_agent(name: str, fields: object, where: str, packages: object, local: bool) -> Iterator[Coded]:
+    """Each problem in an agent's section."""
+    if problem := name_problem(name):
+        yield Coded(f"{where}: {problem}", "name-invalid")
+    if not isinstance(fields, dict):
+        yield Coded(f"{where}: must be a section, with fields on the lines below it", "section-invalid")
+        return
+    if "from" in fields:
+        yield from _check_from(_safe(_short(name)), fields, where, packages, local)
+        return
+    missing, meant = [key for key in FIELDS if key not in fields], set()
+    for key, value in fields.items():
+        if key not in FIELDS and (near := _near(key, missing)):
+            meant.add(near)
+            yield Coded(f"{where}: unknown field {_safe(key, "'")}. Did you mean {near}?", "field-unknown", field=told(key))
+        elif key not in FIELDS:
+            yield Coded(f"{where}: unknown field {_safe(key, "'")}. The fields are {', '.join(FIELDS)}. {NEWER}", "field-unknown", field=told(key))
+        elif key in FIELD_CHECKS:
+            yield from (problem.within(field=key) for problem in FIELD_CHECKS[key](value, where))
+        elif not isinstance(value, FIELDS[key]):
+            yield Coded(f"{where}: {key} must be {'true or false' if FIELDS[key] is bool else 'text'}", "field-invalid", field=key)
+        elif FIELDS[key] is str:
+            yield from (problem.reworded(f"{where}: {problem}").within(field=key) for problem in hidden_characters(value, f" of {key}"))
+    for key in REQUIRED:
+        if key not in meant and isinstance(value := fields.get(key, ""), str) and not value.strip():
+            yield Coded(f"{where}: needs {key}", "field-missing", field=key)
+    if "readonly" in fields and "can" in fields:
+        yield Coded(f"{where}: {ONE_LIMIT}", "fields-conflict", field="readonly")
+    if "mcp" in fields and fields.get("readonly", False) is False and "can" not in fields and not meant & {"readonly", "can"}:
+        yield Coded(f"{where}: {NEEDS_CAN}", "mcp-without-can", field="mcp")
 
 
 def name_problem(name: str) -> str | None:
@@ -401,73 +415,73 @@ def package_name_problem(name: str) -> str | None:
 def _check_from(agent: str, fields: dict, where: str, packages: object, local: bool) -> Iterator[str]:
     """What's wrong with a section that changes a package's agent, as far as it says itself. changed_agents checks it against the agent."""
     if local:
-        yield f"{where}: from works only in {SOURCE}, since the copies of a package's agents are committed"
+        yield Coded(f"{where}: from works only in {SOURCE}, since the copies of a package's agents are committed", "field-not-allowed", field="from")
         return
     name = fields["from"]
     known = isinstance(name, str) and isinstance(packages, dict) and name in packages
     if not isinstance(name, str):
-        yield f'{where}: from must be the name of a package, such as from = "my-agents"'
+        yield Coded(f'{where}: from must be the name of a package, such as from = "my-agents"', "field-invalid", field="from")
     elif not known:
-        yield f"{where}: from names {_safe(name, '"')}, but there's no [packages.{_safe(_short(name))}]. Delete this section, or add the package."
+        yield Coded(f"{where}: from names {_safe(name, '"')}, but there's no [packages.{_safe(_short(name))}]. Delete this section, or add the package.", "package-unknown", field="from")
     for key, value in fields.items():
         if key in FIELD_CHECKS:
-            yield from FIELD_CHECKS[key](value, where)
+            yield from (problem.within(field=key) for problem in FIELD_CHECKS[key](value, where))
         elif key == "readonly" and not isinstance(value, bool):
-            yield f"{where}: readonly must be true or false"
+            yield Coded(f"{where}: readonly must be true or false", "field-invalid", field=key)
         elif key in REQUIRED and known:  # or there's no package to copy it from, which the error above says
-            yield f"{where}: {key} comes from the package {_safe(_short(name))}. To write your own, make {agent} your own agent: {OWN_AGENT}"
+            yield Coded(f"{where}: {key} comes from the package {_safe(_short(name))}. To write your own, make {agent} your own agent: {OWN_AGENT}", "field-not-allowed", field=key)
         elif key not in ("from", *CHANGES, *REQUIRED):
-            yield f"{where}: unknown field {_safe(key, "'")}. With from, the fields are {', '.join(CHANGES)}. {NEWER}"
+            yield Coded(f"{where}: unknown field {_safe(key, "'")}. With from, the fields are {', '.join(CHANGES)}. {NEWER}", "field-unknown", field=told(key))
     if "readonly" in fields and "can" in fields:
-        yield f"{where}: {ONE_LIMIT}"
+        yield Coded(f"{where}: {ONE_LIMIT}", "fields-conflict", field="readonly")
 
 
 def _check_packages(packages: object, filename: str, local: bool) -> Iterator[str]:
     if local:
-        yield f"{filename}: packages can't be local, since their agents are committed. Put them in {SOURCE}."
+        yield Coded(f"{filename}: packages can't be local, since their agents are committed. Put them in {SOURCE}.", "section-not-allowed")
         return
     if not isinstance(packages, dict):
-        yield f"{filename}: packages must be [packages.<name>] sections"
+        yield Coded(f"{filename}: packages must be [packages.<name>] sections", "section-invalid")
         return
     if len(packages) > MOST_PACKAGES:
-        yield f"{filename}: has over {MOST_PACKAGES} packages, more than asink reads. Take some out."
+        yield Coded(f"{filename}: has over {MOST_PACKAGES} packages, more than asink reads. Take some out.", "too-many")
         return
     if sum(isinstance(fields, dict) and "git" in fields for fields in packages.values()) > MOST_LINKS:
-        yield f"{filename}: has over {MOST_LINKS} packages from links, more than asink reads. Take some out."
+        yield Coded(f"{filename}: has over {MOST_LINKS} packages from links, more than asink reads. Take some out.", "too-many")
         return
     for name, fields in packages.items():
         where = f"{filename}: [packages.{_safe(_short(name))}]"
         if problem := package_name_problem(name):
-            yield f"{where}: {problem}"
+            yield Coded(f"{where}: {problem}", "name-invalid")
         fields = fields if isinstance(fields, dict) else {}
         unknown = fields.keys() - {"path", "git", "rev", "agents"}
         for key in unknown:
-            yield f"{where}: unknown field {_safe(key, "'")}. The fields are path, git, rev and agents. {NEWER}"
-        yield from (f"{where}: {problem}" for problem in _check_origin(fields, bool(unknown)))
+            yield Coded(f"{where}: unknown field {_safe(key, "'")}. The fields are path, git, rev and agents. {NEWER}", "field-unknown", field=told(key))
+        yield from (problem.reworded(f"{where}: {problem}") for problem in _check_origin(fields, bool(unknown)))
         agents = fields.get("agents", ["all"])
         if not isinstance(agents, list) or not agents or not all(isinstance(agent, str) and NAME.fullmatch(agent) for agent in agents):
-            yield f'{where}: agents must be a list of names of agents in the package, such as ["reviewer"]. Without it, you get all of them.'
+            yield Coded(f'{where}: agents must be a list of names of agents in the package, such as ["reviewer"]. Without it, you get all of them.', "field-invalid", field="agents")
 
 
 def _check_origin(fields: dict, unknown: bool) -> Iterator[str]:
     """What's wrong with where a package's section says it's from. unknown is whether it has a field a newer asink may know, in place of path or git."""
     if "git" in fields:
         if "path" in fields:
-            yield "has both path and git. A package is from one place, so take one of them out."
+            yield Coded("has both path and git. A package is from one place, so take one of them out.", "fields-conflict", field="git")
         try:
             read_address(fields["git"])
         except ValueError as error:
-            yield str(error)
+            yield Coded(str(error), "field-invalid", field="git")
     else:
         path = fields.get("path", "." if unknown else None)
         if not isinstance(path, str) or not path.strip() or not path.isprintable():  # no line break, or character you can't see, is printable
-            yield 'needs path, the folder the package is in, such as path = "../my-agents", or git, the address of its repository'
+            yield Coded('needs path, the folder the package is in, such as path = "../my-agents", or git, the address of its repository', "field-invalid" if "path" in fields else "field-missing", field="path")
         elif is_address(path):
-            yield 'path is a link. Write it as git = "...", in place of path.'
+            yield Coded('path is a link. Write it as git = "...", in place of path.', "field-invalid", field="path")
     if "rev" in fields and "git" not in fields and not unknown:
-        yield "rev goes only with git, the address of a repository"
+        yield Coded("rev goes only with git, the address of a repository", "fields-conflict", field="rev")
     elif "rev" in fields and not (isinstance(fields["rev"], str) and REV.fullmatch(fields["rev"])):
-        yield f'rev must be a tag, a branch or a full commit id, such as rev = "v1.0.0": up to {MOST_REV} plain characters, without refs/ in front'
+        yield Coded(f'rev must be a tag, a branch or a full commit id, such as rev = "v1.0.0": up to {MOST_REV} plain characters, without refs/ in front', "field-invalid", field="rev")
 
 
 def read_address(text: object) -> str:
@@ -508,66 +522,67 @@ def _like_an_agent(name: str, section: object) -> bool:
 
 def _check_skills(skills: object, filename: str, local: bool) -> Iterator[str]:
     if local:
-        yield f"{filename}: skills can't be local, since their copies are committed. Put [skills] in {SOURCE}."
+        yield Coded(f"{filename}: skills can't be local, since their copies are committed. Put [skills] in {SOURCE}.", "section-not-allowed")
         return
     for key in skills if isinstance(skills, dict) else ():
         if key != "copy":
-            yield f"{filename}: [skills]: unknown field {_safe(key, "'")}. The only field is copy. {NEWER}"
+            yield Coded(f"{filename}: [skills]: unknown field {_safe(key, "'")}. The only field is copy. {NEWER}", "field-unknown", field=told(key))
     if not isinstance(skills, dict) or not isinstance(skills.get("copy"), bool):
-        yield f"{filename}: [skills]: needs copy = true, to copy the skills in .agents/skills to Claude Code, or copy = false."
+        yield Coded(f"{filename}: [skills]: needs copy = true, to copy the skills in .agents/skills to Claude Code, or copy = false.", "field-invalid" if isinstance(skills, dict) and "copy" in skills else "field-missing", field="copy")
 
 
 def _check_can(can: object, where: str) -> Iterator[str]:
     if not isinstance(can, list) or not all(isinstance(word, str) for word in can):
-        yield f'{where}: can must be a list of words, such as ["read", "shell"]'
+        yield Coded(f'{where}: can must be a list of words, such as ["read", "shell"]', "field-invalid")
         return
     for word in dict.fromkeys(can):
         if word not in (*WORDS, "read"):  # read is what every agent can do, so listing it changes nothing
-            yield f"{where}: can has {_safe(word, '"')}. The words are read, edit, shell, web and agents, and reading is always allowed. {NEWER}"
+            yield Coded(f"{where}: can has {_safe(word, '"')}. The words are read, edit, shell, web and agents, and reading is always allowed. {NEWER}", "word-unknown")
 
 
 def _check_mcp(mcp: object, where: str) -> Iterator[str]:
     if isinstance(mcp, dict) or isinstance(mcp, list) and any(isinstance(server, dict) for server in mcp):
-        yield (
+        yield Coded(
             f"{where}: mcp has a server definition. Define the server in an [mcp.<name>] section in ~/.asink/agents.toml, "
-            "or in each tool's own settings, then list its name here."
+            "or in each tool's own settings, then list its name here.",
+            "field-invalid",
         )
         return
     if not isinstance(mcp, list) or not all(isinstance(server, str) for server in mcp):
-        yield f'{where}: mcp must be a list of MCP server names, such as ["github"]'
+        yield Coded(f'{where}: mcp must be a list of MCP server names, such as ["github"]', "field-invalid")
         return
     for server in dict.fromkeys(mcp):
         if has_key(server) or random_looking(server):
-            yield f"{where}: mcp has what looks like a key where a server's name goes. {NOT_SHOWN}"
+            yield Coded(f"{where}: mcp has what looks like a key where a server's name goes. {NOT_SHOWN}", "secret-found")
         elif not SERVER.fullmatch(server):
-            yield f"{where}: {_safe(server, '"')} isn't an MCP server name asink can use. Names are letters, digits, hyphens and single underscores between them."
+            yield Coded(f"{where}: {_safe(server, '"')} isn't an MCP server name asink can use. Names are letters, digits, hyphens and single underscores between them.", "field-invalid")
 
 
 def _check_model(model: object, where: str) -> Iterator[str]:
     if not isinstance(model, dict):
-        yield f'{where}: model must be a table of tools and models, such as model = {{ claude-code = "haiku", codex = "gpt-6-luna" }}'
+        yield Coded(f'{where}: model must be a table of tools and models, such as model = {{ claude-code = "haiku", codex = "gpt-6-luna" }}', "field-invalid")
         return
     for tool, name in model.items():
         if tool not in TOOLS:
-            yield f"{where}: {NOT_TOOLS.get(tool) or f"model has unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"}"
+            yield Coded(f"{where}: {NOT_TOOLS.get(tool) or f"model has unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"}", "tool-unknown")
         elif tool == "antigravity":
             if name not in ANTIGRAVITY_MODELS:
-                yield f"{where}: model for antigravity must be inherit, flash or pro"
+                yield Coded(f"{where}: model for antigravity must be inherit, flash or pro", "field-invalid")
         elif not isinstance(name, str) or not name.strip() or not name.isprintable():  # no line break or control character is printable
-            yield f"{where}: model for {tool} must be a model name on one line"
+            yield Coded(f"{where}: model for {tool} must be a model name on one line", "field-invalid")
         elif name != name.strip():
-            yield f"{where}: model for {tool} can't start or end with a space"
+            yield Coded(f"{where}: model for {tool} can't start or end with a space", "field-invalid")
 
 
 def _check_tools(tools: object, where: str) -> Iterator[str]:
     if not isinstance(tools, list) or not all(isinstance(tool, str) for tool in tools):
-        yield f'{where}: tools must be a list of names, such as ["claude-code", "codex"]'
+        yield Coded(f'{where}: tools must be a list of names, such as ["claude-code", "codex"]', "field-invalid", field="tools")
         return
     for tool in dict.fromkeys(tools):
         if tool not in TOOLS:
-            yield f"{where}: {NOT_TOOLS.get(tool) or f"unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"}"
+            yield Coded(f"{where}: {NOT_TOOLS.get(tool) or f"unknown tool {_safe(tool, "'")}. The tools are {', '.join(TOOLS)}. {NEWER}"}", "tool-unknown", field="tools")
     if not tools:
-        yield f"{where}: choose at least one tool"
+        yield Coded(f"{where}: choose at least one tool", "field-invalid", field="tools")
 
 
 def _check_agents_tools(tools: object, where: str) -> Iterator[str]:
@@ -576,7 +591,7 @@ def _check_agents_tools(tools: object, where: str) -> Iterator[str]:
         abilities = {name.casefold() for grants in GRANTS.values() for word in ("read", *WORDS) for name in (word, *grants[word])}
         rest = [tool for tool in tools if tool.partition("(")[0].casefold() not in abilities]  # Bash(git *) too
         if len(rest) < len(tools):
-            yield f"{where}: tools lists coding tools, such as claude-code. For what the agent can do, use can."
+            yield Coded(f"{where}: tools lists coding tools, such as claude-code. For what the agent can do, use can.", "field-invalid")
             if not rest:
                 return
         tools = rest
@@ -594,7 +609,7 @@ def read_agents(root: Path, local: bool = False, new: Mapping[str, str | None] =
     if text is None and local:
         return []
     if text is None:
-        raise FileNotFoundError(f"no {SOURCE} in {_from_home(root)}. Run {_command(root, 'init')} first.")
+        raise FileNotFoundError(Coded(f"no {SOURCE} in {_from_home(root)}. Run {_command(root, 'init')} first.", "file-missing", SOURCE))
     return parse_agents(text, rel, local, is_home(root))
 
 
@@ -608,7 +623,10 @@ def own_agents(root: Path, new: Mapping[str, str | None] = {}) -> list[Agent]:
             problems += problems_in(error)
     refuse(problems)
     shared = {agent.name for agent in agents if not agent.local}
-    refuse(f"{LOCAL_SOURCE}: [agents.{agent.name}] is in {SOURCE} too. Rename one of them." for agent in agents if agent.local and agent.name in shared)
+    refuse(
+        Coded(f"{LOCAL_SOURCE}: [agents.{agent.name}] is in {SOURCE} too. Rename one of them.", "agent-duplicate", LOCAL_SOURCE, agent.name)
+        for agent in agents if agent.local and agent.name in shared
+    )
     return agents
 
 
@@ -621,7 +639,7 @@ def load_agents(root: Path, new: Mapping[str, str | None] = {}, skip: Collection
         text = package_text(root, package.name, new)
         size += len((text or "").encode())
         if size > MOST_SOURCE:  # as every sync reads it
-            raise ValueError(f"the text in {PACKAGES} is over 1 MiB in all, more than asink reads. Choose fewer agents.")
+            raise ValueError(Coded(f"the text in {PACKAGES} is over 1 MiB in all, more than asink reads. Choose fewer agents.", "too-many", PACKAGES))
         try:
             theirs += _package_agents(root, package, lock.get(package.name), text)
         except ValueError as error:
@@ -700,7 +718,7 @@ def text_sum(text: str) -> str:
 def _unlinked(root: Path, rel: str, new: Mapping[str, str | None] = {}) -> str | None:
     """The text of the lock, or a package's, or None if it isn't there. An error if a link below .asink/ leads it elsewhere, since asink also writes and removes them."""
     if _inside(root, rel) != _inside(root, ".asink").joinpath(*rel.split("/")[1:]):
-        raise ValueError(f"{rel} goes through a link, so asink won't touch it. Put the file itself there.")
+        raise ValueError(Coded(f"{rel} goes through a link, so asink won't touch it. Put the file itself there.", "path-unsafe", rel))
     return _read_source(root, rel, new)
 
 
@@ -726,7 +744,7 @@ def read_lock(root: Path, new: Mapping[str, str | None] = {}) -> dict[str, Locke
     except (AttributeError, KeyError, TypeError):
         good = False
     if not good:
-        raise ValueError(f"{LOCK} isn't as asink writes it. Put it back with git, or delete it and run {_command(root, 'update')}. {NEWER}")
+        raise ValueError(Coded(f"{LOCK} isn't as asink writes it. Put it back with git, or delete it and run {_command(root, 'update')}. {NEWER}", "lock-invalid", LOCK))
     return lock
 
 
@@ -766,12 +784,12 @@ def _package_agents(root: Path, package: Package, entry: Locked | None, text: st
     """The agents you chose from a package, with your changes, from its text in the project. An error if that isn't as asink copied it."""
     where, rel, update = f"{SOURCE}: [packages.{package.name}]", package_rel(package.name), _command(root, "update")
     if entry is None:
-        raise ValueError(f"{where}: its agents haven't been copied yet. Run {update}.")
+        raise ValueError(Coded(f"{where}: its agents haven't been copied yet. Run {update}.", "package-out-of-date", SOURCE))
     if not package.origin.is_locked(entry.origin):
         what, then = ("its source", f"{update} to read the new one") if package.origin.git or entry.origin.git else ("path", update)
-        raise ValueError(f"{where}: {what} is {package.origin.short()} here, but its agents were copied from {entry.origin.short()}. Run {then}, or put it back.")
+        raise ValueError(Coded(f"{where}: {what} is {package.origin.short()} here, but its agents were copied from {entry.origin.short()}. Run {then}, or put it back.", "package-out-of-date", SOURCE))
     if text is None or text_sum(text) != entry.sum:
-        raise ValueError(f"{rel} isn't {'there' if text is None else 'as asink copied it'}. Put it back with git, or run {update}, which shows all of it as new.")
+        raise ValueError(Coded(f"{rel} isn't {'there' if text is None else 'as asink copied it'}. Put it back with git, or run {update}, which shows all of it as new.", "file-missing" if text is None else "edited-by-hand", rel))
     return changed_agents(package, parse_agents(text, rel), f"isn't among those asink copied. Run {update}, or")
 
 
@@ -779,12 +797,17 @@ def changed_agents(package: Package, theirs: list[Agent], missing: str) -> list[
     """Of a package's agents, those you chose, with your changes, which can only be stricter. missing starts what to say of one that isn't there."""
     there = {agent.name for agent in theirs}
     chosen, problems, agents = there if package.agents is None else dict.fromkeys(package.agents), [], []
-    problems += [f"{SOURCE}: [packages.{package.name}]: {name} {missing} take it out of agents." for name in chosen if name not in there]
+    problems += [
+        Coded(f"{SOURCE}: [packages.{package.name}]: {name} {missing} take it out of agents.", "package-agent-missing", SOURCE, name) for name in chosen if name not in there
+    ]
     for name in package.changes:
         if name not in chosen and name in there:
-            problems.append(f"{SOURCE}: [agents.{name}]: the agents line of [packages.{package.name}] doesn't have {name}. Add it to that line, or delete this section.")
+            problems.append(Coded(
+                f"{SOURCE}: [agents.{name}]: the agents line of [packages.{package.name}] doesn't have {name}. Add it to that line, or delete this section.",
+                "package-agent-missing", SOURCE, name,
+            ))
         elif name not in chosen:
-            problems.append(f"{SOURCE}: [agents.{name}]: {package.name}'s {name} {missing} delete this section.")
+            problems.append(Coded(f"{SOURCE}: [agents.{name}]: {package.name}'s {name} {missing} delete this section.", "package-agent-missing", SOURCE, name))
     for agent in theirs:
         if agent.name not in chosen:
             continue
@@ -792,9 +815,12 @@ def changed_agents(package: Package, theirs: list[Agent], missing: str) -> list[
         servers = tuple(server for server in fields.get("mcp", ()) if agent.limited and server not in (agent.mcp or ()))
         mine = replace(agent, **_given(fields), package=package.name, placed="tools" in fields, servers=servers)
         if more := gains(mine, agent):
-            problems.append(f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent: {OWN_AGENT}")
+            problems.append(Coded(
+                f"{where}: would let {agent.name} {_and(more)}, which {package.name} doesn't. A change can only be stricter. To allow more, make it your own agent: {OWN_AGENT}",
+                "limit-loosened", SOURCE, agent.name,
+            ))
         elif "mcp" in fields and not mine.limited:
-            problems.append(f"{where}: {NEEDS_CAN}")
+            problems.append(Coded(f"{where}: {NEEDS_CAN}", "mcp-without-can", SOURCE, agent.name, "mcp"))
         agents.append(mine)
     refuse(problems)
     return agents
@@ -833,9 +859,9 @@ def _name_clashes(agents: list[Agent]) -> Iterator[str]:
     for (package, other), names in clashes.items():
         them = names[0] if len(names) == 1 else "them"
         if taken[names[0]].package:  # either can be the one that's new
-            yield f"{SOURCE}: [packages.{other}] and [packages.{package}] both have {_and(names)}. List the agents you want from one of them in its agents, without {them}."
+            yield Coded(f"{SOURCE}: [packages.{other}] and [packages.{package}] both have {_and(names)}. List the agents you want from one of them in its agents, without {them}.", "agent-duplicate", places=[(SOURCE, name) for name in names])
         else:
-            yield f"{SOURCE}: [packages.{package}]: {_and(names)} {'is' if len(names) == 1 else 'are'} in {other} too. List the agents you want from {package} in its agents, without {them}."
+            yield Coded(f"{SOURCE}: [packages.{package}]: {_and(names)} {'is' if len(names) == 1 else 'are'} in {other} too. List the agents you want from {package} in its agents, without {them}.", "agent-duplicate", places=[(SOURCE, name) for name in names])
 
 
 def goes_to(agent: Agent, tool: str) -> bool:
@@ -931,9 +957,10 @@ def unless_used(root: Path, loose: Collection[str], named: bool = False) -> str:
 def loose_problem(root: Path, agent: Agent, loose: list[str], tools: list[str], chosen: bool) -> str:
     """What to do about an agent that unsettled gives. chosen is for asink init, where you've just chosen the tools."""
     fine = "If that's fine" if chosen else f"{unless_used(root, loose, named=True)} If somebody does, and that's fine"
-    return (
+    return Coded(
         f"{SOURCE}: {_and([TOOLS[tool][0] for tool in loose])} would read Claude Code's copy of {agent.name}, from {agent.package}, and may ignore its limits. {fine}, put tools = {json.dumps(tools)} in [agents.{agent.name}], with from = \"{agent.package}\". "
-        f"If it isn't, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}."
+        f"If it isn't, list the agents you want in [packages.{agent.package}]'s agents, without {agent.name}.",
+        "limit-may-be-ignored", SOURCE, agent.name,
     )
 
 
@@ -944,10 +971,10 @@ def load_config(root: Path, missing_ok: bool = False) -> list[str]:
     if text is None:
         if missing_ok:
             return list(FIRST_TOOLS)
-        raise ValueError(f"no {CONFIG} in {_from_home(root)}. Run {_command(root, 'init')} to choose your tools.")
+        raise ValueError(Coded(f"no {CONFIG} in {_from_home(root)}. Run {_command(root, 'init')} to choose your tools.", "file-missing", CONFIG))
     settings = parse_config(text, CONFIG)
     if "tools" not in settings:
-        raise ValueError(f'{CONFIG}: needs tools, such as tools = ["claude-code", "codex"]')
+        raise ValueError(Coded(f'{CONFIG}: needs tools, such as tools = ["claude-code", "codex"]', "field-missing", CONFIG, field="tools"))
     return list(dict.fromkeys(check_tools(settings["tools"], CONFIG)))  # each once, since every agent goes to each
 
 
@@ -956,7 +983,7 @@ def parse_config(text: str, filename: str) -> dict:
     settings = load_own(text.replace("\r\n", "\n"), filename)
     for key in settings:
         if key not in ("tools", "package"):
-            raise ValueError(f"{filename}: unknown setting {_safe(key, "'")}. The settings are tools and [package]. {NEWER}")
+            raise ValueError(Coded(f"{filename}: unknown setting {_safe(key, "'")}. The settings are tools and [package]. {NEWER}", "field-unknown", filename, field=told(key)))
     refuse(_check_about(settings.get("package", {}), f"{filename}: [package]"))
     return settings
 
@@ -979,17 +1006,17 @@ def _check_about(about: object, where: str) -> Iterator[str]:
         return
     for key, value in about.items():
         if key not in ("name", "version", "description"):
-            yield f"{where}: unknown field {_safe(key, "'")}. The fields are name, version and description. {NEWER}"
+            yield Coded(f"{where}: unknown field {_safe(key, "'")}. The fields are name, version and description. {NEWER}", "field-unknown", field=told(key))
         elif not isinstance(value, str):
-            yield f"{where}: {key} must be text"
+            yield Coded(f"{where}: {key} must be text", "field-invalid", field=key)
         elif key == "name" and (problem := package_name_problem(value)):
-            yield f"{where}: name: {problem}"
+            yield Coded(f"{where}: name: {problem}", "name-invalid", field=key)
         elif key == "version" and not VERSION.fullmatch(value):
-            yield f"{where}: version must be up to 32 letters, digits, dots, + and -"
+            yield Coded(f"{where}: version must be up to 32 letters, digits, dots, + and -", "field-invalid", field=key)
         elif key == "description" and (len(value) > MOST_ABOUT or re.search(r"[\t\n\f\r]", value)):
-            yield f"{where}: description must be one line of up to {MOST_ABOUT} characters"
+            yield Coded(f"{where}: description must be one line of up to {MOST_ABOUT} characters", "field-invalid", field=key)
         elif key == "description":
-            yield from (f"{where}: {problem}" for problem in hidden_characters(value, " of description"))
+            yield from (problem.reworded(f"{where}: {problem}").within(field=key) for problem in hidden_characters(value, " of description"))
 
 
 def check_tools(tools: object, where: str) -> list[str]:
@@ -1010,11 +1037,11 @@ def decoded(data: bytes, filename: str) -> str:
     """A TOML file's text. Text that isn't UTF-8 is an error, not characters lost, and a BOM at the start, as Notepad and
     PowerShell can write, is left out."""
     if len(data) > MOST_SOURCE:
-        raise ValueError(f"{filename} is over 1 MiB, more than asink reads.")
+        raise ValueError(Coded(f"{filename} is over 1 MiB, more than asink reads.", "file-too-large", filename))
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise ValueError(f"{filename} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
+        raise ValueError(Coded(f"{filename} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.", "file-not-utf8", filename)) from None
 
 
 # What a copy says, for whoever writes one, and importer.py, which reads what's in the tools' folders.

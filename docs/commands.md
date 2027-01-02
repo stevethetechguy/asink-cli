@@ -13,7 +13,7 @@ asink sync      copy the agents in .asink/agents.toml into each tool's folder
 Also:
 
 ```text
-asink check     report on asink's files and the copies, and exit 1 if anything is wrong
+asink check     report on asink's files and the copies, and exit 1 if anything is wrong. With --json, as JSON for scripts
 asink watch     sync on every change to .asink/agents.toml, or to a skill it copies, until Ctrl+C
 asink add       choose agents from a git repository, such as https://github.com/you/my-agents, or a folder, and copy them into .asink/. It asks before it changes anything
 asink update    show what changed in your packages, and copy it if you agree. Name one to update only that
@@ -67,6 +67,8 @@ error  no .asink/config.toml in /path/to/project. Run asink init to choose your 
 
 It exits with 1 when anything is wrong, so it can fail a CI job. Any command run by hand exits with 70 if asink itself fails, which is a bug to [report](https://github.com/stevethetechguy/asink-cli/issues), not a problem in your files.
 
+A script that needs to know what's wrong can use [`asink check --json`](#json-for-scripts).
+
 With [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`:
 
 ```yaml
@@ -76,3 +78,101 @@ repos:
     hooks:
       - id: asink-check
 ```
+
+## JSON for scripts
+
+`asink check --json` makes the same checks and has the same exit codes, and prints one JSON object in place of the lines:
+
+```console
+$ asink check --json
+{
+  "ok": false,
+  "root": "~/code/shop",
+  "problems": [
+    {
+      "code": "name-invalid",
+      "file": ".asink/agents.toml",
+      "agent": "Reviewer",
+      "field": null,
+      "message": ".asink/agents.toml: [agents.Reviewer]: a name is lowercase letters, digits and hyphens"
+    }
+  ],
+  "agents": [
+    {
+      "name": "notes",
+      "description": "Takes notes.",
+      "instructions": "You take notes.\n",
+      "local": true,
+      "package": null,
+      "readonly": false,
+      "can": ["edit"],
+      "mcp": null,
+      "model": {"claude-code": "haiku"},
+      "tools": null
+    }
+  ]
+}
+```
+
+- `ok` is whether the check passed, so whether the exit code is 0.
+- `root` is the folder asink worked from: the project's, or with `--global`, `~`. It's `null` if asink couldn't tell.
+- `problems` has one entry for each `error` line, or for each file, if the line names several. Use `code`, not `message`, whose words can change in any release. `file` is from `root`, or from `~/` or whole if it's outside it, and can be a folder. `file`, `agent` and `field` are `null` where the problem isn't about one. As in the lines, the copies are checked only once nothing is wrong in asink's own files, and there are at most 20 problems from each agents file, then `more-problems`.
+- `agents` has every agent, as asink read it: your own, your local ones, and those from packages, with your changes. `can`, `mcp` and `tools` are `null` if the agent doesn't have them. Without `tools`, it goes to every tool in `config.toml`. `can` leaves out `read`, which every agent can do, so an agent that can only read has an empty list. If a file has a problem, its agents are left out, and if anything stops asink reading the packages, so are theirs.
+
+The agents' instructions are in it too, so mind where a log of it goes. The `note` lines aren't in it. If asink itself fails, with exit code 70, it prints no JSON.
+
+| Code | What's wrong |
+|---|---|
+| `not-set-up` | asink isn't set up in this folder |
+| `file-missing` | A file asink needs isn't there |
+| `file-unreadable` | The system wouldn't let asink read a file or a folder |
+| `file-not-utf8` | A file isn't UTF-8 text |
+| `file-too-large` | A file is larger than asink reads |
+| `toml-invalid` | One of asink's files isn't valid TOML |
+| `merge-conflict` | One of asink's files has merge conflict markers |
+| `path-unsafe` | A link, or something else in the way, means asink won't touch a path |
+| `too-many` | There's more of something than asink reads, such as packages or files |
+| `more-problems` | There are more problems than asink shows at once |
+| `section-unknown` | A section has a name asink doesn't know |
+| `section-not-allowed` | A section can't be in this file, such as `[mcp.<name>]` in a project |
+| `section-invalid` | Something that must be a section isn't one |
+| `name-invalid` | An agent or a package has a name asink can't use |
+| `field-unknown` | A field has a name asink doesn't know |
+| `field-missing` | A field that's needed isn't there, or is empty |
+| `field-invalid` | A field has a value it can't have |
+| `field-not-allowed` | A field can't be set here, such as `description` for a package's agent |
+| `fields-conflict` | Two fields can't go together, such as `readonly` and `can` |
+| `mcp-without-can` | An agent has `mcp`, but no `can` |
+| `word-unknown` | `can` has a word asink doesn't know |
+| `tool-unknown` | `tools` or `model` names a tool asink doesn't write for |
+| `hidden-character` | A text has a character you can't see but an AI reads |
+| `secret-found` | Something looks like a key or a secret where none belongs |
+| `agent-duplicate` | Two agents have the same name |
+| `package-unknown` | `from` names a package that isn't there |
+| `package-out-of-date` | A package's agents aren't copied yet, or its source changed. Run `asink update` |
+| `package-agent-missing` | A section or an `agents` line names an agent you don't get from the package |
+| `limit-loosened` | A change to a package's agent would let it do more |
+| `lock-invalid` | `lock.toml` isn't as asink writes it |
+| `limit-unenforced` | A tool can't enforce an agent's limits |
+| `limit-may-be-ignored` | A tool would read another copy of an agent, and may ignore its limits |
+| `agent-refused` | A tool can't have an agent, because of its name or its instructions |
+| `out-of-date` | A copy or a setting isn't there, or isn't as your files have it. Run `asink sync`, or what the message says |
+| `missing` | An MCP server, a hook or a permission rule isn't in a tool's settings |
+| `should-be-removed` | A copy or a setting of asink's should go |
+| `edited-by-hand` | Something asink wrote was changed since |
+| `not-asinks` | Something of yours is where asink's would go |
+| `file-shared` | Two files that must differ lead to one |
+| `file-hides-copy` | A tool may read another file instead of asink's copy |
+| `stand-in-program` | A program named asink is in the project, where Windows could run it |
+| `skill-invalid` | asink can't copy a skill |
+| `mcp-server-invalid` | Something's wrong with an MCP server in `~/.asink/agents.toml` |
+| `hook-invalid` | Something's wrong with a hook there, or its scripts |
+| `hooks-not-approved` | Your hooks aren't approved as they are. Run `asink approve` |
+| `permission-invalid` | Something's wrong with a permission there |
+| `settings-invalid` | asink can't read or change a tool's settings as they're written |
+| `record-invalid` | asink's record of what it wrote in your tools' settings is damaged |
+| `program-missing` | A program asink needs isn't on your PATH |
+| `python-unsuitable` | asink runs on a Python it can't use, or can't use for your global hooks |
+| `other` | Anything else |
+
+A later 1.x may add codes and fields, so let a script pass over those it doesn't know.

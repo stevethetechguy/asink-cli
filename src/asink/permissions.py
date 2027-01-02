@@ -14,7 +14,7 @@ from pathlib import Path
 from .entries import _read_settings, _settings, _settings_text
 from .hooks import ai_mark, by_hand, own_terminal
 from .mcp import _has_secret, _secret_name
-from .paths import TOOLS, _apply, _check_way, _command, _inside, _message, _named, _read, _short, escaped, shown, tighten
+from .paths import TOOLS, Coded, _apply, _check_way, _command, _inside, _message, _named, _read, _short, error_line, escaped, shown, tighten
 from .source import NAME, NEWER, NOT_SHOWN, SOURCE, WINDOWS_DEVICE, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 STRICTNESS = {"allow": 0, None: 1, "ask": 2, "deny": 3}  # None: no rule, so the tool decides
@@ -306,7 +306,7 @@ def _read_json(root: Path, rel: str) -> tuple[str, dict]:
     settings = _settings(raw if raw.strip() else "{}", name)
     lists = settings.get("permissions", {})
     if not isinstance(lists, dict) or not all(isinstance(lists.get(kind, []), list) for kind in KINDS):
-        raise Problem(f'{name}: "permissions" must be an object, with a list of rules in each of allow, ask and deny')
+        raise Problem(Coded(f'{name}: "permissions" must be an object, with a list of rules in each of allow, ask and deny', "settings-invalid", rel))
     return raw, settings
 
 
@@ -354,7 +354,7 @@ def _plan_own(root: Path, tool: str, wanted: dict[str, str]) -> FilePlan:
     path, again = root / plan.rel, f"run {_command(root, 'sync')}"
     text = _read_own(root, tool)
     if text is None and path.exists():
-        raise Problem(f"~/{plan.rel} isn't a file, so asink can't write its rules there. Move it, then {again}.")
+        raise Problem(Coded(f"~/{plan.rel} isn't a file, so asink can't write its rules there. Move it, then {again}.", "path-unsafe", plan.rel))
     new = render_own(tool, wanted) if wanted else None
     if text == new:
         return plan
@@ -364,12 +364,13 @@ def _plan_own(root: Path, tool: str, wanted: dict[str, str]) -> FilePlan:
         if not header.startswith(HEADER):
             if new is None:
                 return plan
-            raise Problem(f"~/{plan.rel} has no asink header, so asink won't overwrite it. Rename or delete it, then {again}.")
+            raise Problem(Coded(f"~/{plan.rel} has no asink header, so asink won't overwrite it. Rename or delete it, then {again}.", "not-asinks", plan.rel))
         if header != HEADER + _fingerprint(body):
-            raise Problem(
+            raise Problem(Coded(
                 f"~/{plan.rel} was edited after asink wrote it. To keep the change, make it in {HOME_SOURCE}, "
-                f"or put rules of your own in another file in that folder. Then delete ~/{plan.rel} and {again}."
-            )
+                f"or put rules of your own in another file in that folder. Then delete ~/{plan.rel} and {again}.",
+                "edited-by-hand", plan.rel,
+            ))
         before = _own_rules(tool, body)
     plan.added = [(kind, command) for command, kind in wanted.items() if before.get(command) != kind]
     plan.removed = [(kind, command) for command, kind in before.items() if wanted.get(command) != kind]
@@ -423,7 +424,7 @@ def _plan(root: Path, loosen: bool = True) -> tuple[list[Permissions], list[str]
             plan = _plan_file(root, tool, wanted, record)
             plan.wanted, plan.held = wanted, held
             if (other := places.setdefault(_inside(root, rel), rel)) != rel and (wanted or plan.changed):
-                raise Problem(f"~/{other} and ~/{rel} lead to the same file, but each needs rules of its own. Remove the link, then run {_command(root, 'sync')}.")
+                raise Problem(Coded(f"~/{other} and ~/{rel} lead to the same file, but each needs rules of its own. Remove the link, then run {_command(root, 'sync')}.", "file-shared", places=[(other, None), (rel, None)]))
             plans[tool] = plan
         except (OSError, ValueError) as error:
             problems.append(_ready(error, root))
@@ -431,7 +432,7 @@ def _plan(root: Path, loosen: bool = True) -> tuple[list[Permissions], list[str]
 
 
 def _ready(error: Exception, root: Path) -> str:
-    return escaped(str(error)) if isinstance(error, Problem) else shown(_message(error), root)
+    return escaped(_message(error)) if isinstance(error, Problem) else shown(_message(error), root)
 
 
 # Syncing.
@@ -444,15 +445,16 @@ def _read_record(root: Path) -> dict[str, dict[str, list[str]]]:
     if not path.exists():
         return {}
     if not path.is_file():
-        raise Problem(
+        raise Problem(Coded(
             f"{name} isn't a file, and asink keeps its list of the rules it added there. Put the file back if you have it, or move what's there away, "
-            f"then run {_command(root, 'sync')}. Without the file, asink takes every rule in your tools' settings for yours, so it won't remove any."
-        )
+            f"then run {_command(root, 'sync')}. Without the file, asink takes every rule in your tools' settings for yours, so it won't remove any.",
+            "record-invalid", RECORD,
+        ))
     advice = "Restore it, or delete it. Without it, asink takes every rule in your tools' settings for yours, so it won't remove any."
     try:
         record = _settings(_read_settings(path, name), name).get("rules")
     except ValueError as error:
-        raise Problem(f"{str(error).removesuffix('.')}. {advice}") from None
+        raise Problem(Coded(f"{str(error).removesuffix('.')}. {advice}", "record-invalid", RECORD)) from None
     tools = {rel: tool for tool, rel in SETTINGS.items()}
     # Only rules just as asink writes them, since each one's command is printed, and a rule that's in it can be taken out.
     if not isinstance(record, dict) or not all(
@@ -461,7 +463,7 @@ def _read_record(root: Path) -> dict[str, dict[str, list[str]]]:
         )
         for rel, lists in record.items()
     ):
-        raise Problem(f"{name} isn't as asink writes it. {advice}")
+        raise Problem(Coded(f"{name} isn't as asink writes it. {advice}", "record-invalid", RECORD))
     return record
 
 
@@ -525,19 +527,25 @@ def _said(plan: FilePlan) -> list[str]:
     return [escaped(line) for line in lines]
 
 
+def _error(problem: str) -> Coded:
+    """A line for a problem. Every one without a code of its own is about a section in agents.toml."""
+    return error_line(problem, "permission-invalid", SOURCE if problem.startswith(HOME_SOURCE) else None)
+
+
 def report_permissions(root: Path) -> tuple[list[str], bool]:
     """What check --global says about your permissions, ready to print, and whether all is well."""
     try:
         permissions, tools, record, plans, problems = _plan(root)
     except (OSError, ValueError) as error:
-        return [f"error  {_ready(error, root)}"], False
+        return [_error(_ready(error, root))], False
     if not permissions and not record and not plans and not problems:
         return [], True
-    lines = [f"error  {problem}" for problem in problems]
+    lines = [_error(problem) for problem in problems]
     changes = []
     for plan in plans.values():
-        rules = [f"should be removed: {kind} {command}" for kind, command in plan.removed] + [f"missing: {kind} {command}" for kind, command in plan.added]
-        changes += [f"error  {rule} in ~/{plan.rel}" for rule in rules] or ([f"error  out of date: ~/{plan.rel}"] if plan.changed else [])
+        rules = [error_line(f"should be removed: {kind} {command} in ~/{plan.rel}", "should-be-removed", plan.rel) for kind, command in plan.removed]
+        rules += [error_line(f"missing: {kind} {command} in ~/{plan.rel}", "missing", plan.rel) for kind, command in plan.added]
+        changes += rules or ([error_line(f"out of date: ~/{plan.rel}", "out-of-date", plan.rel)] if plan.changed else [])
     if changes:
         lines += [*changes, f"       Run {_command(root, 'sync')} to update them."]
     if not lines:

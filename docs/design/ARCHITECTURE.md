@@ -71,6 +71,7 @@ They're in `src/asink/`. Each imports only from those above it, so no import goe
 | `~/.local/state/asink/` | `home-hooks.json`, the hooks you approved. `codex-place.json`, the entry you reviewed in Codex. `hosts.json`, the hosts you said yes to. | never: they're for one machine |
 
 - **An agent** has the fields in `FIELDS` in `source.py`, and [docs/agents.md](../agents.md) explains them. `readonly` is the older way to write a limit. It still works, and the docs teach only `can`.
+- **Each problem has a code** beside its words (`Coded` in `paths.py`), for `asink check --json`. It's text, so whatever only prints a problem needs to know nothing of it. The codes are in [docs/commands.md](../commands.md#json-for-scripts), and every later 1.x keeps them.
 - **An unknown field or section is an error,** so an older asink stops at what it doesn't know, and never writes a weaker copy. There's no version number for the format. The error says that a newer asink may know the name (`NEWER`).
 - **A copy is a pure function** of the agents files, `config.toml`, the packages' text and whether the root is your home folder.
 - **A copy path is unique whatever its case,** since macOS and Windows see `Reviewer.md` and `reviewer.md` as one file.

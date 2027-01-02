@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .entries import _read_settings, _settings, _settings_text
-from .paths import TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
+from .paths import TOOLS, Coded, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, error_line, shown, tighten
 from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 # Where each tool in config.toml keeps your MCP servers, in your home folder. Both of Grok Build's forms read .cursor/mcp.json.
@@ -356,24 +356,27 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
             if ours:  # or else yours, and it stays yours
                 plan.record[name] = [new]
         elif not ours:
-            plan.problems.append(
+            plan.problems.append(Coded(
                 f"{rel} already has an MCP server named {name} that asink didn't add, so asink won't overwrite it. "
-                f"Rename [mcp.{name}] in {SOURCE}, or remove yours, {again}."
-            )
+                f"Rename [mcp.{name}] in {SOURCE}, or remove yours, {again}.",
+                "not-asinks", rel,
+            ))
         elif not any(_same(tool, there, entry) for entry in [*ours, *([new] if new else [])]):
-            plan.problems.append(
+            plan.problems.append(Coded(
                 f"the MCP server {name} in {rel} was changed by hand, so asink won't {'overwrite' if new else 'remove'} it. "
-                + (f"Make the change in {SOURCE}, then remove {name} from {rel} and run {_command(root, 'sync')}." if new else f"Remove it yourself, {again}.")
-            )
+                + (f"Make the change in {SOURCE}, then remove {name} from {rel} and run {_command(root, 'sync')}." if new else f"Remove it yourself, {again}."),
+                "edited-by-hand", rel,
+            ))
         else:
             extra, plan.taken[name] = _extra(tool, there, new)
             if there.get("url"):
                 plan.remote.add(name)
             if new and tool == "claude-code" and _secret_in(extra):  # it would be on claude's command line, which other programs can see
-                plan.problems.append(
+                plan.problems.append(Coded(
                     f"the MCP server {name} in {rel} has a setting asink didn't write that looks like a secret, and asink won't pass one to claude. "
-                    f"Remove the server with claude mcp remove --scope user {name}, {again}, and add the setting again. {NOT_SHOWN}"
-                )
+                    f"Remove the server with claude mcp remove --scope user {name}, {again}, and add the setting again. {NOT_SHOWN}",
+                    "secret-found", rel,
+                ))
             plan.entries[name] = None if new is None else {**extra, **new}
             if new:
                 plan.record[name] = [new]
@@ -392,7 +395,7 @@ def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str,
         try:
             other = places.setdefault(_inside(root, rel), rel)
             if other != rel:
-                raise ValueError(f"{other} and {rel} lead to the same file, but each needs MCP servers of its own. Remove the link, then run {_command(root, 'sync')}.")
+                raise ValueError(Coded(f"{other} and {rel} lead to the same file, but each needs MCP servers of its own. Remove the link, then run {_command(root, 'sync')}.", "file-shared", places=[(other, None), (rel, None)]))
             plans[tool] = _plan_file(root, tool, wanted.get(rel, {}), record.get(rel, {}))
             problems += plans[tool].problems
         except (OSError, ValueError) as error:
@@ -401,7 +404,7 @@ def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str,
         try:
             _find_claude(root)
         except ValueError as error:
-            problems.append(str(error))
+            problems.append(_message(error))
     return plans, problems
 
 
@@ -417,14 +420,14 @@ def _read_file(root: Path, tool: str) -> str:
     try:
         return path.read_bytes().decode("utf-8")
     except UnicodeDecodeError as error:
-        raise ValueError(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.") from None
+        raise ValueError(Coded(f"{rel} isn't UTF-8 text, at byte {error.start}. Save it as UTF-8.", "file-not-utf8", rel)) from None
 
 
 def _servers_in(raw: str, tool: str) -> dict:
     rel, key = SERVER_FILES[tool], "mcp_servers" if tool == "codex" else "mcpServers"
     servers = (_toml(raw, rel) if tool == "codex" else _json(raw, rel)).get(key, {})
     if not isinstance(servers, dict):
-        raise ValueError(f"{rel}: {key} must hold a {'table' if tool == 'codex' else 'JSON object'} of servers")
+        raise ValueError(Coded(f"{rel}: {key} must hold a {'table' if tool == 'codex' else 'JSON object'} of servers", "settings-invalid", rel))
     return servers
 
 
@@ -451,7 +454,7 @@ def _toml(raw: str, rel: str) -> dict:
         # A BOM, as Notepad can leave, isn't TOML's. Numbers as text, so that nan, which never equals itself, does.
         return load_toml(raw.removeprefix("\ufeff"), parse_float=str)
     except ValueError as error:
-        raise ValueError(f"{rel} isn't valid TOML: {error}") from None
+        raise ValueError(Coded(f"{rel} isn't valid TOML: {error}", "settings-invalid", rel)) from None
 
 
 def _codex_text(raw: str, entries: dict[str, dict | None], rel: str) -> str:
@@ -470,10 +473,11 @@ def _codex_text(raw: str, entries: dict[str, dict | None], rel: str) -> str:
     except ValueError:
         same = False
     if not same:
-        raise ValueError(
+        raise ValueError(Coded(
             f"asink can't change the MCP servers in {rel} as they're written, such as mcp_servers = {{ ... }} on one line, so it left the file alone. "
-            f"Give each server an [mcp_servers.<name>] table of its own, then run {_command(Path.home(), 'sync')}."
-        )
+            f"Give each server an [mcp_servers.<name>] table of its own, then run {_command(Path.home(), 'sync')}.",
+            "settings-invalid", rel,
+        ))
     return text
 
 
@@ -549,10 +553,11 @@ def _find_claude(root: Path, windows: bool = os.name == "nt") -> str:
         return program
     # cmd.exe, which would run a claude.cmd, reads the quotes and symbols in a server's JSON as its own.
     why = " asink can't use claude.cmd, since cmd.exe would misread what it's given." if windows else ""
-    raise ValueError(
+    raise ValueError(Coded(
         f"asink changes Claude Code's MCP servers with its own command, and there's no {'claude.exe' if windows else 'claude'} in the folders on your PATH.{why} "
-        f"Install Claude Code, or add its folder to your PATH, then run {_command(root, 'sync')}."
-    )
+        f"Install Claude Code, or add its folder to your PATH, then run {_command(root, 'sync')}.",
+        "program-missing",
+    ))
 
 
 def _run_claude(root: Path, action: str, name: str, *rest: str) -> None:
@@ -608,7 +613,7 @@ def _read_record(root: Path) -> dict[str, dict[str, list[dict]]]:
     try:
         record = _settings(_read_settings(path, RECORD), RECORD).get("servers")
     except ValueError as error:
-        raise ValueError(f"{str(error).removesuffix('.')}. {advice}") from None
+        raise ValueError(Coded(f"{str(error).removesuffix('.')}. {advice}", "record-invalid", RECORD)) from None
     # Only files and names asink writes, since each name is printed, and passed to claude, where --help would be an option.
     if not isinstance(record, dict) or not all(
         rel in SERVER_FILES.values() and isinstance(servers, dict) and all(
@@ -616,7 +621,7 @@ def _read_record(root: Path) -> dict[str, dict[str, list[dict]]]:
         )
         for rel, servers in record.items()
     ):
-        raise ValueError(f"{RECORD} isn't as asink writes it. {advice}")
+        raise ValueError(Coded(f"{RECORD} isn't as asink writes it. {advice}", "record-invalid", RECORD))
     return record
 
 
@@ -732,6 +737,11 @@ def _said(root: Path, rel: str, name: str, entry: dict | None, added: bool) -> s
     return f"{'added' if added else 'updated'} MCP server {name} {'to' if added else 'in'} {file}: {runs}"
 
 
+def _error(problem: str) -> Coded:
+    """A line for a problem. Every one without a code of its own is about a server in agents.toml."""
+    return error_line(problem, "mcp-server-invalid", SOURCE if problem.startswith(SOURCE) else None)
+
+
 def report_servers(root: Path) -> tuple[list[str], bool]:
     """What check --global says about your MCP servers, and whether all is well."""
     try:
@@ -740,11 +750,14 @@ def report_servers(root: Path) -> tuple[list[str], bool]:
             return [], True
         plans, problems = _plan(root, servers, tools, record)
     except (OSError, ValueError) as error:
-        return [f"error  {_message(error)}"], False
-    lines = [f"error  {problem}" for problem in problems]
+        return [_error(_message(error))], False
+    lines = [_error(problem) for problem in problems]
     changes = [
-        f"error  {'should be removed' if entry is None else 'missing' if name in plan.added else 'out of date'}: MCP server {name} in {SERVER_FILES[tool]}"
-        + (f". It's a {said}, which it can't start with or shouldn't keep." if (said := _taken_out(name, plan)) else "")
+        error_line(
+            f"{'should be removed' if entry is None else 'missing' if name in plan.added else 'out of date'}: MCP server {name} in {SERVER_FILES[tool]}"
+            + (f". It's a {said}, which it can't start with or shouldn't keep." if (said := _taken_out(name, plan)) else ""),
+            "should-be-removed" if entry is None else "missing" if name in plan.added else "out-of-date", SERVER_FILES[tool],
+        )
         for tool, plan in plans.items() for name, entry in plan.entries.items()
     ]
     if changes:

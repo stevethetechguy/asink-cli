@@ -13,7 +13,7 @@ import shutil
 import stat
 import sys
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PureWindowsPath
 
@@ -135,10 +135,11 @@ def check_version() -> None:
     version in requires-python, installs asink on Python 3.13.0 to 3.13.3 too, which lack it. Every 3.14 has it, and uv downloads one
     if you have none, where "--python 3.13" would take a 3.13.3 already there."""
     if not hasattr(os.path, "ALLOW_MISSING"):
-        raise ValueError(
+        raise ValueError(Coded(
             f"this is Python {'.'.join(map(str, sys.version_info[:3]))}, and asink needs 3.12.11 or later, but not 3.13.0 to 3.13.3. "
-            "Reinstall asink on a newer Python: uv tool install --python 3.14 --reinstall asink-cli, or pipx reinstall --python 3.14 asink-cli."
-        )
+            "Reinstall asink on a newer Python: uv tool install --python 3.14 --reinstall asink-cli, or pipx reinstall --python 3.14 asink-cli.",
+            "python-unsuitable",
+        ))
 
 
 def find_root(start: Path) -> Path:
@@ -203,17 +204,52 @@ def _command(root: Path, name: str) -> str:
     return f"asink {name} --global" if is_home(root) else f"asink {name}"
 
 
+class Coded(str):
+    """What's wrong, in words, with what asink check --json says of it beside them: a code from the table in docs/commands.md, which
+    every later 1.x keeps, the field of an agent or a file that it's about, and its places, each a file and an agent, either of which can be
+    None. It's the words wherever text goes. A file is from the project's folder, or your home folder, or whole."""
+    code: str
+    field: str | None
+    places: tuple[tuple[str | None, str | None], ...]
+
+    def __new__(
+        cls, words: str, code: str, file: str | None = None, agent: str | None = None, field: str | None = None,
+        places: Iterable[tuple[str | None, str | None]] = (),
+    ) -> Coded:
+        made = super().__new__(cls, words)
+        made.code, made.field, made.places = code, field, tuple(places) or ((file, agent),)
+        return made
+
+    def reworded(self, words: str) -> Coded:
+        return Coded(words, self.code, field=self.field, places=self.places)
+
+    def within(self, file: str | None = None, agent: str | None = None, field: str | None = None) -> Coded:
+        """The same, with these where it has none of its own, from whoever knows where the words came from."""
+        return Coded(self, self.code, field=self.field or field, places=[(its or file, whose or agent) for its, whose in self.places])
+
+
+def reworded(text: str, words: str) -> str:
+    """words in the place of text, with what text has beside its own, if it's Coded."""
+    return text.reworded(words) if isinstance(text, Coded) else words
+
+
+def error_line(problem: str, code: str, file: str | None = None) -> Coded:
+    """A line of asink check's for a problem. code and file are for one that doesn't have its own."""
+    problem = (problem if isinstance(problem, Coded) else Coded(problem, code)).within(file)
+    return problem.reworded(f"error  {problem}")
+
+
 def escaped(text: str) -> str:
     """text on one line. Characters that aren't printable, such as control characters and every kind of
     line break, are escaped, so a file name can't add a line or send your terminal escape codes."""
-    return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in text)
+    return reworded(text, "".join(char if char.isprintable() else ascii(char)[1:-1] for char in text))
 
 
 def shown(text: str, root: Path) -> str:
     """A line of text for you or the AI, escaped. Paths in your home folder are written from ~/, so neither
     you nor the AI takes ~/.asink/agents.toml for a project's .asink/agents.toml."""
     text = escaped(text)
-    return re.sub(r"(?<![\w/\\~])\.(?=[a-z])", "~/.", text) if is_home(root) else text  # not in C:\Users\sam\.claude
+    return reworded(text, re.sub(r"(?<![\w/\\~])\.(?=[a-z])", "~/.", text)) if is_home(root) else text  # not in C:\Users\sam\.claude
 
 
 def formats_for(tools: Collection[str]) -> list[str]:
@@ -293,8 +329,8 @@ def _message(error: Exception) -> str:
     names them from ~/ instead, if they're in your home folder."""
     if isinstance(error, OSError) and error.strerror and error.filename is not None:
         paths = [_named(_from_home(Path(str(path)))) for path in (error.filename, error.filename2) if path is not None]
-        return f"{error.strerror}: {' -> '.join(paths)}"
-    return str(error)
+        return Coded(f"{error.strerror}: {' -> '.join(paths)}", "file-unreadable", str(error.filename))
+    return error.args[0] if error.args and isinstance(error.args[0], Coded) else str(error)
 
 
 def _reason(error: Exception) -> str:
@@ -419,7 +455,7 @@ def _check_way(root: Path, rel: str | Path, windows: bool = os.name == "nt") -> 
             ways = [end for place, opened in ways for end in _step(place, opened, name, links)]
         except (OSError, RecursionError, ValueError) as error:
             reason = str(error) if isinstance(error, ValueError) else "leads through symlinks asink can't follow, so asink won't touch it."
-            raise ValueError(f"{_named('/'.join(names[:index + 1]))} {reason}") from None
+            raise ValueError(Coded(f"{_named('/'.join(names[:index + 1]))} {reason}", "path-unsafe", "/".join(names[:index + 1]))) from None
 
 
 def _step(place: PurePath, opened: PurePath, name: str, links: list[PurePath], above: tuple = ()) -> list[tuple[PurePath, PurePath]]:
@@ -519,13 +555,13 @@ def _inside(root: Path, rel: str) -> Path:
     try:
         place, project = _real(root / rel), _real(root)
     except OSError as error:
-        raise ValueError(f"{_named(rel)} leads through symlinks asink can't follow ({error.strerror}), so asink won't touch it.") from None
+        raise ValueError(Coded(f"{_named(rel)} leads through symlinks asink can't follow ({error.strerror}), so asink won't touch it.", "path-unsafe", rel)) from None
     if is_home(root):
         return place
     if not place.is_relative_to(project):
-        raise ValueError(f"{_named(rel)} leads to {_named(_from_home(place))}, out of the project, through a symlink, so asink won't touch it.")
+        raise ValueError(Coded(f"{_named(rel)} leads to {_named(_from_home(place))}, out of the project, through a symlink, so asink won't touch it.", "path-unsafe", rel))
     if ".git" in (part.casefold() for part in place.relative_to(project).parts):  # .GIT too, where it's the same folder
-        raise ValueError(f"{_named(rel)} leads to {_named(place.relative_to(project).as_posix())}, among git's own files, through a symlink, so asink won't touch it.")
+        raise ValueError(Coded(f"{_named(rel)} leads to {_named(place.relative_to(project).as_posix())}, among git's own files, through a symlink, so asink won't touch it.", "path-unsafe", rel))
     return place
 
 

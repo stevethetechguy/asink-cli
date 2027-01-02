@@ -111,7 +111,7 @@ asink can also share [skills](https://github.com/stevethetechguy/asink-cli/blob/
 - **Before you uninstall,** [take out your hooks, servers and permissions](https://github.com/stevethetechguy/asink-cli/blob/main/docs/install.md#uninstalling). Hooks left behind can block every shell command.
 - **It's small.** There's no background process. It uses the network only in `asink upgrade`, and in `asink add` and `asink update` for agents in a git repository.
 
-`asink check` changes nothing, and exits with 1 if anything is wrong, so it [works in CI and pre-commit](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md).
+`asink check` changes nothing, and exits with 1 if anything is wrong, so it [works in CI and pre-commit](https://github.com/stevethetechguy/asink-cli/blob/main/docs/commands.md). `asink check --json` gives scripts the same result, with a code for each problem.
 
 ## Docs
 
