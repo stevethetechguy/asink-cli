@@ -1,20 +1,13 @@
 name: test
 
+# The full test suite on Linux, macOS and Windows. It starts only when another workflow calls it: the monthly one,
+# or the release one. Nothing runs on a push or a pull request.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_call:  # the release workflow runs these tests first
+  workflow_call:
 
-# Each job gets only the permissions it lists. The tests can read the repo, and nothing else. When the
-# release workflow calls this one, its test job must grant at least contents: read.
+# Each job gets only the permissions it lists. The tests can read the repo, and nothing else. A workflow that
+# calls this one must grant its test job at least contents: read.
 permissions: {}
-
-# A new push to a pull request cancels its older runs. Every other run has a group of its own, so none on main
-# or for a release is ever cancelled. When the release workflow calls this one, github is still the release's.
-concurrency:
-  group: test-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -32,9 +25,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.12", "3.13", "3.14"]
-        # GitHub is often short of macOS runners, so a pull request asks for one, on the oldest Python. Main and
-        # releases run all three.
-        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","python":"3.13"},{"os":"macos-latest","python":"3.14"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -54,15 +44,6 @@ jobs:
           uv run pytest -v -k "path_too_long" | Tee-Object -Variable said
           if (-not ($said -match "2 passed")) { exit 1 }
       # Fails if a package in uv.lock, pytest's included, has a known vulnerability, even if a test above failed. Only
-      # on pull requests, so a new one can't stop a release. uv audit is experimental.
-      - if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
+      # in the monthly run, so a new one can't stop a release. uv audit is experimental.
+      - if: ${{ !cancelled() && github.event_name == 'schedule' && matrix.os == 'ubuntu-latest' && matrix.python == '3.12' }}
         run: uv audit --locked
-
-  # The one check branch protection requires, so the matrix can change freely.
-  tests-pass:
-    name: tests pass
-    needs: test
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - run: test "${{ needs.test.result }}" = success

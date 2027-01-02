@@ -1,0 +1,55 @@
+name: monthly
+
+# The full test suite on Linux, macOS and Windows, once a month. Nothing else here starts the tests by itself.
+# GitHub stops a schedule after 60 days with no commits, and says so by email. The Actions tab turns it on again.
+on:
+  schedule:
+    - cron: "23 14 1 * *"  # 14:23 UTC on the 1st. GitHub is busiest on the hour.
+  workflow_dispatch:  # or run it by hand, from the Actions tab
+
+# Each job gets only the permissions it lists.
+permissions: {}
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  # Opens one issue for the run, naming each job that didn't pass and the tests that failed in it. It runs no code
+  # from the repo, as it can write issues.
+  report:
+    needs: test
+    if: ${{ always() && needs.test.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read  # to read the jobs and their logs
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | contains("(")) | select(.conclusion != null and .conclusion != "success")
+                  | [.id, .conclusion, .html_url, .name] | @tsv' > jobs.tsv
+          {
+            echo "The [monthly tests]($RUN_URL) didn't all pass, on commit $GITHUB_SHA."
+            while IFS=$'\t' read -r id conclusion url name; do
+              printf '\n### [%s](%s): %s\n\n' "$name" "$url" "$conclusion"
+              if [ "$conclusion" = cancelled ]; then
+                echo "It was stopped, or GitHub had no runner free for it, so this may not be a bug in asink."
+                continue
+              fi
+              # The log's lines start with a time. Without the log, the link above still leads to it.
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > job.log || true
+              grep -oE '(FAILED|ERROR) tests/.*' job.log | sort -u | head -n 30 | cut -c 1-300 > failed.txt || true
+              if [ -s failed.txt ]; then
+                printf '````\n%s\n````\n' "$(cat failed.txt)"
+              else
+                echo "No failed test is named in its log. Open the job to see what went wrong."
+              fi
+            done < jobs.tsv
+          } > issue.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Monthly tests failed, $(date -u +%Y-%m-%d)" --body-file issue.md

@@ -1,8 +1,9 @@
 name: release
 
+# Releases are published by hand, so a tag doesn't start this. To use it instead, run it from the Actions tab, and
+# choose the release's tag, not a branch.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 # Each job gets only the permissions it lists. The test and build jobs run third-party code, so they
 # can't publish: the build hands dist/ to the jobs that do. Actions are pinned to commits, as tags can move.
