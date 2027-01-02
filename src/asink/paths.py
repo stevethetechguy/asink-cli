@@ -83,6 +83,8 @@ SKILL_COPIES = ".claude/skills"  # each a folder, where the other tools read .ag
 # The text of each package's agents, in a folder with its name, and their lock. Not packages/, or a name that ends in .lock, which common .gitignore
 # files leave out, so that git takes all of it.
 PACKAGES = ".asink/agent-packages"
+GOOSE_PLUGIN = ".agents/plugins/asink"  # asink's own, in your home folder, for what Goose reads only from a plugin. Its hooks' has a random end
+PLUGIN_FOLDERS = (".opencode/plugins", ".config/opencode/plugins", ".kilo/plugins", ".omp/asink")  # where the others' go, in your home folder
 # Each tool, as named in config.toml: its name on screen, the formats it reads agents in
 # (keys of FORMATS), and the settings files that hold its hooks. Grok Build
 # comes as a Terminal UI, which reads .grok/, and an Agents Window, the former Cursor, which reads .cursor/.
@@ -97,7 +99,7 @@ TOOLS = {
     "kilo-code": ("Kilo Code", ["kilo"], []),  # as OpenCode
     "pi": ("Pi", ["pi"], []),  # it runs only extensions, in TypeScript
     "oh-my-pi": ("oh-my-pi", ["omp"], []),  # as Pi
-    "goose": ("Goose", ["goose"], []),  # it runs commands, from .agents/plugins/, where asink writes nothing yet
+    "goose": ("Goose", ["goose"], []),  # it runs commands, from .agents/plugins/, where asink puts only your own hooks
     "hermes": ("Hermes", ["hermes"], []),  # it runs commands, from its own settings at home, where asink writes nothing yet
 }
 READS_CLAUDE = ("grok-build", "goose")  # the tools that read Claude Code's copies too, and may ignore their limits
@@ -184,6 +186,15 @@ def _yours(path: Path) -> bool:
     except OSError:  # not there
         return False
     return os.name == "nt" or owner == os.getuid()  # Windows gives files no owner id
+
+
+def moved_folders() -> list[tuple[str, str]]:
+    """The variables that are set and move a tool's folder, each with the tool, since asink writes only to the usual one."""
+    config = os.environ.get("XDG_CONFIG_HOME")
+    names = [("CLAUDE_CONFIG_DIR", "claude-code"), ("CODEX_HOME", "codex"), ("QWEN_HOME", "qwen-code")]
+    names += [("XDG_CONFIG_HOME", "opencode")] * (config is not None and os.path.realpath(config) != os.path.realpath(Path.home() / ".config"))
+    names += [(name, "oh-my-pi") for name in ("PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "PI_PROFILE", "OMP_CODING_AGENT_DIR", "OMP_CONFIG_DIR", "OMP_PROFILE")]
+    return [(name, tool) for name, tool in names if os.environ.get(name)]
 
 
 def is_home(root: Path) -> bool:
@@ -593,10 +604,10 @@ def tighten(root: Path, rel: str) -> None:
 def _remove(root: Path, rel: str) -> None:
     """Remove a file from the folder it's really in, and if it's a symlink, the link itself, not
     the file it leads to, which would leave a link to nothing in the way of a new copy. A skill's copy is
-    a folder, as is a package's text, so its folders go too, once they're empty."""
+    a folder, as are a package's text and asink's plugins, so its folders go too, once they're empty."""
     folder, _, name = rel.rpartition("/")
     (_inside(root, folder) / name).unlink(missing_ok=True)  # missing_ok: a hook running at the same time may have removed it
-    while folder.startswith((f"{SKILL_COPIES}/", PACKAGES)):
+    while folder.startswith((f"{SKILL_COPIES}/", PACKAGES, GOOSE_PLUGIN, *PLUGIN_FOLDERS)):
         try:
             _inside(root, folder).rmdir()
         except OSError:  # not empty, or a hook running at the same time has removed it

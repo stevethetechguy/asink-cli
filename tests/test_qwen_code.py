@@ -12,7 +12,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 )
 from test_packages import asked, changed, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
-from asink import cli, entries, hooks, mcp, paths, permissions
+from asink import cli, entries, hooks, jsonc, paths, permissions
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 FOLDER, SETTINGS = ".qwen/agents", ".qwen/settings.json"
@@ -219,27 +219,84 @@ def test_asink_add_says_why_it_leaves_out_an_agent_that_goes_nowhere(dev, asked,
     ) in out
 
 
-# What asink doesn't do there.
+# Servers, rules and hooks. test_mcp.py, test_permissions.py and test_hooks.py try them with every tool that takes them.
 
 
-def test_a_hook_and_a_limit_on_commands_that_would_reach_qwen_code_are_errors():
-    hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
-    assert error_of(functools.partial(hooks.check_hooks, hook), ["codex", "qwen-code"]) == (
-        '.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to Qwen Code yet. Leave it out with tools = ["codex"].'
-    )
-    for word in ("ask", "deny"):
-        rules = permissions.parse_permissions(f'[permissions.x]\n{word} = ["git push"]\n')
-        assert error_of(functools.partial(permissions.check_permissions, rules), ["claude-code", "qwen-code"]) == (
-            "~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Qwen Code yet, so git push isn't limited there. "
-            'Leave it out with tools = ["claude-code"].'
-        )
+@pytest.mark.parametrize("text", [
+    '{"mcpServers": {"one": {"command": "mine"}}, "permissions": {"deny": ["Bash(git push *)"]}, "hooks": {"PreToolUse": [{"hooks": [{"command": "asink hook --global x"}]}]}}',
+    "{ broken", "",
+])
+def test_servers_rules_and_hooks_change_and_say_nothing_about_qwen_code_until_you_choose_it(home, monkeypatch, capsys, text):  # noqa: F811
+    skip_python_check(monkeypatch)
+    hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n"
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\ndeny = ['git push']\n" + hook * (os.name != "nt"))
+    set_tools(home, "codex")
+    write(home / SETTINGS, text)
+    for command in ("init", "sync", "check"):
+        cli.main([command, "--global", *(["--tools", "codex"] if command == "init" else [])])
+        said = capsys.readouterr()
+        assert SETTINGS not in said.out + said.err and (home / SETTINGS).read_text(encoding="utf-8") == text
 
 
-def test_an_mcp_server_that_would_reach_qwen_code_is_a_note(home):  # noqa: F811
-    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['qwen-code']\n")
-    set_tools(home, "codex", "qwen-code")
-    note = "note: asink doesn't add MCP servers to Qwen Code yet, so one isn't there. If you want it there, add it in Qwen Code's own settings."
-    assert mcp.sync_servers(home) == ([note], []) and not (home / SETTINGS).exists()
+def test_servers_rules_and_hooks_leave_your_comments_and_all_else_as_they_were(home, monkeypatch, capsys):  # noqa: F811
+    skip_python_check(monkeypatch)
+    for module in (entries, permissions):
+        monkeypatch.setattr(module, "by_hand", lambda: True)
+    for module in (entries, hooks):
+        monkeypatch.setattr(module, "account_home", lambda: home)
+    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
+        monkeypatch.delenv(mark, raising=False)
+    mine = (
+        '// My settings\r\n{\r\n\t"model": {"name": "x"}, // "//" in a text\r\n\t"permissions": {\r\n\t\t/* mine */\r\n\t\t"deny": [\r\n\t\t\t"Bash(rm *)" // why\r\n\t\t]\r\n\t},\r\n'
+        '\t"hooks": {\r\n\t\t"PreToolUse": [\r\n\t\t\t// mine\r\n\t\t\t{"hooks": [{"type": "command", "command": "mine"}]}\r\n\t\t]\r\n\t}\r\n\t// the end\r\n}\r\n'
+    ).encode()
+    (home / ".qwen").mkdir()
+    (home / SETTINGS).write_bytes(mine)
+    hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n" * (os.name != "nt")
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\nallow = ['git status']\ndeny = ['git push']\n" + hook)
+    cli.main(["init", "--global", "--tools", "qwen-code"])
+    now = (home / SETTINGS).read_bytes()
+    said = jsonc.parse(now.decode(), False)
+    assert said["mcpServers"] == {"one": {"command": "/bin/one"}} and said["permissions"]["deny"] == ["Bash(rm *)", "Bash(git push *)"]
+    assert len(said["hooks"]["PreToolUse"]) == 2 - (os.name == "nt") and {"SessionStart", "PostToolUse"} < {*said["hooks"]}
+    assert now.count(b"\n") == now.count(b"\r\n") and all(now.count(words) == 1 for words in (b"// My settings", b"/* mine */", b"// why", b"// mine", b"// the end"))
+    cli.main(["sync", "--global"])
+    assert (home / SETTINGS).read_bytes() == now
+    write(home / ".asink/agents.toml", "")
+    cli.main(["init", "--global", "--tools", "codex"])
+    assert (home / SETTINGS).read_bytes() == mine
+
+
+def test_a_comment_of_yours_keeps_what_asink_emptied_around_it(home, monkeypatch, capsys):  # noqa: F811
+    for module in (entries, permissions):
+        monkeypatch.setattr(module, "by_hand", lambda: True)
+    for module in (entries, hooks):
+        monkeypatch.setattr(module, "account_home", lambda: home)
+    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
+        monkeypatch.delenv(mark, raising=False)
+    hook = "[hooks.guard]\nevent = 'before-tool'\nactions = ['shell']\nrun = ['true']\n" * (os.name != "nt")
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\n[permissions.x]\ndeny = ['git push']\n" + hook)
+    cli.main(["init", "--global", "--tools", "qwen-code"])
+    text = (home / SETTINGS).read_text(encoding="utf-8")
+    places = ['"mcpServers": {', '"permissions": {', '"deny": [', '"hooks": {', '"SessionStart": [', *['"PreToolUse": ['] * (os.name != "nt")]
+    for number, place in enumerate(places):
+        assert text.count(f"{place}\n") == 1, place
+        text = text.replace(f"{place}\n", f"{place} // mine {number}\n")
+    write(home / SETTINGS, text)
+    write(home / ".asink/agents.toml", "")
+    for command in (["sync", "--global"], ["init", "--global", "--tools", "codex"]):
+        cli.main(command)
+    now = (home / SETTINGS).read_text(encoding="utf-8")
+    assert all(now.count(f"{place} // mine {number}\n") == 1 for number, place in enumerate(places)) and "asink" not in now and "git push" not in now
+    left = {"SessionStart": [], "PreToolUse": []} if os.name != "nt" else {"SessionStart": []}
+    assert jsonc.parse(now, False) == {"hooks": left, "mcpServers": {}, "permissions": {"deny": []}}
+    cli.main(["init", "--global", "--tools", "qwen-code"])
+    again = (home / SETTINGS).read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(["sync", "--global"]) == 0 and "updated" not in capsys.readouterr().out and (home / SETTINGS).read_text(encoding="utf-8") == again
+    assert cli.main(["check", "--global"]) == 0, capsys.readouterr()
+    cli.main(["init", "--global", "--tools", "codex"])
+    assert (home / SETTINGS).read_text(encoding="utf-8") == now
 
 
 # asink's own hooks.
@@ -290,11 +347,12 @@ def test_sync_global_updates_the_hooks_at_home(home, monkeypatch, capsys):  # no
 # Settings of someone who chose Qwen Code, which tell asink's hooks there no longer from another tool's, or can't be read. asink knows from config.toml.
 CHANGED = {
     "a comment": lambda text: text.replace("{", "{ // mine", 1).encode(),
+    "a comma at the end": lambda text: text.rstrip().removesuffix("}").rstrip().encode() + b",\n}\n",
     "not UTF-8": lambda text: text.replace("{", '{"theme": "\u00e9",', 1).encode("latin-1"),
     "another matcher": lambda text: text.replace("write_file|edit", "write_file|edit|notebook_edit").encode(),
     "no hook after an edit": lambda text: json.dumps({"hooks": {"SessionStart": json.loads(text)["hooks"]["SessionStart"]}}).encode(),
 }
-UNREADABLE = ("a comment", "not UTF-8")
+UNREADABLE = ("a comma at the end", "not UTF-8")
 
 
 @pytest.mark.parametrize("how", [*CHANGED])
@@ -311,7 +369,7 @@ def test_sync_global_updates_hooks_in_settings_you_changed_or_says_why_not(home,
     if how in UNREADABLE:
         assert code == 1 and "~/.qwen/settings.json" in err and path.read_bytes() == old
     else:
-        assert code == 0 and out == "updated ~/.qwen/settings.json\n" and json.loads(path.read_bytes()) == json.loads(now)
+        assert code == 0 and out == "updated ~/.qwen/settings.json\n" and (path.read_bytes() == now if how == "a comment" else json.loads(path.read_bytes()) == json.loads(now))
 
 
 def test_sync_global_updates_the_hooks_through_a_link_to_a_folder_with_its_own_asink(home, monkeypatch, capsys):  # noqa: F811
@@ -343,7 +401,8 @@ def test_dropping_qwen_code_takes_its_hooks_out_of_settings_you_changed_or_says_
             cli.init(root, ["claude-code"])
         assert snapshot(root) == before
     else:
-        assert f"removed {SETTINGS}" in cli.init(root, ["claude-code"]) and not path.exists()
+        assert f"{'updated' if how == 'a comment' else 'removed'} {SETTINGS}" in cli.init(root, ["claude-code"])
+        assert (path.read_text(encoding="utf-8") if path.exists() else None) == ("{ // mine\n}\n" if how == "a comment" else None)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs a pipe")

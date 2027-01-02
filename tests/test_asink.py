@@ -3853,12 +3853,14 @@ def raise_first(errors):
 # What reads each file asink so far uses only in your home folder, where links aren't checked. Given a project, it must check first.
 HOME_READERS = {
     **{setting: functools.partial(lambda setting, root: entries._gate(root, setting, True), setting) for setting in hooks.GATES},
+    **{setting: functools.partial(lambda setting, root: entries._plugin_gate(root, setting, True), setting) for setting in hooks.PLUGINS},
     **{f"{setting} rewritten": lambda root: raise_first(entries._hook_rewrites(root)[1]) for setting in paths.hook_files_for(())},  # a later tool's leads away, so it's skipped
-    **{f"{rel} servers": functools.partial(lambda tool, root: mcp._read_file(root, tool), tool) for tool, rel in mcp.SERVER_FILES.items()},
+    **{f"{rel} servers": functools.partial(lambda rel, root: mcp._read_file(root, rel), rel) for rel in mcp.SERVER_FILES.values()},
+    **{f"{rel} chosen": functools.partial(lambda tool, root: mcp._file_used(root, tool, {}), tool) for tool, rels in mcp.OTHER_FILES.items() for rel in (mcp.SERVER_FILES[tool], *rels)},
     mcp.RECORD: mcp._read_record, hooks.RECORD: hooks._read_record, hooks.SCRIPTS: hooks.read_scripts,
     **{f"{rel} rules": functools.partial(lambda rel, root: permissions._read_json(root, rel), rel) for rel in permissions.SETTINGS.values()},
     **{f"{rel} rules": functools.partial(lambda tool, root: permissions._plan_own(root, tool, {}), tool) for tool, rel in permissions.OWN_FILES.items()},
-    **{f"{rel} held back": functools.partial(lambda tool, root: permissions._held_back(root, tool, {}, {}), tool) for tool, rel in {**permissions.SETTINGS, **permissions.OWN_FILES}.items()},
+    **{f"{rel} held back": functools.partial(lambda tool, rel, root: permissions._held_back(root, tool, rel, {}, {}), tool, rel) for tool, rel in permissions._places()},
     **{f"{rel} planned": permissions._plan for rel in permissions.OWN_FILES.values()},
     permissions.RECORD: permissions._read_record,
 }
@@ -3868,7 +3870,7 @@ HOME_READERS = {
 @pytest.mark.parametrize("name", HOME_READERS)
 def test_files_only_your_home_folder_has_so_far_are_checked_too(tmp_path, away, name, above):
     root = tmp_path / "project"
-    place = Path(name.partition(" ")[0])
+    place = Path(name.partition(" ")[0].replace("*", "0123456789abcdef"))  # asink's own plugin, under a random name
     place = (place.parent if above and place.parent != Path(".") else place).as_posix()
     link_away(root, place, "itself", away)
     with opens_of(away) as opened, pytest.raises(ValueError) as error:
@@ -4959,7 +4961,7 @@ def test_the_page_config_toml_links_to_has_each_tools_name_and_places():
 def test_every_accepted_risk_says_who_accepted_it_or_that_nobody_has():
     table = (REPO_ROOT / "docs/design/THREAT-MODEL.md").read_text(encoding="utf-8").split("\n| Risk | Why | Accepted | Revisit when |\n")[1].split("\n\n")[0].splitlines()[1:]
     accepted = [row.strip("|").split(" | ")[2] for row in table]
-    assert accepted and all(re.fullmatch(r"Maintainer, \d{4}-\d\d-\d\d|Not yet\..+", cell) for cell in accepted), accepted
+    assert accepted and all(re.fullmatch(r"Maintainer, \d{4}-\d\d-\d\d(, for now)?|Not yet\..+", cell) for cell in accepted), accepted
 
 
 def test_every_page_links_to_every_page():

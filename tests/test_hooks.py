@@ -23,13 +23,14 @@ on_windows = pytest.mark.skipif(os.name != "nt", reason="hooks are an error only
 not_on_windows = pytest.mark.skipif(os.name == "nt", reason="hooks don't run on Windows yet")
 
 old_tools = entries._old_tools
-FOUR = ("claude-code", "codex", "grok-build", "antigravity")
+HOOKED = ("claude-code", "codex", "grok-build", "antigravity", "qwen-code")
 GUARD = """\
 import json, sys
 call = json.load(sys.stdin)
 print(json.dumps({"block": "Don't force-push."}) if "--force" in call["command"] else "{}")
 """
-# What each tool sends before a shell command, from its real input on 2026-12-23, with everything personal taken out.
+# What each tool sends before a shell command, from its real input on 2026-12-23, and Qwen Code 0.36.0's on 2027-01-01, with
+# everything personal taken out.
 INPUTS = {
     "claude-code": lambda command: {
         "session_id": "s", "transcript_path": "/t.jsonl", "cwd": "/work/app", "permission_mode": "default", "hook_event_name": "PreToolUse",
@@ -47,6 +48,18 @@ INPUTS = {
     "antigravity": lambda command: {
         "conversationId": "c", "cwd": "/work/app", "hookEventName": "PreToolUse", "rootConversationId": "c", "stepIdx": 2,
         "toolCall": {"args": {"CommandLine": command, "WaitMsBeforeAsync": 10000}, "id": "i", "name": "run_command"}, "workspacePaths": ["/work/app"],
+    },
+    "qwen-code": lambda command: {
+        "session_id": "s", "transcript_path": "/t.jsonl", "cwd": "/work/app", "hook_event_name": "PreToolUse", "timestamp": "2027-01-01T14:18:08.596Z",
+        "permission_mode": "yolo", "prompt_id": "s########0", "tool_name": "run_shell_command", "tool_input": {"command": command, "description": "d"},
+        "tool_use_id": "u", "tool_call_id": "c",
+    },
+    # What asink's own plugins send (js/), and Goose 1.64.0 itself.
+    "opencode": lambda command: {"tool_name": "bash", "tool_input": {"command": command}, "cwd": "/work/app"},
+    "kilo-code": lambda command: {"tool_name": "bash", "tool_input": {"command": command}, "cwd": "/work/app"},
+    "oh-my-pi": lambda command: {"tool_name": "bash", "tool_input": {"command": command}, "cwd": "/work/app"},
+    "goose": lambda command: {
+        "event": "PreToolUse", "session_id": "s", "matcher_context": "shell", "tool_call_id": "c", "tool_name": "shell", "tool_input": {"command": command, "description": "d"}, "working_dir": "/work/app",
     },
 }
 # The same from Grok Build's .cursor entries, as its Terminal UI ran them.
@@ -100,7 +113,7 @@ def terminal(monkeypatch):
     return asked
 
 
-def define(home, *sections, tools=FOUR, guard=GUARD):
+def define(home, *sections, tools=HOOKED, guard=GUARD):
     write(home / ".asink/agents.toml", "".join(sections or [section()]))
     write(home / ".asink/config.toml", f"tools = {json.dumps(list(tools))}\n")
     write(home / ".asink/hooks/guard.py", guard)
@@ -132,7 +145,7 @@ def hook(home, given=None, tool="claude-code", args=None, patch="", **options):
     data = given if isinstance(given, bytes) else json.dumps(given).encode()
     args = ["--global", tool, "before-tool"] if args is None else args
     ran = subprocess.run([sys.executable, "-c", RUN, str(home), patch, *args], input=data, capture_output=True, timeout=60, **options)
-    return ran.returncode, json.loads(ran.stdout), ran.stderr.decode()
+    return ran.returncode, {} if tool == "goose" and not ran.stdout else json.loads(ran.stdout), ran.stderr.decode()
 
 
 def blocked(home, *args, **options):
@@ -142,7 +155,7 @@ def blocked(home, *args, **options):
 
 
 def gate(tool, **closed):
-    names = {"claude-code": "Bash|PowerShell", "codex": "Bash|exec_command", "grok-build": "Shell|Bash|run_terminal_command", "antigravity": "run_command"}
+    names = {"claude-code": "Bash|PowerShell", "codex": "Bash|exec_command", "grok-build": "Shell|Bash|run_terminal_command", "antigravity": "run_command", "qwen-code": "run_shell_command|monitor"}
     command = f"{entries._shell_word(sys.executable, '.claude/settings.json')} -I -m asink hook --global {tool} before-tool"
     return f"^({names[tool]})$", {"type": "command", "command": command, "timeout": 600, **closed}
 
@@ -205,18 +218,18 @@ def test_a_projects_hooks_are_an_error(home, tmp_path):
 
 def test_on_windows_hooks_are_an_error_and_the_rest_still_works(home, monkeypatch, capsys):
     monkeypatch.setattr(hooks, "WINDOWS", True)
-    define(home, section(), "[agents.a]\ndescription = 'd'\ninstructions = 'i'\n")
+    define(home, section(), "[agents.ab]\ndescription = 'd'\ninstructions = 'Say yes or no.'\n")
     code, out, err = run(capsys, "sync")
-    assert code == 1 and ".claude/agents/a.md" in out and "asink can't run hooks on Windows yet" in err
+    assert code == 1 and ".claude/agents/ab.md" in out and "asink can't run hooks on Windows yet" in err
     assert gates(home) == {}
     code, out, _ = run(capsys, "check")
     assert code == 1 and "asink can't run hooks on Windows yet" in out and "The copies in each tool's folder are up to date" in out
-    define(home, "[agents.a]\ndescription = 'd'\ninstructions = 'i'\n")
+    define(home, "[agents.ab]\ndescription = 'd'\ninstructions = 'Say yes or no.'\n")
     assert run(capsys, "sync") == (0, "Already in sync: 1 agent.\n", "")
 
 
 @on_windows
-@pytest.mark.parametrize("tool", FOUR)
+@pytest.mark.parametrize("tool", INPUTS)
 def test_a_hook_run_on_windows_blocks(home, tool):
     ran = subprocess.run([sys.executable, "-m", "asink", "hook", "--global", tool, "before-tool"], input=json.dumps(INPUTS[tool]("ls")).encode(), capture_output=True)
     assert _blocks(tool, ran.returncode, ran.stdout, ran.stderr) and b"asink can't run hooks on Windows yet" in ran.stdout + ran.stderr
@@ -230,7 +243,7 @@ def test_sync_adds_one_entry_to_each_file_after_yours(home, capsys, terminal):
     define(home)
     yours = {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}
     write(home / ".claude/settings.json", json.dumps({"model": "opus", "hooks": {"PreToolUse": [yours], "Stop": [yours]}}))
-    assert cli.main(["init", "--global", "--tools", ",".join(FOUR)]) == 1  # not approved yet
+    assert cli.main(["init", "--global", "--tools", ",".join(HOOKED)]) == 1  # not approved yet
     synced = {path: path.read_text(encoding="utf-8") for path in home.rglob("*.json")}
     entry = lambda tool, **closed: (lambda matcher, hook: {"matcher": matcher, "hooks": [hook]})(*gate(tool, **closed))
     matcher, flat = gate("grok-build", failClosed=True)
@@ -240,13 +253,14 @@ def test_sync_adds_one_entry_to_each_file_after_yours(home, capsys, terminal):
         ".grok/hooks/asink.json": [entry("grok-build", failClosed=True)],
         ".cursor/hooks.json": [{"matcher": matcher, **flat}],
         ".gemini/config/hooks.json": [entry("antigravity")],
+        ".qwen/settings.json": [entry("qwen-code", onFailure="block")],
     }
     settings = json.loads((home / ".claude/settings.json").read_text(encoding="utf-8"))
     assert settings["model"] == "opus" and settings["hooks"]["Stop"] == [yours] and len(settings["hooks"]["SessionStart"]) == 1  # asink's sync hook
     # onFailure goes only on asink's before-tool entries: an unknown use of it could drop every hook in Codex's file.
     assert (home / ".codex/hooks.json").read_text(encoding="utf-8").count("onFailure") == 1
     approve(capsys)
-    for command in (["sync"], ["init", "--tools", ",".join(FOUR)]):  # neither changes anything the second time
+    for command in (["sync"], ["init", "--tools", ",".join(HOOKED)]):  # neither changes anything the second time
         assert run(capsys, *command) == (0, "Already in sync.\n" if command == ["sync"] else "asink is set up in your home folder.\n", "")
         assert {path: path.read_text(encoding="utf-8") for path in synced} == synced
     code, out, _ = run(capsys, "check")
@@ -258,7 +272,7 @@ def test_check_shows_what_runs_and_where_a_command_gets_through(approved, capsys
     run(capsys, "sync")
     out = run(capsys, "check")[1]
     assert f'runs {json.dumps([sys.executable, "-B", ".asink/hooks/guard.py"])}' in out  # as it's written, not from ~/
-    for said in ("Codex before 0.173.0", "The last version tested is 0.180.0", "Agents Window", "Antigravity lets a command through"):
+    for said in ("Codex before 0.173.0", "The last version tested is 0.180.0", "Agents Window", "Antigravity lets a command through", "Qwen Code before 0.30.0", "tested is 0.36.0"):
         assert said in out
 
 
@@ -271,9 +285,9 @@ def test_an_entry_goes_only_to_the_tools_a_hook_names(approved, capsys):
 
 @not_on_windows
 def test_a_hook_for_gemini_cli_is_an_error(home, capsys):
-    define(home, tools=[*FOUR, "gemini-cli"])
+    define(home, tools=[*HOOKED, "gemini-cli"])
     code, _, err = run(capsys, "sync")
-    assert code == 1 and "doesn't add hooks to Gemini CLI yet" in err and f"tools = {json.dumps(list(FOUR))}" in err
+    assert code == 1 and "doesn't add hooks to Gemini CLI yet" in err and f"tools = {json.dumps(list(HOOKED))}" in err
     assert gates(home) == {}
 
 
@@ -316,7 +330,7 @@ def test_a_gate_in_an_entry_with_a_hook_of_yours_gets_one_of_its_own(approved, c
 
 @not_on_windows
 def test_check_and_sync_say_when_codexs_entry_has_moved_until_you_say_you_reviewed_it(approved, capsys, monkeypatch):
-    run(capsys, "init", "--tools", ",".join(FOUR))
+    run(capsys, "init", "--tools", ",".join(HOOKED))
     path = approved / ".codex/hooks.json"
     settings = json.loads(path.read_text(encoding="utf-8"))
     settings["hooks"]["PreToolUse"].insert(0, {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]})
@@ -348,7 +362,7 @@ def test_an_entry_with_another_name_of_asinks_python_stays_as_you_reviewed_it(ap
     folder, other = pythons(tmp_path / "asink-cli/bin"), pythons(tmp_path / "other/bin")
     skip_python_check(monkeypatch)  # which would run that Python
     monkeypatch.setattr(sys, "executable", str(folder / "python"))
-    run(capsys, "init", "--tools", ",".join(FOUR))
+    run(capsys, "init", "--tools", ",".join(HOOKED))
     approve(capsys)  # and that Codex's is reviewed
     before = gates(approved)
     monkeypatch.setattr(sys, "executable", str(folder / "python3"))
@@ -371,7 +385,7 @@ def test_an_entry_with_another_name_of_asinks_python_stays_as_you_reviewed_it(ap
 def test_an_entry_goes_only_in_a_terminal(approved, capsys, monkeypatch, drop):
     run(capsys, "sync")
     before = gates(approved)
-    define(approved, *(["[agents.a]\ndescription = 'd'\ninstructions = 'i'\n"] if drop == "the hook" else []), tools=FOUR if drop == "the hook" else ("codex",))
+    define(approved, *(["[agents.ab]\ndescription = 'd'\ninstructions = 'Say yes or no.'\n"] if drop == "the hook" else []), tools=HOOKED if drop == "the hook" else ("codex",))
     monkeypatch.setattr(entries, "by_hand", lambda: False)
     code, _, err = run(capsys, "sync")
     assert code == 1 and "asink takes them out only in a terminal" in err and gates(approved) == before
@@ -399,9 +413,9 @@ def test_sync_from_a_hook_changes_no_entry_and_tells_you(approved, capsys):
 
 @not_on_windows
 def test_a_mistake_in_a_hook_doesnt_stop_your_agents(home, capsys):
-    define(home, section(timeout=0), "[agents.a]\ndescription = 'd'\ninstructions = 'i'\n")
+    define(home, section(timeout=0), "[agents.ab]\ndescription = 'd'\ninstructions = 'Say yes or no.'\n")
     code, out, err = run(capsys, "sync")
-    assert code == 1 and ".claude/agents/a.md" in out and "timeout must be" in err and gates(home) == {}
+    assert code == 1 and ".claude/agents/ab.md" in out and "timeout must be" in err and gates(home) == {}
 
 
 # Approving.
@@ -410,7 +424,7 @@ def test_a_mistake_in_a_hook_doesnt_stop_your_agents(home, capsys):
 @not_on_windows
 def test_sync_never_approves(home, capsys, terminal):
     define(home)
-    for command in (["sync"], ["init", "--tools", ",".join(FOUR)], ["sync"]):
+    for command in (["sync"], ["init", "--tools", ",".join(HOOKED)], ["sync"]):
         code, _, err = run(capsys, *command)
         assert code == 1 and "aren't approved on this machine" in err and "asink approve in a terminal" in err
     assert terminal == [] and not (home / hooks.RECORD).exists()
@@ -551,7 +565,7 @@ def test_a_script_outside_your_home_folder_gets_a_note(home, capsys, terminal, t
     write(tmp_path / "guard.py", GUARD)
     define(home, section(run=[sys.executable, str(tmp_path / "guard.py")]))
     assert "so asink can't tell when it changes" in approve(capsys)
-    run(capsys, "init", "--tools", ",".join(FOUR))
+    run(capsys, "init", "--tools", ",".join(HOOKED))
     code, out, _ = run(capsys, "check")
     assert code == 0 and "so asink can't tell when it changes" in out
 
@@ -576,7 +590,7 @@ def test_home_comes_from_the_account_not_from_home(tmp_path, monkeypatch):
 
 
 @not_on_windows
-@pytest.mark.parametrize("tool", FOUR)
+@pytest.mark.parametrize("tool", INPUTS)
 def test_each_tool_gets_its_own_form_of_a_block(approved, tool):
     reason = "Don't force-push. (asink hook no-force-push)"
     claude = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
@@ -584,9 +598,19 @@ def test_each_tool_gets_its_own_form_of_a_block(approved, tool):
     expected = {
         "claude-code": (2, claude, reason), "codex": (2, claude, reason), "grok-build": (2, grok, reason),
         "antigravity": (0, {"decision": "deny", "reason": reason}, ""),  # where exit 2 lets the command through
+        **dict.fromkeys(("qwen-code", "opencode", "kilo-code", "oh-my-pi", "goose"), (2, claude, reason)),
     }
+    define(approved, tools=INPUTS)
     assert hook(approved, INPUTS[tool]("git push --force"), tool) == expected[tool]
     assert hook(approved, INPUTS[tool]("git push"), tool) == (0, {}, "")
+
+
+@not_on_windows
+def test_goose_gets_no_answer_at_all_when_there_is_nothing_to_say(approved):
+    # Goose 1.64.0 takes {} for a hook that failed, and blocks.
+    define(approved, tools=["goose"])
+    ran = subprocess.run([sys.executable, "-c", RUN, str(approved), "", "--global", "goose", "before-tool"], input=json.dumps(INPUTS["goose"]("ls")).encode(), capture_output=True)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, b"", b"")
 
 
 @not_on_windows
@@ -605,6 +629,7 @@ def test_grok_builds_other_form_is_read_too(approved):
     ("grok-build", {"cwd": "", "workspaceRoot": "", "workspace_roots": ["/one", "/two"]}, None),
     ("antigravity", {"cwd": "", "workspacePaths": ["/one"]}, "/one"),
     ("antigravity", {"cwd": "", "workspacePaths": ["/one", "/two"]}, None),
+    ("goose", {}, "/work/app"),  # working_dir
 ])
 def test_a_script_gets_the_same_json_in_every_tool(home, capsys, terminal, tmp_path, tool, change, cwd):
     seen = tmp_path / "seen.json"
@@ -903,6 +928,8 @@ def test_the_docs_table_of_entries_is_what_sync_writes():
     for setting, (tool, _, closed) in hooks.GATES.items():
         files, _ = written.get(cli.TOOLS[tool][0], ([], None))
         written[cli.TOOLS[tool][0]] = [*files, f"`~/{paths.HOME_PATHS.get(setting, setting)}`"], bool(closed)
+    for path, (tool, _) in hooks.PLUGINS.items():
+        written[cli.TOOLS[tool][0]] = [*written.get(cli.TOOLS[tool][0], ([],))[0], f"`~/{path}`"], True
     assert {row.split(" | ")[0].strip("| "): (row.split(" | ")[1].removesuffix(", in a group of its own").split(" and "), "is blocked" in row) for row in rows} == written
 
 
@@ -926,13 +953,13 @@ def test_antigravitys_entry_has_a_group_of_its_own_with_a_name_asink_never_print
     mine = {"PreToolUse": [{"matcher": "x", "hooks": [{"type": "command", "command": "mine"}]}]}
     write(path, json.dumps({"mine": mine}))
     define(home)
-    go("init", "--tools", ",".join(FOUR))
+    go("init", "--tools", ",".join(HOOKED))
     first = read()
     [name] = [name for name in first if name not in ("mine", "asink")]
     assert re.fullmatch("asink-[0-9a-f]{32}", name) and list(first[name]) == ["PreToolUse"]
     assert first["mine"] == mine and "asink hook" not in json.dumps(first["asink"]) and "asink sync" in json.dumps(first["asink"])
     go("approve")
-    for command in (["sync"], ["init", "--tools", ",".join(FOUR)]):
+    for command in (["sync"], ["init", "--tools", ",".join(HOOKED)]):
         go(*command)
         assert read() == first
     # It keeps the name it has, whatever else is changed, and a hook of yours in the group stays.
@@ -963,10 +990,11 @@ def test_antigravitys_entry_has_a_group_of_its_own_with_a_name_asink_never_print
     ("codex", "echo codex-cli 0.172.9", "Before 0.173.0, it may let"), ("codex", "echo codex-cli 0.99.0-alpha.1", "Before 0.173.0, it may let"),
     ("claude", "echo '2.1.294 (Claude Code)'", "Before 2.1.295, it may let"), ("claude", "echo '2.0.999 (Claude Code)'", "Before 2.1.295, it may let"),
     ("codex", "echo codex-cli 0.173.0", ""), ("codex", "echo codex-cli 1.0.0", ""), ("claude", "echo 2.1.295", ""), ("claude", "echo 3.0.0", ""),
+    ("qwen", "echo 0.29.10", "Before 0.30.0, it may let"), ("qwen", "echo 0.30.0", ""),
     ("codex", "echo codex", ""), ("codex", "exit 1", ""), ("codex", None, ""),
 ])
 def test_an_old_tool_gets_a_warning_and_nothing_more(approved, capsys, monkeypatch, tmp_path, program, script, warns):
-    run(capsys, "init", "--tools", ",".join(FOUR))
+    run(capsys, "init", "--tools", ",".join(HOOKED))
     monkeypatch.setattr(entries, "_old_tools", old_tools)
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     if script:
@@ -1037,7 +1065,7 @@ def _docs_hook(home):
     """The example in docs/hooks.md, in home, with this Python for python3."""
     page = (Path(__file__).parent.parent / "docs/hooks.md").read_text(encoding="utf-8")
     write(home / ".asink/agents.toml", page.split("```toml\n")[1].split("```")[0].replace('"python3"', json.dumps(sys.executable)))
-    write(home / ".asink/config.toml", f"tools = {json.dumps(list(FOUR))}\n")
+    write(home / ".asink/config.toml", f"tools = {json.dumps(list(HOOKED))}\n")
     write(home / ".asink/hooks/no_force_push.py", page.split("```python\n")[1].split("```")[0])
 
 
@@ -1158,14 +1186,14 @@ subprocess.Popen = popen"""
 def test_init_names_each_file_once(home, capsys, terminal):
     define(home)
     write(home / ".claude/settings.json", "{}")
-    out = run(capsys, "init", "--tools", ",".join(FOUR))[1].splitlines()
+    out = run(capsys, "init", "--tools", ",".join(HOOKED))[1].splitlines()
     for rel in (".claude/settings.json", ".codex/hooks.json", ".gemini/config/hooks.json"):
         assert len([line for line in out if line.endswith(f" ~/{rel}")]) == 1, out
 
 
 @not_on_windows
 def test_without_hooks_a_broken_settings_file_is_only_an_error_once(home, capsys, monkeypatch):
-    define(home, "[agents.a]\ndescription = 'd'\ninstructions = 'i'\n")
+    define(home, "[agents.ab]\ndescription = 'd'\ninstructions = 'Say yes or no.'\n")
     (home / ".codex").mkdir()
     (home / ".codex/hooks.json").write_bytes(b'{"a": "\xff"}')
     code, _, err = run(capsys, "sync")
@@ -1183,7 +1211,7 @@ def _blocks(tool, code, out, err):
 
 
 @not_on_windows
-@pytest.mark.parametrize("tool", FOUR)
+@pytest.mark.parametrize("tool", INPUTS)
 def test_a_system_without_sighup_runs_hooks_the_same(approved, tool):
     # As on Windows, where naming it would be an error.
     without = "del hooks.signal.SIGHUP"
@@ -1193,14 +1221,14 @@ def test_a_system_without_sighup_runs_hooks_the_same(approved, tool):
 
 
 @not_on_windows
-@pytest.mark.parametrize("tool", FOUR)
+@pytest.mark.parametrize("tool", INPUTS)
 @pytest.mark.parametrize("fails", ["hooks.signal.signal", "hooks.threading.Timer", "hooks.check_version", "hooks._read_input"])
 def test_a_failure_while_asink_sets_up_blocks(approved, tool, fails):
     code, answer, err = hook(approved, INPUTS[tool]("ls"), tool, patch=f"def fail(*given): raise AttributeError('no such thing')\n{fails} = fail")
     assert _blocks(tool, code, json.dumps(answer), err) and "AttributeError: no such thing" in json.dumps(answer)
 
 
-@pytest.mark.parametrize("tool", FOUR)
+@pytest.mark.parametrize("tool", INPUTS)
 @pytest.mark.parametrize("broken", [
     "sys.modules['asink.hooks'] = None",  # it can't be loaded
     "import signal; del signal.signal; import asink.hooks as hooks; hooks.Runner.answer = None",  # it can't give its answer
@@ -1328,7 +1356,7 @@ CLAUDE_NOTE, CODEX_NOTE = "Claude Code: {} switches your own hooks off", "Codex:
 def app(home, tmp_path, monkeypatch):
     """A project you're in, with asink's sync hooks in your home folder, which every system has."""
     write(home / ".asink/agents.toml", "")
-    assert cli.main(["init", "--global", "--tools", "claude-code,codex"]) == 0
+    assert cli.main(["init", "--global", "--tools", "claude-code,codex,qwen-code"]) == 0
     app = (tmp_path / "app").resolve()
     (app / ".git").mkdir(parents=True)
     monkeypatch.chdir(app)
@@ -1356,7 +1384,7 @@ def in_codex(*files):
     return [CODEX_NOTE.format(file) for file in files]
 
 
-LOCAL, SHARED, CONFIG = ".claude/settings.local.json", ".claude/settings.json", ".codex/config.toml"
+LOCAL, SHARED, CONFIG, QWEN = ".claude/settings.local.json", ".claude/settings.json", ".codex/config.toml", ".qwen/settings.json"
 
 
 @pytest.mark.parametrize("files, by", [
@@ -1440,6 +1468,24 @@ def test_no_note_when_your_own_settings_have_hooks_off(app, home):
     write(app / CONFIG, TOML_OFF)
     trust(home, app, text=TOML_OFF)
     assert entries.switched_off() == []
+
+
+@pytest.mark.parametrize("files, noted", [
+    ({QWEN: OFF}, True),
+    ({QWEN: ON}, False),
+    ({"sub/" + QWEN: OFF}, False),  # it reads only the folder you start it in
+    *(({QWEN: text}, False) for text in ('{"disableAllHooks": "true"}', '{"disableAllHooks": 1}', "[true]", "{", "", "[" * 50_000)),
+])
+def test_qwen_codes_switch(app, home, monkeypatch, files, noted):
+    for rel, text in files.items():
+        write(app / rel, text)
+    assert entries.switched_off() == ([f"Qwen Code: this project's {QWEN} switches your own hooks off"] if noted else [])
+    (app / "sub").mkdir(exist_ok=True)
+    monkeypatch.chdir(app / "sub")
+    assert entries.switched_off() == ([f"Qwen Code: this project's sub/{QWEN} switches your own hooks off"] if "sub/" + QWEN in files else [])
+    monkeypatch.chdir(app)
+    write(home / QWEN, json.dumps({**json.loads((home / QWEN).read_text(encoding="utf-8")), "disableAllHooks": True}))
+    assert entries.switched_off() == []  # off at home already
 
 
 @pytest.mark.parametrize("yours, files, by", [

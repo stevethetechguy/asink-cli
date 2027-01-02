@@ -12,7 +12,7 @@ from test_asink import (  # noqa: F401, away and home are fixtures
 )
 from test_packages import asked, changed, copied, dev, error_of, make, package, run  # noqa: F401, asked, dev and run are fixtures
 
-from asink import cli, hooks, mcp, paths, permissions
+from asink import cli, hooks, paths, permissions
 from asink.source import FINGERPRINT_SLOT, left_out, load_agents
 
 FOLDER = ".opencode/agents"
@@ -258,13 +258,13 @@ def test_asink_add_says_why_it_leaves_out_an_agent_that_goes_nowhere(dev, asked,
     assert "left out  x, since none of your tools can keep its limits\nleft out  plan, since OpenCode has an agent of its own with that name\n" in out
 
 
-def test_a_hook_that_would_reach_opencode_is_an_error():
+def test_a_hook_that_would_reach_hermes_is_an_error():
     hook = hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
     start = ".asink/agents.toml: [hooks.guard]: asink doesn't add hooks to "
     for tools, message in [
-        (["codex", "opencode"], 'OpenCode yet. Leave it out with tools = ["codex"].'),
-        (["codex", "gemini-cli", "opencode"], 'Gemini CLI or OpenCode yet. Leave them out with tools = ["codex"].'),
-        (["opencode"], "OpenCode yet. Give the hook another tool, or remove it."),
+        (["codex", "hermes"], 'Hermes yet. Leave it out with tools = ["codex"].'),
+        (["codex", "gemini-cli", "hermes"], 'Gemini CLI or Hermes yet. Leave them out with tools = ["codex"].'),
+        (["hermes"], "Hermes yet. Give the hook another tool, or remove it."),
     ]:
         with pytest.raises(ValueError) as error:
             hooks.check_hooks(hook, tools)
@@ -272,67 +272,29 @@ def test_a_hook_that_would_reach_opencode_is_an_error():
 
 
 @pytest.mark.parametrize("fields, tools, message", [
-    ('deny = ["git push"]', ["codex", "opencode"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
-    ('ask = ["git push"]\ndeny = ["npm publish"]', ["opencode"], "git push and npm publish aren't limited there. Give the section another tool, or remove it."),
-    ('deny = ["git push"]\ntools = ["codex", "opencode"]', ["opencode"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
+    ('deny = ["git push"]', ["codex", "hermes"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
+    ('ask = ["git push"]\ndeny = ["npm publish"]', ["hermes"], "git push and npm publish aren't limited there. Give the section another tool, or remove it."),
+    ('deny = ["git push"]\ntools = ["codex", "hermes"]', ["hermes"], 'git push isn\'t limited there. Leave it out with tools = ["codex"].'),
 ])
-def test_a_limit_on_commands_that_would_reach_opencode_is_an_error(fields, tools, message):
+def test_a_limit_on_commands_that_would_reach_hermes_is_an_error(fields, tools, message):
     rules = permissions.parse_permissions(f"[permissions.x]\n{fields}\n")
     with pytest.raises(ValueError) as error:
         permissions.check_permissions(rules, tools)
-    assert str(error.value) == f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for OpenCode yet, so {message}"
+    assert str(error.value) == f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Hermes yet, so {message}"
 
 
 @pytest.mark.parametrize("command, tools", [
-    ("timeout", ["claude-code", "opencode"]), ("git push", ["grok-build", "opencode"]), ("git push", ["claude-code", "grok-build", "opencode"]),
+    ("timeout", ["claude-code", "hermes"]), ("git push", ["grok-build", "hermes"]), ("git push", ["claude-code", "grok-build", "hermes"]),
 ])
-def test_no_advice_on_a_limit_on_commands_is_to_give_it_to_opencode(command, tools):
+def test_no_advice_on_a_limit_on_commands_is_to_give_it_to_hermes(command, tools):
     # Each has something else wrong too, in a tool that the advice may be to leave out.
     message = error_of(permissions.check_permissions, permissions.parse_permissions(f'[permissions.x]\ndeny = ["{command}"]\n'), tools)
-    assert message.count("[permissions.x]") == 2 and '"opencode"' not in message
+    assert message.count("[permissions.x]") == 2 and '"hermes"' not in message
 
 
-def test_partial_cant_accept_opencode():
-    with pytest.raises(ValueError, match="partial has opencode, but asink doesn't write permission rules for OpenCode yet. Take it out of partial, and leave OpenCode out with tools."):
-        permissions.parse_permissions('[permissions.x]\ndeny = ["git push"]\npartial = ["opencode"]\n')
-
-
-def test_an_allow_and_an_mcp_server_that_would_reach_opencode_are_notes(home, monkeypatch, capsys):  # noqa: F811
-    monkeypatch.setattr(permissions, "by_hand", lambda: True)
-    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
-        monkeypatch.delenv(mark, raising=False)
-
-    def run(*command):
-        capsys.readouterr()
-        code = cli.main([*command, "--global"])
-        said = capsys.readouterr()
-        assert (code, said.err) == (0, "")
-        return said.out
-
-    allow, one, two = '[permissions.x]\nallow = ["git status"]\n', "[mcp.one]\ncommand = '/bin/one'\n", "[mcp.two]\ncommand = '/bin/two'\n"
-    write(home / ".asink/agents.toml", allow + one)
-    note = "asink doesn't add MCP servers to OpenCode yet, so one isn't there. If you want it there, add it in OpenCode's own settings.\n"
-    assert note not in run("init", "--tools", "codex")
-    assert f"note: {note}" in run("init", "--tools", "codex,opencode")  # though no server changed
-    assert not (home / ".config").exists() and "note" not in run("sync")  # said once
-    write(home / ".asink/agents.toml", allow + one + two)
-    assert f"note: {note.replace('one', 'two')}" in run("sync")
-    said = run("check")
-    assert "note   asink doesn't add MCP servers to OpenCode yet, so one and two aren't there. If you want them there, add them in OpenCode's own settings.\n" in said
-    assert "note   [permissions.x]: asink doesn't write allow for Codex and OpenCode, so they may still ask about git status.\n" in said
-
-
-def test_a_server_that_goes_only_to_opencode_is_a_note_on_every_sync(home):  # noqa: F811
-    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['opencode']\n")
-    set_tools(home, "codex", "opencode")
-    note = "note: asink doesn't add MCP servers to OpenCode yet, so one isn't there. If you want it there, add it in OpenCode's own settings."
-    assert mcp.sync_servers(home) == mcp.sync_servers(home) == ([note], [])
-
-
-def test_a_server_that_a_tool_cant_take_is_never_told_to_go_to_opencode(home):  # noqa: F811
-    write(home / ".asink/agents.toml", "[mcp.x]\nurl = 'https://example.com'\nbearer = 'TOKEN'\n")
-    set_tools(home, "codex", "antigravity", "opencode")
-    assert mcp.sync_servers(home)[1][0].endswith('Leave it out with tools = ["codex"].')
+def test_partial_cant_accept_hermes():
+    with pytest.raises(ValueError, match="partial has hermes, but asink doesn't write permission rules for Hermes yet. Take it out of partial, and leave Hermes out with tools."):
+        permissions.parse_permissions('[permissions.x]\ndeny = ["git push"]\npartial = ["hermes"]\n')
 
 
 def test_init_says_once_that_opencode_cant_run_asink_by_itself(tmp_path, home, monkeypatch, capsys):  # noqa: F811

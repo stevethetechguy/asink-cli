@@ -154,20 +154,50 @@ def test_other_names_are_fine(tmp_path, tool, name):
     assert cli.sync(root) == [f"wrote {FOLDERS[tool][0]}/{name}.md"]
 
 
-@each
-def test_a_hook_a_rule_and_a_server_that_would_reach_the_tool(home, tool):  # noqa: F811
-    name, hook = NAMES[tool], hooks.parse_hooks('[hooks.guard]\nevent = "before-tool"\nactions = ["shell"]\nrun = ["true"]\n')
-    assert error_of(lambda _: hooks.check_hooks(hook, ["codex", tool]), None) == (
-        f'.asink/agents.toml: [hooks.guard]: asink doesn\'t add hooks to {name} yet. Leave it out with tools = ["codex"].'
-    )
+def test_a_rule_that_would_reach_goose():
     for kind in ("ask", "deny"):
         rules = permissions.parse_permissions(f'[permissions.x]\n{kind} = ["git push"]\n')
-        assert error_of(lambda _: permissions.check_permissions(rules, ["codex", tool]), None) == (
-            f"~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for {name} yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
+        assert error_of(lambda _: permissions.check_permissions(rules, ["codex", "goose"]), None) == (
+            "~/.asink/agents.toml: [permissions.x]: asink doesn't write permission rules for Goose yet, so git push isn't limited there. Leave it out with tools = [\"codex\"]."
         )
-    write(home / ".asink/agents.toml", f"[mcp.one]\ncommand = '/bin/one'\ntools = ['{tool}']\n")
-    set_tools(home, "codex", tool)
-    assert mcp.sync_servers(home) == ([f"note: asink doesn't add MCP servers to {name} yet, so one isn't there. If you want it there, add it in {name}'s own settings."], [])
+
+
+def test_an_allow_and_an_mcp_server_that_would_reach_hermes_are_notes(home, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setattr(permissions, "by_hand", lambda: True)
+    for mark in hooks.AI_MARKS:  # the tests may be run by an AI tool
+        monkeypatch.delenv(mark, raising=False)
+
+    def run(*command):
+        capsys.readouterr()
+        code = cli.main([*command, "--global"])
+        said = capsys.readouterr()
+        assert (code, said.err) == (0, "")
+        return said.out
+
+    allow, one, two = '[permissions.x]\nallow = ["git status"]\n', "[mcp.one]\ncommand = '/bin/one'\n", "[mcp.two]\ncommand = '/bin/two'\n"
+    write(home / ".asink/agents.toml", allow + one)
+    note = "asink doesn't add MCP servers to Hermes yet, so one isn't there. If you want it there, add it in Hermes's own settings.\n"
+    assert note not in run("init", "--tools", "codex")
+    assert f"note: {note}" in run("init", "--tools", "codex,hermes")  # though no server changed
+    assert not (home / ".hermes/config.yaml").exists() and "note" not in run("sync")  # said once
+    write(home / ".asink/agents.toml", allow + one + two)
+    assert f"note: {note.replace('one', 'two')}" in run("sync")
+    said = run("check")
+    assert "note   asink doesn't add MCP servers to Hermes yet, so one and two aren't there. If you want them there, add them in Hermes's own settings.\n" in said
+    assert "note   [permissions.x]: asink doesn't write allow for Codex and Hermes, so they may still ask about git status.\n" in said
+
+
+def test_a_server_that_goes_only_to_hermes_is_a_note_on_every_sync(home):  # noqa: F811
+    write(home / ".asink/agents.toml", "[mcp.one]\ncommand = '/bin/one'\ntools = ['hermes']\n")
+    set_tools(home, "codex", "hermes")
+    note = "note: asink doesn't add MCP servers to Hermes yet, so one isn't there. If you want it there, add it in Hermes's own settings."
+    assert mcp.sync_servers(home) == mcp.sync_servers(home) == ([note], [])
+
+
+def test_a_server_that_a_tool_cant_take_is_never_told_to_go_to_hermes(home):  # noqa: F811
+    write(home / ".asink/agents.toml", "[mcp.x]\nurl = 'https://example.com'\nbearer = 'TOKEN'\n")
+    set_tools(home, "codex", "antigravity", "hermes")
+    assert mcp.sync_servers(home)[1][0].endswith('Leave it out with tools = ["codex"].')
 
 
 @each
