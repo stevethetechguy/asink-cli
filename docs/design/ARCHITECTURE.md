@@ -119,7 +119,7 @@ What each command does is in [docs/commands.md](../commands.md).
 
 - **An option needs its whole name** (`allow_abbrev=False`), so a new option can't change what a short one meant.
 - **`find_root`** gives the nearest folder above with a `.git` or `.asink/` that you own. That's never your home folder, unless you're in it.
-- **Only a person in a terminal** can run `import`, `add`, `update` and `approve` to the end, take out a hook entry or loosen a permission. `by_hand()` looks for a terminal, and `ai_mark()` for variables that AI tools set. An AI that sets out to get past both can.
+- **Only a person in a terminal** can run `import`, `add`, `update` and `approve` to the end, take out a hook entry, loosen a permission, or have an MCP server sent a variable at a new address. `by_hand()` looks for a terminal, and `ai_mark()` for variables that AI tools set. An AI that sets out to get past both can.
 - **`asink upgrade` changes nothing on Windows,** since a running asink can't be replaced there. It prints the command.
 
 ### Copies
@@ -221,6 +221,7 @@ What you write, and where each server goes, is in [docs/mcp-servers.md](../mcp-s
 - **Home only.** A definition starts a program, so one in a project or a package is an error (M1).
 - **Names of variables, never values** (M2). `VARIABLES` in `mcp.py` has how each tool writes one. Antigravity reads none: it would send `${KEY}` as that text. So `bearer` and `headers` are an error there, and `env` is left out with a `note`, since a local server gets what Antigravity was started with (M7).
 - **The record, `~/.asink/mcp.json`** (mode 0600), says which servers are asink's, by file and name. Without it, every server is yours. It's written first with the old and new values, and tidied last, so a sync that stops halfway can be run again.
+- **A variable goes to a new address only after a yes** (M8). `_new_senders` compares each address and variable with the record, which has only what you said yes to, or what asink wrote before 1.6.0. Without a yes, `_plan` runs again with the server in `held`, so its entries and its record stay as they were, and the other servers go on. `--accept-server` is for scripts, and is ignored where an AI tool's variable is set.
 - **What counts as a change by hand:** only the fields in `CODEX_FIELDS` and `JSON_FIELDS`. Any other setting on asink's server is yours or the tool's, and stays.
 
 | File | How it's changed | Why |
@@ -427,6 +428,7 @@ Those that still hold. The tests and the other pages here use these numbers. The
 | M5 | Codex's file is changed as text, and checked first | Your comments stay, with no new dependency |
 | M6 | Claude Code's file is changed with `claude mcp`, only for a real change | It holds your sign-in |
 | M7 | Antigravity: no `bearer` or `headers`, and a `note` for `env` | It reads no variables there |
+| M8 | Only a person can have a variable sent to a new address | An AI, or a section someone pasted, could send a token anywhere, and asink said so only after |
 | | **Skills** | |
 | S1 | Written in `.agents/skills/`, copied for Claude Code | The other four read that folder |
 | S2 | A field that gives power, or that only some tools follow, is an error | A project's file never gives power |

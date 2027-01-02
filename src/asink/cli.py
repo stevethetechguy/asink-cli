@@ -1020,6 +1020,10 @@ def main(argv: list[str] | None = None) -> int:
     init_command.add_argument("--tools", metavar="NAMES", help=f"comma-separated, instead of checkboxes: {','.join(TOOLS)}")
     sync_command = commands.add_parser("sync", parents=[home])
     sync_command.add_argument("--hook", metavar="EVENT", help="for the tools' hooks, with the tool's event or antigravity: print nothing, or a problem as JSON for the AI and you, and exit 0")
+    sync_command.add_argument(
+        "--accept-server", metavar="NAME", action="append", default=[],
+        help="with --global, for a script of yours: don't ask before this MCP server is sent a variable at a new address. An AI tool can't use it",
+    )
     for name in ("import", "check", "watch", "approve", "help"):
         commands.add_parser(name, parents=[home] if name != "help" else [])
     add_command = commands.add_parser("add", parents=[home])
@@ -1030,6 +1034,8 @@ def main(argv: list[str] | None = None) -> int:
     upgrade_command = commands.add_parser("upgrade")
     upgrade_command.add_argument("version", nargs="?", metavar="VERSION", help="such as 0.12.0")
     args = parser.parse_args(argv)
+    if getattr(args, "accept_server", None) and (not args.home or args.hook):
+        sync_command.error("--accept-server goes with --global, and not with --hook")
     if args.command in (None, "help"):  # plain asink shows the help too, as uv and ruff do
         parser.print_help()
         return 0 if args.command else 2
@@ -1068,7 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
                 say(shown(line, root))
         for problem in wrong:
             failed(ValueError(shown(problem, root)))
-        changes, problems = sync_servers(root, True) if args.command == "init" else sync_servers(root)
+        changes, problems = sync_servers(root, True) if args.command == "init" else sync_servers(root, accepted=args.accept_server)
         for change in changes:
             say(escaped(change))  # not shown(), which would write ~/ before an argument such as .config
         for problem in problems:

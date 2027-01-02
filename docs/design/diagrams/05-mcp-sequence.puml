@@ -17,6 +17,10 @@ asink -> asink : plan every change; parse Codex's new text with tomllib
 alt a bad field, a literal secret, bearer or headers for Antigravity,\nyour own server with the same name, asink's entry changed by hand,\na file that can't be parsed, or no claude on PATH
   asink --> you : error that names the file, the server and the fix.\nNothing is written.
 else every check passes
+  opt a server would be sent a variable at a new address
+    asink -> you : show the address, the variables and what they were. Add or change it?
+    you --> asink : yes, or else that server stays as it was, and asink exits with 1.\nWith no terminal, or for an AI tool, it's never a yes.
+  end
   asink -> record : write the old and new values
   asink -> claude : remove, then add-json, only for a changed server,\nwith the settings the tool had added
   alt claude mcp fails

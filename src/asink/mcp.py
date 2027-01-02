@@ -8,12 +8,14 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .entries import _read_settings, _settings, _settings_text
-from .paths import TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, shown, tighten
+from .hooks import ai_mark, by_hand, own_terminal
+from .paths import TOOLS, _apply, _check_way, _command, _find_program, _inside, _message, _named, _short, escaped, shown, tighten
 from .source import NEWER, NOT_SHOWN, SERVER, SOURCE, _and, _read_source, _safe, check_tools, has_key, load_config, load_toml, not_yet, parse_sections, random_looking
 
 # Where each tool in config.toml keeps your MCP servers, in your home folder. Both of Grok Build's forms read .cursor/mcp.json.
@@ -91,6 +93,10 @@ class Server:
     bearer: str = ""
     headers: dict[str, str] = field(default_factory=dict)
     tools: tuple[str, ...] = ()  # empty: every tool in config.toml
+
+    def sent(self) -> list[str]:
+        """The variables it's sent at its url."""
+        return [*dict.fromkeys(name for name in (self.bearer, *self.headers.values()) if name)]
 
 
 def load_servers(root: Path) -> list[Server]:
@@ -338,14 +344,19 @@ def _fields(tool: str) -> tuple[str, ...]:
     return CODEX_FIELDS if tool == "codex" else JSON_FIELDS
 
 
-def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[str, list[dict]]) -> FilePlan:
-    """What to change in one tool's file, from what's in it now, and what's in the way. A file that can't be read is an error."""
+def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[str, list[dict]], held: Collection[str] = ()) -> FilePlan:
+    """What to change in one tool's file, from what's in it now, and what's in the way. A file that can't be read is an error.
+    A server in held stays as it is, unless it's to be removed."""
     rel, again = SERVER_FILES[tool], f"then run {_command(root, 'sync')}"
     raw = _read_file(root, tool)
     servers = _servers_in(raw, tool)
     plan = FilePlan({}, set(), set(), {}, [], {})
     for name in dict.fromkeys([*wanted, *recorded]):
         new, there, ours = wanted.get(name), servers.get(name), recorded.get(name, [])
+        if new and name in held:
+            if ours:  # still asink's
+                plan.record[name] = ours
+            continue
         if name not in servers:
             if new:  # or else asink's own, already gone
                 # With the settings Claude Code's had, if a sync stopped after taking it out and before adding it back.
@@ -382,7 +393,9 @@ def _plan_file(root: Path, tool: str, wanted: dict[str, dict], recorded: dict[st
     return plan
 
 
-def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str, dict[str, list[dict]]]) -> tuple[dict[str, FilePlan], list[str]]:
+def _plan(
+    root: Path, servers: list[Server], tools: list[str], record: dict[str, dict[str, list[dict]]], held: Collection[str] = (),
+) -> tuple[dict[str, FilePlan], list[str]]:
     """What to change in every tool's file, and everything in the way. Nothing is changed if there's a problem."""
     wanted, plans, problems, places = _wanted(servers, tools), {}, [], {}
     check_servers(servers, tools)
@@ -393,7 +406,7 @@ def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str,
             other = places.setdefault(_inside(root, rel), rel)
             if other != rel:
                 raise ValueError(f"{other} and {rel} lead to the same file, but each needs MCP servers of its own. Remove the link, then run {_command(root, 'sync')}.")
-            plans[tool] = _plan_file(root, tool, wanted.get(rel, {}), record.get(rel, {}))
+            plans[tool] = _plan_file(root, tool, wanted.get(rel, {}), record.get(rel, {}), held)
             problems += plans[tool].problems
         except (OSError, ValueError) as error:
             problems.append(_message(error))
@@ -403,6 +416,70 @@ def _plan(root: Path, servers: list[Server], tools: list[str], record: dict[str,
         except ValueError as error:
             problems.append(str(error))
     return plans, problems
+
+
+# Asking before a variable is sent somewhere new.
+
+
+def _sent(entry: dict) -> tuple[str, list[str]]:
+    """Where a server in a tool's settings is, and the variables it's sent there, whichever way the tool names them. Nothing for a local one."""
+    url = entry.get("url") or entry.get("serverUrl")
+    headers, named = entry.get("headers"), entry.get("env_http_headers")
+    texts = [*headers.values()] if isinstance(headers, dict) else []
+    names = [name for text in texts if isinstance(text, str) for name in re.findall(r"\$\{(?:env:)?(\w+)\}", text)]
+    names += [entry.get("bearer_token_env_var"), *(named.values() if isinstance(named, dict) else ())]
+    return (url, [name for name in dict.fromkeys(names) if name and isinstance(name, str)]) if isinstance(url, str) else ("", [])
+
+
+def _every(names: Collection[str]) -> str:
+    """These in a sentence, and never only the first of them, since you're asked to say yes to all."""
+    return _and(names, len(names))
+
+
+def _new_senders(servers: list[Server], plans: dict[str, FilePlan], record: dict[str, dict[str, list[dict]]]) -> dict[str, tuple[Server, dict[str, None]]]:
+    """Each server that would be sent a variable at an address where asink didn't send it that one before, and what it was sent before, as
+    lines. The record says what was before. A server that only goes to one more tool, or is sent less, isn't here."""
+    found = {}
+    for server in servers:
+        names = server.sent()
+        if not names or not any(plan.entries.get(server.name) for plan in plans.values()):
+            continue
+        before = [_sent(entry) for entries in record.values() for entry in entries.get(server.name, [])]
+        if {(server.url, name) for name in names} - {(url, name) for url, sent in before for name in sent}:
+            found[server.name] = server, dict.fromkeys(f"{url}{f', with {_every(sent)}' if sent else ''}" for url, sent in before if url)
+    return found
+
+
+def _ask(senders: dict[str, tuple[Server, dict[str, None]]]) -> list[str]:
+    """Ask about each server, and return those you didn't say yes to."""
+    refused = []
+    for name, (server, before) in senders.items():
+        print(escaped(f"{name} will send {_every(server.sent())} to {server.url}"))
+        for line in before:
+            print(escaped(f"Before: {line}"))
+        try:
+            answer = input(f"{'Change' if before else 'Add'} it? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            refused.append(name)
+    return refused
+
+
+def _hold(root: Path, senders: dict[str, tuple[Server, dict[str, None]]], accepted: Collection[str]) -> tuple[list[str], list[str]]:
+    """The servers to leave as they are, since nobody said yes to where they'd send a variable, and what to say about it. Without a terminal, or
+    where an AI tool runs asink, nobody can, since an AI can edit agents.toml and run asink too. accepted is for a script of yours, so not for an AI."""
+    mark = ai_mark()
+    senders = {name: sender for name, sender in senders.items() if mark or name not in accepted}
+    if not senders:
+        return [], []
+    if by_hand() and not mark:
+        refused = _ask(senders)
+        return refused, [f"you didn't say yes to {_every(refused)}, so asink didn't add or change {'it' if len(refused) == 1 else 'them'}. "
+                         f"Change {SOURCE}, or run {_command(root, 'sync')} to be asked again."] if refused else []
+    what = [f"{name}, which would send {_every(server.sent())} to {server.url}" for name, (server, _) in senders.items()]
+    return [*senders], [f"asink asks you in a terminal before an MCP server is sent a variable at a new address, so it didn't add or change {"; or ".join(what)}. "
+                        f"{own_terminal(mark, _command(root, 'sync'))}"]
 
 
 def _read_file(root: Path, tool: str) -> str:
@@ -630,18 +707,26 @@ def _write_record(root: Path, before: dict, record: dict) -> dict:
     return record
 
 
-def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]]:
+def sync_servers(root: Path, chosen: bool = False, accepted: Collection[str] = ()) -> tuple[list[str], list[str]]:
     """What sync --global and init --global do last, run by hand, never from a hook: add, update and remove your MCP servers in
     each tool's settings. What it changed, ready to print, and what's wrong. A problem found first stops it before it changes
-    anything. One while it changes a tool's file doesn't stop the others. chosen is for init, where you've just chosen the tools."""
+    anything. One while it changes a tool's file doesn't stop the others. chosen is for init, where you've just chosen the tools.
+    A server that would be sent a variable somewhere new waits for your yes, or for its name in accepted. The others don't wait for it."""
     try:
         servers, record = load_servers(root), _read_record(root)
+        if unknown := [name for name in accepted if name not in {server.name for server in servers}]:
+            raise ValueError(f"--accept-server names {_named(unknown[0])}, and there's no MCP server with that name in {SOURCE}")
         if not servers and not record:
             return [], []
         tools = load_config(root)
         plans, problems = _plan(root, servers, tools, record)
         if problems:
             return [], problems
+        held, problems = _hold(root, _new_senders(servers, plans, record), accepted)
+        if held:
+            plans, others = _plan(root, servers, tools, record, held)  # read again, since you may have taken a while to answer
+            if others:
+                return [], [*others, *problems]
         wanted = _wanted(servers, tools)
         # The old and the new first, so if asink stops halfway, the next sync knows both for its own.
         during = {**record}
@@ -661,7 +746,7 @@ def sync_servers(root: Path, chosen: bool = False) -> tuple[list[str], list[str]
         try:
             if planned.entries:
                 # Read again, just before the change, since the tool may have written the file meanwhile.
-                first, planned = planned, _plan_file(root, tool, wanted.get(rel, {}), record.get(rel, {}))
+                first, planned = planned, _plan_file(root, tool, wanted.get(rel, {}), record.get(rel, {}), held)
                 planned.taken |= {name: names for name, names in first.taken.items() if names}  # the record no longer has them
                 if planned.problems:
                     raise ValueError(" ".join(planned.problems))
